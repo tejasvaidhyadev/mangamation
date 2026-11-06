@@ -1,0 +1,103 @@
+MANGAMATION — SOURCE PROVENANCE
+Research checked October 24, 2026. This file records source selection and
+design interpretation; the proposal contains the formal references.
+
+1. Masson, Damien; Zhao, Zixin; Chevalier, Fanny. 2025.
+Visual Story-Writing: Writing by Manipulating Visual Representations of Stories.
+UIST '25, 15 pages. DOI: 10.1145/3746059.3747758.
+Primary author-hosted paper:
+https://damienmasson.com/pdfs/visualstorywriting.pdf
+Read abstract, introduction, framework, and prototype sections.
+Design inference: use visual representations as editing surfaces. Our
+playable scene graph differs from their entity/action graph and suggested
+changes to narrative text. Their reported studies are theirs, not ours.
+
+2. Chung, John Joon Young; Kim, Wooseok; Yoo, Kang Min; Lee, Hwaran;
+Adar, Eytan; Chang, Minsuk. 2022.
+TaleBrush: Sketching Stories with Generative Pretrained Language Models.
+CHI '22, Article 209, 19 pages. DOI: 10.1145/3491102.3501819.
+Primary author-hosted paper indexed at:
+https://cond.org/talebrush.pdf
+Full PDF opening exceeded the browser fetch size; the indexed primary
+paper provided title, authors, DOI, abstract, and interaction description.
+Used only to support sketch-based steering of a protagonist's fortune.
+Do not confuse with the separate CHI extended abstract titled “TaleBrush:
+Visual Sketching of Story Generation with Pretrained Language Models.”
+
+3. Shneiderman, Ben. 1983.
+Direct Manipulation: A Step Beyond Programming Languages.
+Computer 16(8), 57–69. DOI: 10.1109/MC.1983.1654471.
+Primary author-hosted paper:
+https://www.cs.umd.edu/~ben/papers/Shneiderman1983Direct.pdf
+Used for visible objects, incremental/reversible actions, and immediate
+feedback. Applied as a design criterion, not evidence of prototype benefit.
+
+4. Scaife, Mike; Rogers, Yvonne. 1996.
+External Cognition: How Do Graphical Representations Work?
+International Journal of Human-Computer Studies 45(2), 185–213.
+DOI: 10.1006/ijhc.1996.0048.
+Publisher metadata and abstract:
+https://www.sciencedirect.com/science/article/pii/S1071581996900488
+Full primary paper, academic teaching copy:
+https://www.dourish.com/classes/ics234bs03/15-ScaifeRogers-ExternalCog.pdf
+Used for external/internal representations and computational offloading.
+The paper explicitly motivates examining representation/task fit rather
+than presuming that diagrams help automatically.
+
+5. Green, T. R. G.; Petre, Marian. 1996.
+Usability Analysis of Visual Programming Environments:
+A ‘Cognitive Dimensions’ Framework.
+Journal of Visual Languages & Computing 7(2), 131–174.
+DOI: 10.1006/jvlc.1996.0009.
+Primary author-uploaded full text:
+https://www.researchgate.net/publication/200085937_Usability_Analysis_of_Visual_Programming_Environments_A_'Cognitive_Dimensions'_Framework
+Used for a tradeoff analysis, especially visibility, hidden dependencies,
+viscosity, and progressive evaluation. Bibliographic details also appear
+in the Cambridge cognitive dimensions bibliography:
+https://www.cl.cam.ac.uk/~afb21/CognitiveDimensions/CDbibliography.html
+
+6. Shneiderman, Ben. 2007.
+Creativity Support Tools: Accelerating Discovery and Innovation.
+Communications of the ACM 50(12), 20–32.
+DOI: 10.1145/1323688.1323689.
+Primary author-hosted paper:
+https://www.cs.umd.edu/~ben/papers/Shneiderman2007Creativity.pdf
+Used for exploration, alternatives, and evaluating creative processes.
+
+7. Ableton Live 12 official manual.
+https://www.ableton.com/en/manual/arrangement-view/
+https://www.ableton.com/en/manual/session-view/
+Used for the fixed arrangement versus flexible clip-launch distinction
+and mixer inspiration. Applying these ideas to narrative is our design
+inference. This is product documentation, not a controlled HCI study.
+
+8. Twine official site.
+https://twinery.org/
+Used to acknowledge existing nonlinear authoring and HTML publication.
+
+9. Ren'Py official site.
+https://www.renpy.org/
+Used to acknowledge an existing script-based visual-novel engine using
+words, images, and sound. No unsupported usability comparison is claimed.
+
+Original material
+The example narrative, interaction rationale, study tasks, and conceptual
+TikZ interface figure are project material. The figure is not copied from
+Masson et al. or Ableton. See ART-PROVENANCE.txt for prototype artwork.
+
+Course alignment
+IFT 6077 slides and rubric were not available while writing. The theory
+connections are explicitly provisional, and no lecturer, institution,
+semester requirement, deadline, or course-specific coverage is invented.
+
+LaTeX build
+mangamation-proposal.tex has an embedded bibliography and figure. It uses
+acmart when available and a two-column article fallback otherwise.
+references.bib is a convenience for moving into a conventional ACM project;
+it is not needed for the standalone source to compile. The built-in Codex
+LaTeX compiler reported success. Implementation claims were reconciled with
+app.js and story.js: the arrangement follows first choices; optional device
+narration belongs to that audition; in-app branching playback and exported
+HTML are silent; relationship editing uses author-note rows; undo history
+is session-local. Compilation success does not substitute for final visual
+review and checking the course rubric.

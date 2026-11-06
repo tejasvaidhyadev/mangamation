@@ -1,0 +1,183 @@
+% Standalone proposal: embedded references, no external figures or BibTeX run.
+% ACM format is used when acmart is available; otherwise a two-column article.
+\newif\ifacmformat
+\IfFileExists{acmart.cls}{\acmformattrue\documentclass[sigconf,nonacm]{acmart}}{\acmformatfalse\documentclass[10pt,twocolumn]{article}}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\ifacmformat
+  \settopmatter{printacmref=false}
+  \renewcommand\footnotetextcopyrightpermission[1]{}
+  \citestyle{acmnumeric}
+\else
+  \usepackage[margin=0.75in]{geometry}
+  \usepackage[colorlinks=true,urlcolor=blue,citecolor=blue]{hyperref}
+\fi
+\definecolor{ink}{HTML}{262B3C}
+\definecolor{violet}{HTML}{7364DA}
+\definecolor{mint}{HTML}{39A58A}
+\definecolor{paper}{HTML}{F5F4F9}
+\definecolor{line}{HTML}{D8D8E6}
+\hypersetup{pdftitle={Mangamation: A Graph-Based Studio for Playable Visual Stories},pdfauthor={IFT 6077 Course Project}}
+\title{Mangamation: A Graph-Based Studio for Playable Visual Stories}
+\author{IFT 6077 Course Project}
+\ifacmformat
+\affiliation{\institution{Project proposal and interactive prototype}\city{Montr\'eal}\country{Canada}}
+\else
+\date{Project proposal and interactive prototype}
+\fi
+
+\begin{document}
+\ifacmformat\else\maketitle\fi
+\begin{abstract}
+Creating an interactive visual story requires an author to coordinate narrative structure, dialogue, presentation, and sound. A novice may have a compelling idea but struggle to translate it into a playable sequence. We propose \emph{Mangamation}, a graph-based authoring studio that connects scene planning to a script, a visual-novel preview, and a compact audio arrangement. Authors create and connect scenes, edit dialogue and choices, audition sound, and test alternative paths. Inspired by visual story-writing and digital audio workstations, the interface treats the story graph as an editable specification shared by several views. The course prototype uses deterministic graph-to-script generation and a local browser player; live language-model generation and automatic manga illustration are future work. Direct manipulation, external cognition, cognitive dimensions, and creativity support inform the design, provisionally pending the IFT 6077 syllabus. A proposed formative study examines structural understanding, revision effort, and perceived control. The intended contribution is a concrete interaction design for exploring how narrative structure and audiovisual presentation can be edited together.
+\end{abstract}
+\ifacmformat
+\keywords{visual story authoring, direct manipulation, creativity support, graph interfaces, visual novels}
+\maketitle
+\fi
+
+\section{Introduction}
+Imagine an author planning a short mystery: a student arrives at an abandoned station, hears a transmission, and chooses whether to follow a stranger or investigate a locked platform. The author must decide which scene follows each choice, what the characters say, how a setting looks, and when sound should change. A paragraph describes the fiction, but it does not expose every route a reader can take. A finished illustration conveys atmosphere, but it does not specify an interaction. Our design problem is to make these decisions visible and editable without requiring the author to write a program.
+
+Masson, Zhao, and Chevalier's visual story-writing system uses story visualizations as both review surfaces and inputs for narrative revision~\cite{masson2025}. Mangamation adopts that representation-centered premise for a different output: a small playable visual novel. Its graph contains scenes and choice transitions. A scene inspector exposes writing and presentation details, a script view makes the resulting narrative explicit, and a player lets the author experience the consequences of an edit.
+
+Sound software provides a second inspiration. Music production interfaces let creators inspect structure, adjust local parameters, and repeatedly audition a result. Mangamation transfers this edit--listen--revise cycle to narrative composition. The graph answers ``what can happen next?''; scene and sound controls answer ``how should this moment feel?''
+
+The project addresses three questions. \textbf{RQ1:} Can an editable scene graph help novice authors explain and revise branching structure? \textbf{RQ2:} Does a shared graph, script, and player help authors identify inconsistencies between intent and playback? \textbf{RQ3:} How do sound controls affect perceived authorship and the exploration of alternatives? These are research questions, not demonstrated benefits. This submission offers an interactive prototype, a theory-informed rationale, and a study plan; it reports no participant results.
+
+\section{Related Work}
+\subsection{Visual representations as writing interfaces}
+Visual Story-Writing~\cite{masson2025} couples narrative text to representations of entities and actions, locations, and events. Visual edits produce suggested text changes. Mangamation changes the unit of manipulation from an entity or event within prose to a playable scene and its outgoing choices. Its immediate output is a structured script and interactive playback, rather than model-generated revisions to free-form prose. This is a scoped extension of the interaction idea, not a claim to reproduce the original system.
+
+TaleBrush~\cite{chung2022} lets writers sketch a protagonist's fortune to steer language-model story generation. It demonstrates how a visual control can express an aspect of narrative intent. Mangamation instead exposes explicit scenes, links, and audiovisual settings. The present prototype does not infer prose from a sketch or call a language model. This distinction makes the relationship between an edit and its effect inspectable during a course demonstration.
+
+\subsection{Interactive fiction and visual novels}
+Twine already supports nonlinear interactive stories and HTML publication~\cite{twine}; Ren'Py combines words, images, and sounds through a visual-novel scripting environment~\cite{renpy}. Graph-based stories and playable export are therefore established capabilities. Mangamation's proposed contribution is the integration of a scene graph, directly editable presentation controls, and an audio-studio-style workspace for a small authoring task. An eventual comparison should examine this workflow against existing tools instead of assuming that novelty follows from drawing nodes.
+
+\subsection{Audio production as an interaction reference}
+Ableton Live distinguishes a fixed Arrangement timeline from a Session view that launches clips in a flexible order~\cite{ableton}. This distinction informs our treatment of branching stories: a graph represents possible routes, while any temporal audition represents one ordered sequence. Mixer controls suggest simple, immediate ways to adjust ambience and music. Mangamation borrows these interaction patterns, not Ableton's full sequencing model. It does not provide recorded audio editing, MIDI composition, or professional mixing.
+
+\section{Design Rationale}
+\noindent\textbf{Course alignment.} The following are provisional HCI connections. Course slides and the grading rubric have not been supplied; no claim is made that these concepts were taught in IFT 6077. The final submission should map the selected concepts to the actual course material.
+
+\paragraph{Direct manipulation.}
+Shneiderman~\cite{shneiderman1983} emphasizes visible objects, incremental actions, and immediately observable effects. We apply this to movable scene cards, explicit links, editable choice labels, and a selected-scene preview. An author should be able to identify what will change before acting and inspect the result afterward. Undo and redo support reversal within an editing session. Their discoverability and coverage remain criteria to evaluate, particularly for scene deletion and import.
+
+\paragraph{External cognition.}
+Scaife and Rogers~\cite{scaife1996} analyze the interaction between external representations and internal reasoning, including computational offloading and re-representation. We hypothesize that visible branches can reduce the need to remember destinations while editing dialogue. A script offers another representation for reviewing wording. The theory also cautions against assuming that a graphical display automatically improves cognition: dense graphs and frequent view switching may add effort.
+
+\paragraph{Cognitive dimensions.}
+Green and Petre's framework~\cite{green1996} provides a vocabulary for examining tradeoffs. \emph{Visibility} motivates named scenes and visible destinations; \emph{hidden dependencies} motivates inspecting incoming and outgoing relationships; \emph{viscosity} motivates keeping edits local; and \emph{progressive evaluation} motivates playing an unfinished story. Dragging a card changes its diagram layout, not its narrative order. Conflating these two meanings would make the notation misleading. Branching can improve visibility of alternatives while increasing diagram size and navigation cost.
+
+\paragraph{Creativity support.}
+Shneiderman~\cite{shneiderman2007} frames creativity support around exploration and the ability to develop and inspect alternatives. Mangamation offers a starting story, editable branches, and rapid preview so that a novice can revise a concrete artifact. Save and export support keeping a variant for later comparison. Whether these affordances improve creative agency must be studied through authors' decisions and explanations, not inferred from a feature count or task speed alone.
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\sffamily\small,>=Latex]
+\fill[paper,rounded corners=5pt] (0,0) rectangle (17,6.3);
+\fill[ink,rounded corners=5pt] (0,5.65) rectangle (17,6.3);
+\node[white,anchor=west,font=\sffamily\bfseries] at (0.3,5.98) {MANGAMATION};
+\node[white,anchor=east] at (16.6,5.98) {Story graph \quad Script \quad Play \quad Export};
+\draw[line,fill=white,rounded corners=3pt] (0.25,1.7) rectangle (8.25,5.4);
+\node[ink,anchor=west,font=\sffamily\bfseries] at (0.5,5.1) {1. Arrange the possible story};
+\node[draw=violet,fill=violet!10,rounded corners,text width=1.5cm,align=center,minimum height=0.8cm] (a) at (1.6,3.7) {Arrival};
+\node[draw=violet,fill=violet!10,rounded corners,text width=1.5cm,align=center,minimum height=0.8cm] (b) at (4,3.7) {A signal};
+\node[draw=mint,fill=mint!10,rounded corners,text width=1.5cm,align=center,minimum height=0.8cm] (c) at (6.6,4.35) {Follow it};
+\node[draw=mint,fill=mint!10,rounded corners,text width=1.5cm,align=center,minimum height=0.8cm] (d) at (6.6,2.8) {Stay here};
+\draw[->,thick,ink] (a) -- (b);
+\draw[->,thick,violet] (b.east) -- (c.west);
+\draw[->,thick,violet] (b.east) -- (d.west);
+\node[anchor=west,font=\sffamily\scriptsize,text=ink] at (0.5,2.05) {Move cards for organization; links determine playback.};
+\draw[line,fill=white,rounded corners=3pt] (8.5,1.7) rectangle (12.1,5.4);
+\node[ink,anchor=west,font=\sffamily\bfseries] at (8.7,5.1) {2. Edit a scene};
+\node[anchor=north west,align=left,text width=3cm] at (8.7,4.72) {\textbf{A signal}\\Setting: station\\Mood: mysterious\\[4pt]Dialogue:\\``Did you hear that?''\\[5pt]Choices:\\Follow it $\rightarrow$ Scene 3\\Stay here $\rightarrow$ Scene 4};
+\draw[line,fill=white,rounded corners=3pt] (12.35,1.7) rectangle (16.75,5.4);
+\node[ink,anchor=west,font=\sffamily\bfseries] at (12.55,5.1) {3. Experience the result};
+\fill[ink] (12.6,3.25) rectangle (16.5,4.7);
+\fill[violet!50] (12.6,3.25) -- (14,4.1) -- (14.8,3.25) -- cycle;
+\fill[mint!70!black] (13.7,3.25) -- (15.6,4.4) -- (16.5,3.25) -- cycle;
+\node[align=left,text width=3.5cm,anchor=north west] at (12.6,3.08) {``Did you hear that?''\\[4pt]\textcolor{violet}{[Follow it] \quad [Stay here]}};
+\draw[line,fill=white,rounded corners=3pt] (0.25,0.25) rectangle (16.75,1.45);
+\node[anchor=west,font=\sffamily\bfseries] at (0.5,1.15) {4. Audition sound};
+\node[anchor=west,font=\sffamily\scriptsize] at (0.5,0.65) {Ambience / music};
+\foreach \x/\w/\c in {3/2.5/violet,5.6/3.0/mint,8.7/2.1/violet,10.9/2.1/mint} {
+  \fill[\c!30,rounded corners=2pt] (\x,0.55) rectangle +(\w,0.55);
+}
+\draw[violet,very thick] (8.55,0.4) -- (8.55,1.3);
+\node[anchor=west,font=\sffamily\scriptsize] at (13.4,0.9) {Gain \quad mute \quad preview};
+\draw[ink] (13.4,0.6) -- (16.25,0.6);
+\fill[violet] (15.1,0.6) circle (0.1);
+\end{tikzpicture}}
+\caption{Original conceptual sketch, not a screenshot or a claim of completed functionality. A shared story connects graph structure, scene properties, playback, and an audio audition workspace. The audio strip illustrates one sequence, not every branch simultaneously.}
+\label{fig:interface}
+\end{figure*}
+
+\section{Mangamation's Authoring Workflow}
+Figure~\ref{fig:interface} illustrates the proposed workspace. The prototype targets short stories with a handful of scenes and at least one meaningful branch. It provides a constrained visual-novel experience: authored dialogue, backgrounds, character presentation, reader choices, and sound. Full manga-page composition and frame-by-frame animation are outside the current scope.
+
+\subsection{One story, several representations}
+The story is a directed graph $G=(V,E)$ whose first stored scene is the start. Each scene stores a stable identifier, a title, authored content, and presentation settings. A directed edge stores a source, a destination, and a choice label. Diagram coordinates belong to the editor's layout. They do not determine story time or the destination of a choice.
+
+Selecting a scene exposes its editable fields. Adding a choice creates an explicit transition; removing a scene also removes edges that refer to it. The player follows these transitions. The script view renders scene content and choice destinations from the same stored data. Thus, a changed branch label appears in the graph, script, and player. A separate Characters view edits character names, roles, colors, and relationship notes. These relationships are rows of source, description, and destination; they are not a second node graph and do not automatically rewrite dialogue.
+
+\subsection{From a graph to writing}
+The current generation step is deterministic formatting. It turns authored scene fields and transitions into readable scene headings, narration or dialogue, and choice destinations. It does not invent narrative content, use a hosted model, or claim to perform semantic consistency checking. The useful interaction is moving between a structural overview and readable writing while retaining an explicit account of how the output was produced.
+
+Authors can revise wording in the scene editor and inspect the generated script. The project does not claim general two-way synchronization between arbitrary free-form prose and a graph. A future model-assisted version could propose dialogue or alternative descriptions for one selected scene. Such suggestions should be reviewable and should preserve user-authored content until accepted.
+
+\subsection{From a graph to a performance}
+The player presents a scene's visual treatment and dialogue, then offers its outgoing choices. The author can test one branch, return, and compare another. This supports a concrete check: ``Does the scene I reach match the transition I intended?'' A scene's appearance and sound are presentation parameters; they do not independently change the graph's topology.
+
+The audio workspace takes its visual vocabulary from a compact production studio. Scene blocks, transport controls, and mixer settings support auditioning browser-synthesized ambience and a harmonic pad. Optional narration uses the device's text-to-speech service; it is not generated character voice acting. The arrangement is explicitly labeled \emph{First-choice path}: it follows the first outgoing choice at each scene and stops when a scene would repeat. Duration fields control this audition. They do not predict reader-controlled pauses or all possible reading times. The manual branching player and exported HTML are silent; sound and optional narration belong to the editor's arrangement audition.
+
+\subsection{Persistence and publication}
+The prototype stores work locally in the browser and exchanges projects as JSON. Exported project data preserves editable story state. A separate playable HTML export packages the story and background artwork into a reading experience that can be opened independently, without the editor's audio. A plain-text screenplay is also downloadable. Local browser storage is not a cloud backup; exporting JSON is the portable way to retain a project. The core authoring workflow requires no account or generation service; collaborative editing is outside the prototype.
+
+\section{Prototype Scope and Limitations}
+The companion implementation includes scene creation, movement, connection, duplication and deletion; editing dialogue, choices, and scene settings; a generated script and storyboard; editable characters and relationship notes; visual-novel playback; sound audition and mix controls; undo/redo; local persistence; JSON import/export; and playable HTML export. These are the prototype's functional scope, to be checked with the companion demonstration checklist before submission. The conceptual sketch is a design explanation rather than pixel-accurate documentation.
+
+The work makes no claim to implement live LLM generation, consistent AI character illustration, automatic animation, custom character voice generation, general narrative understanding, or a professional audio workstation. Sample backgrounds were generated with AI during project preparation; no image model is connected to the editor. Richer character-relationship visualization, semantic continuity checking, collaborative authoring, accessible nonvisual graph navigation, and persistent version history are extensions to evaluate separately. Current undo history is limited to the editing session.
+
+The graph's readability may deteriorate as scenes and links accumulate. Moreover, local consistency between views does not guarantee a coherent plot: a correctly connected branch can still contradict an earlier character motivation. The first prototype prioritizes a demonstrable interaction loop over automatic judgment of story quality.
+
+\section{Planned Evaluation}
+\subsection{Participants and study design}
+We propose a formative study with six to eight adult volunteers who have little or no visual-novel authoring experience. Recruitment and recording would follow the course and institution's applicable procedures. No recruitment, study, or analysis has been conducted. A 35--45 minute session would combine a short tutorial, two structured editing tasks, open creation, and an interview.
+
+For the structured component, compare Mangamation's graph workspace with a text-only scene list containing equivalent content and destinations. This is a proposed comparison condition; it is not an implemented baseline. Give participants two matched stories in counterbalanced order. Both conditions should provide the same preview and media assets so that the comparison isolates representation as closely as possible. Pilot the tasks before collecting study data.
+
+\subsection{Tasks and measures}
+\textbf{T1: Understand structure.} Identify the start scene, two possible endings, and the choice that reaches each ending. Record correct destinations and explanations of the graph.
+
+\textbf{T2: Revise a branch.} Add a scene to one route, redirect one choice, and change dialogue without altering the other route. Record completion, unintended changes, assistance, and time. Verify the final artifact by playing both routes.
+
+\textbf{T3: Explore expression.} Create two versions of a brief encounter with different wording or sound settings. Ask the participant to explain the intended effect and select a preferred version. Observe which representations they use and which adjustments they retain.
+
+After each condition, collect short 1--7 ratings for ease of following branches, perceived control, and effort, with an explanation. These are study-specific questions, not a validated composite scale. Interview prompts examine surprising behavior, confidence about edit consequences, difficulty comparing alternatives, and whether audio helped express an intention.
+
+\subsection{Analysis and interpretation}
+Summarize completion and error counts, show individual task times, and report medians and ranges. Code observed breakdowns and interview excerpts around visibility, revision effort, and authorship, while allowing unexpected themes. A small formative sample supports design diagnosis rather than population-level claims or strong causal conclusions about creativity. Novelty effects, differences in writing ability, and prior graph or audio-tool experience remain plausible influences. Faster editing alone would not establish better storytelling.
+
+\section{Expected Contribution and Next Steps}
+Mangamation contributes a working design probe for composing a short visual story through connected scenes and coordinated writing, playback, and sound controls. The accompanying proposal makes the representation choices and their tradeoffs explicit. Its immediate value for IFT 6077 is a system that can be demonstrated, questioned, and evaluated through concrete authoring tasks.
+
+Next, align this proposal with the course theories and deliverable requirements, complete the feature checklist on the submission build, pilot the study, and revise the interaction design from observed breakdowns. Only after collecting evidence should the report add a results section or make claims about usability, cognitive effort, or creative support.
+
+\begin{thebibliography}{9}
+\bibitem{masson2025} Damien Masson, Zixin Zhao, and Fanny Chevalier. 2025. Visual Story-Writing: Writing by Manipulating Visual Representations of Stories. In \emph{Proceedings of the 38th Annual ACM Symposium on User Interface Software and Technology (UIST '25)}. 15 pages. \url{https://doi.org/10.1145/3746059.3747758}
+\bibitem{chung2022} John Joon Young Chung, Wooseok Kim, Kang Min Yoo, Hwaran Lee, Eytan Adar, and Minsuk Chang. 2022. TaleBrush: Sketching Stories with Generative Pretrained Language Models. In \emph{CHI Conference on Human Factors in Computing Systems (CHI '22)}. Article 209, 19 pages. \url{https://doi.org/10.1145/3491102.3501819}
+\bibitem{shneiderman1983} Ben Shneiderman. 1983. Direct Manipulation: A Step Beyond Programming Languages. \emph{Computer} 16, 8, 57--69. \url{https://doi.org/10.1109/MC.1983.1654471}
+\bibitem{scaife1996} Mike Scaife and Yvonne Rogers. 1996. External Cognition: How Do Graphical Representations Work? \emph{International Journal of Human-Computer Studies} 45, 2, 185--213. \url{https://doi.org/10.1006/ijhc.1996.0048}
+\bibitem{green1996} T. R. G. Green and Marian Petre. 1996. Usability Analysis of Visual Programming Environments: A `Cognitive Dimensions' Framework. \emph{Journal of Visual Languages \& Computing} 7, 2, 131--174. \url{https://doi.org/10.1006/jvlc.1996.0009}
+\bibitem{shneiderman2007} Ben Shneiderman. 2007. Creativity Support Tools: Accelerating Discovery and Innovation. \emph{Communications of the ACM} 50, 12, 20--32. \url{https://doi.org/10.1145/1323688.1323689}
+\bibitem{ableton} Ableton. \emph{Live 12 Reference Manual: Arrangement View and Session View}. Accessed October 24, 2026. \url{https://www.ableton.com/en/manual/arrangement-view/}; \url{https://www.ableton.com/en/manual/session-view/}
+\bibitem{twine} Interactive Fiction Technology Foundation. \emph{Twine}. Accessed October 24, 2026. \url{https://twinery.org/}
+\bibitem{renpy} Ren'Py. \emph{The Ren'Py Visual Novel Engine}. Accessed October 24, 2026. \url{https://www.renpy.org/}
+\end{thebibliography}
+\end{document}

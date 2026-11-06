@@ -1,0 +1,12 @@
+.DS_Store
+node_modules/
+.openai/
+dist/
+coverage/
+*.log
+*.tar.gz
+*.zip
+
+.env
+.env.*
+!.env.example

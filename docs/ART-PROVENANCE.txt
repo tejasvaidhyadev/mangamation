@@ -1,0 +1,47 @@
+MANGAMATION ART PROVENANCE
+Date: 2026-10-24
+Generation mode: OpenAI built-in image_gen tool, one original image per scene.
+Purpose: visual novel scene backgrounds and node thumbnails for the IFT 6077 Mangamation prototype.
+These are AI-generated demonstration assets, not user-authored or third-party sourced artwork.
+No external reference images were used. Three independent original generations share a written art direction.
+All three images were visually inspected: empty scenes, no people, no readable text, no logos or watermarks.
+Dimensions: 1672 x 941 pixels each.
+Edits after generation: none. Generated PNG outputs copied intact to the project.
+
+ASSETS
+dist/assets/station.png
+Original: /Users/tejasvaidhya/.codex/generated_images/01a16c41-f989-7a82-bce1-e35fd4709454/exec-be01f9e4-29da-41dc-8d43-43f80b0c2b30.png
+
+dist/assets/rooftop.png
+Original: /Users/tejasvaidhya/.codex/generated_images/01a16c41-f989-7a82-bce1-e35fd4709454/exec-badc82f3-af8a-42be-9c82-2fda6118f2c4.png
+
+dist/assets/city.png
+Original: /Users/tejasvaidhya/.codex/generated_images/01a16c41-f989-7a82-bce1-e35fd4709454/exec-adcb9e63-264a-42ca-a914-1853ff00c3d4.png
+
+STATION PROMPT
+Use case: illustration-story
+Asset type: landscape background for Mangamation, an original visual novel authoring prototype.
+Primary request: An empty Japanese suburban railway platform at twilight. A stationary muted blue commuter train rests at the platform, overhead wires converge into the distance, warm low horizon and old station canopy. No people.
+Style/medium: sophisticated original anime background painting, hand painted watercolor and gouache, subtle charcoal ink contours, painterly surface texture.
+Composition/framing: cinematic 16:9 landscape, strong deep one-point perspective along the quiet rail platform, spacious balanced framing, clear expressive silhouettes.
+Lighting/mood: dusty peach twilight, muted teal shadows, warm amber station light, quiet and wistful, softly luminous.
+Constraints: no people, no readable text, no signs with lettering, no logos, no watermark. Full bleed image without borders. Original environment artwork, no user interface.
+
+ROOFTOP PROMPT
+Use case: illustration-story
+Asset type: landscape background for Mangamation, an original visual novel authoring prototype.
+Primary request: An empty school rooftop overlooking a Japanese coastal town at blue hour. Low concrete parapet and subtle safety railing in foreground, layers of roof silhouettes, glowing warm home windows, sea and quiet distant hills on horizon. No people.
+Style/medium: sophisticated original anime background painting, hand painted watercolor and gouache, subtle charcoal ink contours, painterly surface texture.
+Composition/framing: cinematic 16:9 landscape, generous sky and panoramic town view, peaceful lived-in detail, balanced framing.
+Lighting/mood: dusty peach twilight fading into slate blue, muted teal shadows, warm amber windows, wistful calm with soft luminous atmosphere.
+Constraints: no people, no readable text, no signs with lettering, no logos, no watermark. Full bleed image without borders. Original environment artwork, no user interface.
+
+CITY PROMPT
+Use case: illustration-story
+Asset type: landscape background for Mangamation, an original visual novel authoring prototype.
+Primary request: Interior view from a quiet Japanese commuter train toward a broad train window, with a luminous Japanese city passing outside at dusk. The empty blue upholstered seat edge and dark metal window frame suggest the carriage; beyond the glass are clustered buildings with warm lit windows and peach twilight horizon. Gentle warm carriage-light reflections on the glass, no people.
+Style/medium: sophisticated original anime background painting, hand painted watercolor and gouache, subtle charcoal ink contours, painterly surface texture.
+Composition/framing: cinematic 16:9 landscape, window and luminous city dominate the composition, calm visual depth, full-bleed.
+Lighting/mood: dusty peach dusk, muted teal shadows, warm amber reflections and windows, wistful cinematic stillness.
+Constraints: no people, no readable text, no signs with lettering, no logos, no watermark. Original environment artwork, no user interface.
+

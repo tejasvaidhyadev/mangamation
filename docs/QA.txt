@@ -1,0 +1,204 @@
+LIVE SYNC REPAIR — 2026-11-04
+126 automated tests, syntax checks and the production build pass. New regressions
+cover invalid focus IDs, preserving the current story instead of old baseline prose,
+empty graph-led clarification, harmless quotation wrappers around exact evidence,
+explicit graph deltas, and rejecting an unchanged contradictory relationship sentence.
+
+Live GPT-5.4-mini requests through the local API verified on a disposable scene:
+- Story -> graph: HTTP 200; three visual panels; Strangers changed to Allies;
+  current writing preserved exactly; validated project reports synced.
+- Graph -> story: HTTP 200; three visual panels; Rivals graph preserved;
+  "Aiko and Ren become allies." changed to "Aiko and Ren remain rivals.";
+  validated project reports synced.
+These checks applied model output only to an in-memory test project. They did not
+modify the user's saved browser story. The local server was restarted with the
+supplied credential held in process memory, not written to project files.
+
+The initial live runs exposed issues hidden by simulated responses: invalid focus
+values, restoring old prose, quoted evidence, and unchanged contradictory writing.
+A multiline draft enum was rejected by the API and replaced by deterministic draft
+restoration. The final working requests use the corrected format. Browser access
+was previously blocked by the browser tool's policy; this repair was verified via
+the local API and shared project-application code, not a new browser interaction.
+No live image generation or broad story-quality evaluation was performed.
+
+PREVIOUS VALIDATION — UNIFIED SYNC AND MANGA PLANNING (6.5)
+121 automated tests pass. Added tests cover story-led graph changes, graph-led
+writing with immutable graph authority, explicitly named new personas, source
+evidence, graph edit/deletion protection, conflict questions, stale reviews,
+panel source/lettering/cast validation, matching artwork retention, unchanged earlier
+time, empty-scene graph entry, current planned setting and cast in image prompts,
+stale-generation blocking, and lettering over actual image elements.
+
+Browser verification on isolated localhost:4179 used simulated Responses output:
+- Editing the story defaulted Sync to Story -> graph + manga. The review showed
+  Allies -> Distrust, exact evidence, and two planned visual beats from three
+  paragraphs. Apply changed the graph to Distrust.
+- Editing that edge to Rivals defaulted Sync to Graph -> story + manga. The review
+  kept the graph and changed the corresponding text. Apply updated text; Undo
+  restored pre-sync text with the graph edit intact; Redo restored the agreement.
+- The Manga view showed source-linked visual moments and artwork controls. The
+  unillustrated plan view replaces generic drawings for model-planned panels.
+- The isolated workspace measured 1280 x 720, with document dimensions exactly
+  matching its viewport and no console warnings or errors.
+
+The main app on localhost:4178 was restarted on version 6.5. Its three existing
+scenes and selected authored draft remained present without applying test changes.
+Sync opened the new source-direction review setup and correctly requested a key.
+The main page measured 1218 x 778 with matching document dimensions and no console
+warnings or errors. The app remains running. Syntax checks and production build
+pass. Final automated verification passed all 121 tests with loopback permission;
+the sandbox-only attempt could not bind the local servers used by six API tests.
+
+Model responses in these checks are test fixtures. They prove routing, review,
+persistence and commit behavior; they do NOT evaluate real LLM reasoning, natural
+prose quality, generated image quality or reference-image consistency. No real key
+or paid request was used. This distinction is essential for assessing this release.
+Previous release validation follows.
+
+PREVIOUS RELEASE — GRAPH AND SCENE IMPROVEMENT (6.4)
+110 automated tests pass. Provider coverage uses the official OpenAI SDK with a
+simulated HTTP transport; no live key or paid model request was used. New checks
+cover free graph geometry, overlapping-node arrangement, bounded story context,
+strict response validation, scene-start net creation, unchanged earlier scenes,
+scope persistence, stale-source rejection, artwork/timing retention, escaped output,
+same-origin API protection, missing credentials, provider refusals, incomplete
+responses, sanitized failures, cancellation and duplicate-request prevention.
+
+Browser checks on isolated localhost:4179 with a simulated provider verified:
+- Arrange produces readable connected cards; clicking selects without a modal.
+- Keyboard movement and dragging preserve the camera; Undo restores positions.
+- Connect from a selected node opens the exact endpoint pair. Cancel resets the
+  mode without changing the relationship. Double-click opens persona editing.
+- Improve presents scene scope, draft comparison and graph proposals. Cancel keeps
+  the draft. Apply changes the graph, draft and manga; one Undo restores the prior
+  state and Redo reapplies it. Reload retains the revision and its scope.
+- Subsequent draft edits mark the scope outdated. Scope expands within its pane;
+  page dimensions remained 1280 x 720 with no outer scrolling. No console errors.
+- Cytoscape's warning about custom wheel sensitivity led to restoring its default.
+
+The main app on localhost:4178 was restarted and reopened with its existing
+three scenes and authored text unchanged. Improve correctly asks for an OpenAI
+API key; no key is configured. The final main browser had no errors or warnings.
+
+Live model access, billing behavior and creative output quality are not verified.
+Browser checks are manual smoke tests. Prior validation follows for context.
+
+PREVIOUS RELEASE — SYNC AND WORKSPACE RELIABILITY (6.3)
+98 automated tests pass. Syntax checks and production build pass. The initial
+client is 31.24 KB gzip plus 9.43 KB CSS; graph and PDF code remain lazy-loaded.
+
+New regressions cover net/scene selection invariants, nets without scenes, free
+track selection, singular enemy wording, lowercase names, pronoun clarification,
+prose-only decisions surviving reload, non-destructive sentence omission, legacy
+sync snapshot review, other affected scenes, and inserted-paragraph art retention.
+
+Browser verification on an isolated local origin:
+- The exact "We have juni as their enemy" case stopped for clarification. Choosing
+  Mika and Ren previewed two Enemies edges, adding Juni to the scene's net, and the
+  precise rewritten text. Cancel kept the original graph and draft untouched.
+- Apply updated graph, text, and four manga panels. One Undo restored the original
+  two-person graph and ambiguous wording; Redo restored all approved changes.
+- Editing an edge from Allies to Friends proposed the matching text change.
+- Selecting a net with no scenes showed an empty preview and disabled Sync.
+  Create scene here used the selected net's time. Cancel created no empty scene;
+  Create scene selected the new scene and matching graph. When another scene
+  occupied the interval, the creation form defaulted to Track 2.
+- Clicking a timeline scene updated the graph and draft while staying in Relation
+  net view. Reload retained the approved text and sync status. No console errors.
+
+The user's main workspace was refreshed without changing its authored story.
+Its existing draft is preserved and now correctly flags relationship wording for
+review. At 950 x 778 the page width/height equal the viewport dimensions; text
+scrolls inside its pane. The draft has stable 12px padding when focused. No errors
+were logged. No real image API request was made.
+
+Remaining limits: text interpretation is local rules, not general language
+understanding. Existing authored overlaps on the same timeline track remain as
+saved. Browser checks are manual; no formal usability study is claimed.
+
+HISTORICAL VALIDATION NOTES FOLLOW
+
+MANGAMATION — SCENE AND RELATION-NET VALIDATION
+
+AUTOMATED
+73 tests pass under Node 24.9. The suite covers story/net time semantics, scene
+rebinding, both directions of approval-gated suggestions, stale proposal rejection,
+project validation, IndexedDB isolation/conflicts, artwork, legacy compatibility,
+PDF output, image API validation, official SDK request serialization, key privacy,
+origin protection, cancellation, and concurrency.
+
+Five workspace regression tests verify the two main authoring views, always-visible
+timeline, absence of storyboard/frame/import/progress UI, usable empty-project
+entry points, selected scene/net binding, image controls inside Manga preview, and
+rendering without changes to saved content. Older geometry/authoring helper tests
+remain as data-compatibility coverage; those workflows are not active UI features.
+
+The initial sandbox run passed 60 tests; four local-API tests were unable to bind
+loopback sockets. Rerunning with loopback permission passed all 64. No test used a
+real API key or paid provider request. Production build and syntax checks pass.
+Initial entry: approximately 28 KB gzip JavaScript plus 9 KB CSS; graph/PDF lazy load.
+
+BROWSER CHECKS
+Verified the production build in Chromium through the in-app browser:
+- The existing project opens on Relation net with original scenes, draft, and art.
+- Only Relation net and Scene stager are main views. The timeline stays visible.
+  No Storyboard, frame toolbar, panel layers, or progress counter appears.
+- Scene selection opens its Stager, with the appropriate active net and text preview.
+- At 858 x 778 and 1280 x 720, the page stays within the viewport. Previews scroll
+  internally; stage cards and timeline remain available.
+- In an isolated localhost test origin, Connect selected two graph nodes and saved
+  their relationship. The draft remained unchanged until Accept was clicked.
+- Dragging a graph persona kept the other node and viewport steady. Switching
+  views and preview tabs did not refit the graph after editing.
+- Editing scene text to an explicit relationship change produced a new-net proposal.
+  Accept created the new time-anchored net; reopening it showed the new relationship.
+- Dragging a scene two time units across that new net's boundary updated its active
+  net. Card-header arrow keys and pointer dragging updated the stored card positions.
+- Manga preview stayed attached to the selected scene and its Artwork action exposed
+  the existing image prompt/model controls. No real generation was attempted.
+- The new net survived a reload. No browser console errors were observed.
+- The isolated fixture server and tab were stopped after verification.
+
+PLAYBACK AND CONNECTION REGRESSIONS
+Nine added tests cover elapsed-time pause/resume, last-panel resume versus Replay,
+manual navigation in paused/playing states, disposal, single-panel completion,
+matching connection controls, explicit scene/net mismatch feedback, empty-scene
+playback prevention, and exact-boundary/overlapping scene-to-net mapping.
+
+The final full suite passed all 73 tests with loopback permission. In the production
+browser, a selected scene played 3 of its own panels instead of all 8 project panels.
+The computed image transform remained identical while paused, then continued forward
+on resume. Resuming the final panel kept that panel; completion offered Replay and
+Replay returned to panel one. Persona name buttons selected Mika then Juni and opened
+a relationship form with those exact endpoints. Cancel reset connection mode without
+saving. After cancelling a connection and switching nets, the canvas removed the
+other net's extra persona. Connection guidance stays below the graph without
+covering nodes. The scene starting at 2.75 visibly remained bound to the time-zero net while
+the time-three net was being inspected. No console errors appeared.
+
+LIMITS
+Browser checks are manual smoke tests rather than a persisted automation suite.
+No real image-model access, billing, or output quality was verified. Other browser
+engines and mobile devices were not tested. No formal HCI user study was conducted.
+No hosted deployment was made. See README.txt for storage, model, and export limits.
+
+SCENE SYNC RELEASE (6.2)
+The active UI now has one Sync button for the selected scene. Extra suggestion,
+review, rebuild, duplicate timeline-add and panel-setting controls were removed.
+New tests cover bidirectional merges, conflicts with no partial application,
+scene-start net creation, deletion, renaming, independent pair edits, custom labels,
+ambiguous text, persistence, artwork/timing retention, graph-grounded image prompts,
+text-derived panels and setting updates. UI tests assert the single action.
+
+Browser verification on an isolated local origin: text changed Allies to Rivals in
+the graph; graph changed Rivals to Friends in the text. Manga captions followed the
+synced draft. Contradictory changes showed a source-choice dialog; Undo restored
+both pre-sync representations, and Redo reapplied the result. Reload retained the
+sync baseline. Secondary graph controls stayed collapsed unless opened. No console
+errors were observed. No live image request was made.
+
+Final v6.2 validation: all 88 automated tests passed. Syntax and production builds
+pass. The user workspace was reloaded with existing authored content intact; page
+height and viewport height both measured 778 pixels. No outer vertical scrolling
+or browser console errors.

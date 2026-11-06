@@ -1,0 +1,154 @@
+import OpenAI, { toFile } from "openai";
+
+export const IMAGE_MODELS = [
+  { id: "gpt-image-2.5-flare", name: "GPT Image 2.5 · Flare" },
+  { id: "gpt-image-2.5-sunburst", name: "GPT Image 2.5 · Sunburst" },
+];
+export class ImageError extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+export function validateImageRequest(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    throw new ImageError("Choose a prompt and image settings.");
+  const {
+    prompt,
+    model = IMAGE_MODELS[0].id,
+    size = "1536x1024",
+    quality = "medium",
+    reference,
+  } = body;
+  if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 8000)
+    throw new ImageError("Enter a prompt between 1 and 8,000 characters.");
+  if (!IMAGE_MODELS.some((m) => m.id === model))
+    throw new ImageError("Choose a supported image model.");
+  if (!["1536x1024", "1024x1024", "1024x1536"].includes(size))
+    throw new ImageError("Choose a supported image size.");
+  if (!["low", "medium", "high"].includes(quality))
+    throw new ImageError("Choose a supported image quality.");
+  if (
+    reference !== undefined &&
+    (typeof reference !== "string" ||
+      reference.length > 4_000_000 ||
+      !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(
+        reference,
+      ))
+  )
+    throw new ImageError(
+      "The reference must be a PNG, JPEG, or WebP image under 3 MB.",
+    );
+  return { prompt: prompt.trim(), model, size, quality, reference };
+}
+export function createImageService({
+  apiKey = "",
+  clientFactory = (key) =>
+    new OpenAI({ apiKey: key, timeout: 180_000, maxRetries: 0 }),
+} = {}) {
+  let sessionClient = null,
+    envClient = apiKey ? clientFactory(apiKey) : null,
+    busy = false;
+  return {
+    client: () => sessionClient || envClient,
+    status: () => ({
+      configured: !!(sessionClient || envClient),
+      source: sessionClient ? "session" : envClient ? "environment" : null,
+      models: IMAGE_MODELS,
+      busy,
+    }),
+    connect(key) {
+      if (busy)
+        throw new ImageError("Wait for the current image to finish.", 409);
+      if (
+        typeof key !== "string" ||
+        key.length < 16 ||
+        key.length > 512 ||
+        /\s/.test(key)
+      )
+        throw new ImageError("Enter a valid API key.");
+      sessionClient = clientFactory(key);
+    },
+    disconnect() {
+      if (busy)
+        throw new ImageError("Wait for the current image to finish.", 409);
+      sessionClient = null;
+    },
+    async generate(body, signal) {
+      const request = validateImageRequest(body);
+      const client = sessionClient || envClient;
+      if (!client)
+        throw new ImageError(
+          "Connect an OpenAI API key in Image model settings first.",
+          503,
+        );
+      if (busy)
+        throw new ImageError(
+          "An image is already being generated. Please wait.",
+          409,
+        );
+      busy = true;
+      try {
+        const { reference, ...params } = request;
+        Object.assign(params, { n: 1, output_format: "webp" });
+        const result = reference
+          ? await client.images.edit(
+              {
+                ...params,
+                image: await toFile(
+                  Buffer.from(reference.split(",")[1], "base64"),
+                  "reference." + reference.split(";")[0].split("/")[1],
+                  { type: reference.split(";")[0].slice(5) },
+                ),
+              },
+              { signal },
+            )
+          : await client.images.generate(params, { signal });
+        const data = result.data?.[0]?.b64_json;
+        if (
+          typeof data !== "string" ||
+          !data ||
+          data.length > 20_000_000 ||
+          !/^[A-Za-z0-9+/]+={0,2}$/.test(data)
+        )
+          throw new ImageError(
+            "The model returned no usable image. Try a different prompt.",
+            502,
+          );
+        return { data: `data:image/webp;base64,${data}`, model: params.model };
+      } catch (error) {
+        if (error instanceof ImageError) throw error;
+        // Never relay provider bodies or headers: they can include private request data.
+        const status = error.status;
+        if (signal?.aborted)
+          throw new ImageError("Image request cancelled.", 499);
+        if (status === 401)
+          throw new ImageError(
+            "The API key was not accepted. Update it in Image model settings.",
+            401,
+          );
+        if (status === 403 || status === 404)
+          throw new ImageError(
+            "This model is unavailable for your API account. Check model access or try the other model.",
+            403,
+          );
+        if (status === 429)
+          throw new ImageError(
+            "The image provider reached a usage or billing limit. Check your account and try again later.",
+            429,
+          );
+        if (status === 400)
+          throw new ImageError(
+            "The provider could not use this prompt or reference. Adjust it and try again.",
+            400,
+          );
+        throw new ImageError(
+          "The image provider did not finish the request. Check your connection and try again. Requests are not retried automatically.",
+          502,
+        );
+      } finally {
+        busy = false;
+      }
+    },
+  };
+}

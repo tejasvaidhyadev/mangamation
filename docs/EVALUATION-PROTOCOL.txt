@@ -1,0 +1,116 @@
+MANGAMATION — PLANNED FORMATIVE EVALUATION
+Status: proposal only. No participants, observations, or results exist yet.
+
+Purpose
+Investigate whether an editable scene graph helps novice authors understand
+and revise a branching visual story, and how preview and audio affect their
+sense of control. Identify design problems rather than claim that the tool
+improves creativity in the general population.
+
+Participants and logistics
+Target: 6–8 adult volunteers with little or no visual-novel authoring
+experience. Session: 35–45 minutes. Follow the course and institution's
+applicable recruitment, consent, and recording procedures. Use participant
+codes and avoid collecting identifying details that are unnecessary.
+Participants may stop or skip an activity.
+
+Conditions
+A: Mangamation with the graph workspace.
+B: A proposed text-only scene-list editor with identical story content,
+   editable destination fields, preview, and assets.
+The B condition must be prepared before the comparison can run. It is not
+currently an implemented baseline. A simple paper scene list can support
+an early pilot, but it changes more than representation and must not be
+reported as a controlled comparison with equivalent functionality.
+
+Counterbalance order A/B and B/A. Use two matched stories with the same
+scene count, branching structure, and similar dialogue length. Alternate
+which story appears in each condition. Pilot first with 1–2 people to
+check the task wording and timing; do not silently mix pilot data into
+the main observations.
+
+Session flow
+1. Introduction and voluntary participation (3 minutes).
+2. Background questions and tutorial (5 minutes).
+3. Structure and revision tasks in condition 1 (8 minutes).
+4. Short ratings and explanation (2 minutes).
+5. Structure and revision tasks in condition 2 (8 minutes).
+6. Short ratings and explanation (2 minutes).
+7. Open creation and sound exploration in Mangamation (7 minutes).
+8. Interview and wrap-up (5 minutes).
+
+Background questions
+• Have you made a branching story, game, comic, or visual novel before?
+• Have you used a node editor, flowchart tool, or music production tool?
+• How often do you write fiction for enjoyment or study?
+Use these answers to contextualize behavior, not to exclude inconvenient
+observations after seeing the results.
+
+Task 1 — Understand the story
+“Show where the story starts. Find the two routes after the decision.
+Explain which choice reaches each route and where the routes meet.”
+Success: correct start, choice labels, destinations, and convergence.
+Record: time, incorrect statements, requests for help, and explanation.
+
+Task 2 — Make a constrained revision
+“Add a short scene to one route. Make one existing choice lead to that
+new scene, and connect the new scene onward. Change a dialogue line on
+that route. Keep the other route unchanged. Play both to check your edit.”
+Success: new scene is reachable, its continuation is valid, intended
+dialogue is changed, and the other route's content and links are preserved.
+Record: completion, unintended edits, broken/missing destinations,
+assistance, recovery attempts, time, and artifact state.
+
+Task 3 — Explore an alternative
+“Make two versions of an encounter that feel different. You may change
+wording, setting, or sound. Show both and explain which you prefer.”
+Record: edits attempted and retained, representations consulted,
+switching between editing and preview, and the author's stated intention.
+Do not score a participant as more creative merely for making more edits.
+
+Post-condition questions (1 strongly disagree — 7 strongly agree)
+1. I could tell where each choice would lead.
+2. I could predict the effect of my edits.
+3. I felt in control of the story I was making.
+4. Keeping the story structure in mind required effort.
+Ask “What made you choose that rating?” after each set. These are
+study-specific items, not a validated workload, usability, or creativity
+instrument. Report them separately; do not invent a composite score.
+
+Interview prompts
+• Describe an edit whose effect was surprising.
+• When did the graph help, and when did you prefer reading the script?
+• How did you check that you had not changed the other route?
+• Did the sound controls help express an intention? Give an example.
+• Which idea did you want to try but could not express?
+• What would you change before using this for a longer story?
+
+Observation sheet
+Participant code:
+Date / build identifier:
+Condition order / story assignment:
+Prior writing / graph / audio experience:
+Task and condition:
+Start / stop / elapsed:
+Completion (independent / assisted / incomplete):
+Correct structure and final artifact:
+Unexpected changes or errors:
+Help given (exactly what and when):
+Recovery behavior:
+Relevant quote, with context and recording permission:
+Post-task ratings and reasons:
+Researcher interpretation (separate from observed behavior):
+
+Analysis plan
+Report individual observations, completion and error counts, medians and
+ranges for time, and patterns in the separate ratings. Organize breakdowns
+around visibility, hidden dependencies, revision effort, and perceived
+authorship while allowing new themes. Pair claims with concrete examples.
+Do not fabricate statistical significance or generalize from a small
+convenience sample. Discuss learning, novelty, unequal story difficulty,
+prior tool familiarity, assistance, and interviewer influence.
+
+Expected output
+A short findings section with actual observations, a prioritized list of
+interface changes, and a revised scope statement. Keep this protocol's
+“planned” status until data collection has genuinely occurred.

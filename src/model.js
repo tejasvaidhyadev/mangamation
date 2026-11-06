@@ -1,0 +1,867 @@
+import { scopeSchema, matchesSchema } from "./story-schema.js";
+// Version-two story model. All views refer to the same personas and time-anchored nets.
+export const copy = (value) => structuredClone(value);
+export const uid = (prefix) =>
+  `${prefix}-${globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)}`;
+export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+export const backgrounds = [
+  "village",
+  "forest",
+  "station",
+  "rooftop",
+  "city",
+  "blank",
+];
+export const motions = ["still", "push-in", "pan-left", "pan-right"];
+export function makeScene(start = 0, track = 0, cast = []) {
+  return {
+    id: uid("scene"),
+    title: "Untitled scene",
+    start,
+    duration: 2,
+    track,
+    cast: [...cast],
+    background: "village",
+    action: "",
+    dialogue: "",
+    notes: "",
+    draft: "",
+    placements: cast.map((id, i) => ({
+      id,
+      x: 20 + (i % 3) * 27,
+      y: 30,
+      scale: 1,
+    })),
+    strokes: [],
+    cards: {
+      cast: [5, 6],
+      background: [54, 5],
+      action: [55, 40],
+      dialogue: [6, 62],
+      notes: [55, 72],
+    },
+    panels: [],
+  };
+}
+export function newProject() {
+  return {
+    version: 2,
+    title: "Untitled story",
+    subtitle: "Chapter 1",
+    personas: [],
+    nets: [
+      {
+        id: uid("net"),
+        time: 0,
+        label: "The beginning",
+        personaIds: [],
+        nodes: {},
+        relations: [],
+      },
+    ],
+    scenes: [],
+    assets: {},
+    suggestions: [],
+  };
+}
+export function exampleProject() {
+  const p = newProject();
+  p.title = "Beyond the village";
+  p.subtitle = "Chapter 1 · A promise at the gate";
+  p.personas = [
+    {
+      id: "aiko",
+      name: "Aiko",
+      role: "The restless explorer",
+      description:
+        "Short dark hair, a red scarf, and a notebook full of places she has never been.",
+      color: "#b96d59",
+      hair: "bob",
+    },
+    {
+      id: "ren",
+      name: "Ren",
+      role: "The reluctant companion",
+      description:
+        "Tousled dark hair, a travel coat, and a quiet sense of duty.",
+      color: "#56877c",
+      hair: "short",
+    },
+    {
+      id: "sora",
+      name: "Sora",
+      role: "Keeper of the watchtower",
+      description:
+        "Long silver hair, a high collar, and watchful eyes. Aiko’s former mentor.",
+      color: "#8b7b9d",
+      hair: "long",
+    },
+  ];
+  p.nets = [
+    {
+      id: "net-beginning",
+      time: 0,
+      label: "At the gate",
+      personaIds: ["aiko", "ren", "sora"],
+      nodes: { aiko: [25, 29], ren: [75, 29], sora: [50, 74] },
+      relations: [
+        { id: "ar", from: "aiko", to: "ren", label: "Strangers" },
+        { id: "sa", from: "sora", to: "aiko", label: "Mentor" },
+        { id: "rs", from: "ren", to: "sora", label: "Unknown" },
+      ],
+    },
+    {
+      id: "net-alliance",
+      time: 4,
+      label: "A new alliance",
+      personaIds: ["aiko", "ren", "sora"],
+      nodes: { aiko: [25, 29], ren: [75, 29], sora: [50, 74] },
+      relations: [
+        { id: "ar", from: "aiko", to: "ren", label: "Allies" },
+        { id: "sa", from: "sora", to: "aiko", label: "Mentor" },
+        { id: "rs", from: "ren", to: "sora", label: "Unknown" },
+      ],
+    },
+  ];
+  const gate = {
+    ...makeScene(0.5, 0, ["aiko", "ren"]),
+    id: "gate",
+    title: "The gate encounter",
+    duration: 2.5,
+    action:
+      "Aiko finds a traveler resting beside the old village gate. She offers him a hand.",
+    dialogue:
+      "Aiko: Are you waiting for someone?\nRen: I thought I was. Perhaps I was wrong.",
+    notes:
+      "An establishing shot of the gate. Keep a little distance between them.",
+    draft:
+      "The village gate stands half open. Beyond it, the road bends toward hills Aiko has only seen in drawings.\n\nA traveler sits in the shade of the stone arch, turning a compass over in his hands.\n\n“Are you waiting for someone?” she asks.\n\n“I thought I was.” He looks up. “Perhaps I was wrong.”\n\nShe offers him her hand. For a moment, neither of them moves.",
+  };
+  const tower = {
+    ...makeScene(2, 1, ["sora"]),
+    id: "tower",
+    title: "At the watchtower",
+    duration: 3,
+    background: "forest",
+    action: "Above the rooftops, Sora watches two small figures by the gate.",
+    dialogue: "Sora: So, the story begins again.",
+    notes:
+      "Parallel scene. A wide view from above, with Sora in the foreground.",
+    draft:
+      "From the watchtower, Sora can see the road disappear into the forest. Two small figures stand beneath the gate.\n\nShe recognizes the red scarf.\n\n“So, the story begins again,” she says to the empty room.",
+  };
+  const departure = {
+    ...makeScene(4, 0, ["aiko", "ren"]),
+    id: "departure",
+    title: "Departure",
+    duration: 3,
+    background: "forest",
+    action:
+      "Aiko helps Ren to his feet. Together, they leave the village behind.",
+    dialogue: "Ren: Thank you.\nAiko: Let’s go together.",
+    notes:
+      "Close-up of hands, then a two-shot. The road leads out of the frame.",
+    draft:
+      "Aiko reaches down and offers Ren her hand. Dust clings to his coat; behind them, the old village gate stands half open.\n\nRen takes her hand and rises slowly. “Thank you,” he says. For a moment, neither of them moves.\n\nAiko glances toward the road, then turns back to him. “Let’s go together.” Ren nods, and they are allies.\n\nBeyond the gate, the road bends toward the hills. Aiko looks back once, then waits for Ren to join her.\n\nTogether, they take their first steps away from the village. Ren adjusts the strap of his bag as the morning light falls across the road.",
+  };
+  p.scenes = [gate, tower, departure];
+  for (const s of p.scenes) s.panels = buildPanels(p, s);
+  return p;
+}
+export function activeNet(project, time) {
+  return (
+    [...project.nets]
+      .sort((a, b) => a.time - b.time)
+      .filter((n) => n.time <= time)
+      .at(-1) || [...project.nets].sort((a, b) => a.time - b.time)[0]
+  );
+}
+export function netWindow(project, net) {
+  const next = [...project.nets]
+    .sort((a, b) => a.time - b.time)
+    .find((n) => n.time > net.time);
+  return {
+    start: net.time,
+    end: next?.time ?? null,
+    sceneIds: project.scenes
+      .filter((s) => activeNet(project, s.start).id === net.id)
+      .map((s) => s.id),
+  };
+}
+export function sceneCast(project, scene) {
+  const allowed = activeNet(project, scene.start).personaIds;
+  return scene.cast
+    .filter((id) => allowed.includes(id))
+    .map((id) => project.personas.find((p) => p.id === id))
+    .filter(Boolean);
+}
+export function orderedScenes(project) {
+  const sorted = [...project.scenes].sort(
+    (a, b) => a.start - b.start || a.track - b.track,
+  );
+  const byId = new Map(sorted.map((s) => [s.id, s]));
+  return [
+    ...(project.readingOrder || []).map((id) => byId.get(id)).filter(Boolean),
+    ...sorted.filter((s) => !(project.readingOrder || []).includes(s.id)),
+  ];
+}
+export function reconcileScenes(project) {
+  if (project.readingOrder)
+    project.readingOrder = orderedScenes(project).map((s) => s.id);
+  for (const scene of project.scenes) {
+    const allowed = activeNet(project, scene.start).personaIds;
+    scene.cast = scene.cast.filter((id) => allowed.includes(id));
+    scene.placements = scene.placements.filter((p) =>
+      scene.cast.includes(p.id),
+    );
+    for (const panel of scene.panels) {
+      if (panel.cast)
+        panel.cast = panel.cast.filter((id) => scene.cast.includes(id));
+      if (!scene.cast.includes(panel.focus)) panel.focus = scene.cast[0] || "";
+    }
+  }
+}
+export function netAt(project, time, label) {
+  if (!Number.isFinite(time) || time < 0 || time > 1000)
+    throw new Error("Choose a story time between 0 and 1000.");
+  if (project.nets.length >= 100)
+    throw new Error("This project supports up to 100 relation nets.");
+  const existing = project.nets.find((n) => Math.abs(n.time - time) < 0.001);
+  if (existing)
+    throw new Error(
+      "A relation net already exists at this moment. Choose a different time.",
+    );
+  const n = copy(activeNet(project, time));
+  n.id = uid("net");
+  n.time = time;
+  n.label = (label || "New relation net").slice(0, 160);
+  project.nets.push(n);
+  project.nets.sort((a, b) => a.time - b.time);
+  reconcileScenes(project);
+  return n;
+}
+export function setRelation(project, net, from, to, label) {
+  if (
+    from === to ||
+    !net.personaIds.includes(from) ||
+    !net.personaIds.includes(to)
+  )
+    throw new Error("Choose two different personas in this relation net.");
+  if (!label.trim() || label.length > 120)
+    throw new Error("Give the relationship a label of up to 120 characters.");
+  const r = net.relations.find(
+    (r) => (r.from === from && r.to === to) || (r.from === to && r.to === from),
+  );
+  if (r) r.label = label.trim();
+  else
+    net.relations.push({ id: uid("relation"), from, to, label: label.trim() });
+  return r || net.relations.at(-1);
+}
+export function relationSentence(project, relation) {
+  const a = project.personas.find((p) => p.id === relation.from)?.name;
+  const b = project.personas.find((p) => p.id === relation.to)?.name;
+  const label = relation.label.toLowerCase();
+  if (label === "mentor") return `${a} is ${b}’s mentor.`;
+  if (label === "unknown" || label === "strangers")
+    return `${a} and ${b} are strangers.`;
+  if (label === "allies") return `${a} and ${b} are allies.`;
+  if (label === "friends") return `${a} and ${b} are friends.`;
+  if (label === "enemies") return `${a} and ${b} are enemies.`;
+  if (label === "rivals") return `${a} and ${b} are rivals.`;
+  if (label === "distrust")
+    return `Trust between ${a} and ${b} begins to fracture.`;
+  return `The relationship between ${a} and ${b} is ${relation.label.toLowerCase()}.`;
+}
+export function proposeWriting(
+  project,
+  scene,
+  net = activeNet(project, scene.start),
+) {
+  const relations = net.relations.filter(
+    (r) => scene.cast.includes(r.from) && scene.cast.includes(r.to),
+  );
+  const text = relations
+    .map((r) => relationSentence(project, r))
+    .filter((t) => !scene.draft.includes(t))
+    .join(" ");
+  if (!text) return null;
+  if (text.length > 20000)
+    throw new Error(
+      "Use a smaller cast to keep this suggestion within the 20,000-character draft limit.",
+    );
+  const duplicate = project.suggestions.find(
+    (s) =>
+      s.status === "pending" &&
+      s.kind === "writing" &&
+      s.sceneId === scene.id &&
+      s.text === text &&
+      s.baseDraft === scene.draft,
+  );
+  if (duplicate) return duplicate;
+  const pair = relations.length === 1 ? relations[0] : null;
+  const names = pair
+    ? [pair.from, pair.to].map(
+        (id) => project.personas.find((p) => p.id === id).name,
+      )
+    : [];
+  const replaceText = pair
+    ? scene.draft
+        .split(/(?<=[.!?])\s+|\n+/)
+        .find(
+          (line) =>
+            names.every((name) => mentions(line, name)) &&
+            /\b(allies|rivals|friends|strangers|mentor|trust|alliance|relationship)\b/i.test(
+              line,
+            ),
+        ) || ""
+    : "";
+  const s = {
+    id: uid("suggestion"),
+    kind: "writing",
+    status: "pending",
+    sceneId: scene.id,
+    netId: net.id,
+    baseScene: sceneSignature(project, scene),
+    baseDraft: scene.draft,
+    baseNet: JSON.stringify(net.relations),
+    text,
+    replaceText,
+    reason: "Suggested from the active relation net",
+  };
+  project.suggestions.push(s);
+  return s;
+}
+export function proposeFromText(project, scene) {
+  const net = activeNet(project, scene.start),
+    cast = sceneCast(project, scene);
+  const sentences = scene.draft.split(/(?<=[.!?])\s+|\n+/).filter(Boolean);
+  const rules = [
+    [
+      /\b(no longer trust|distrust|betray\w*|doubt\w*|cannot trust|can’t trust|can't trust)\b/i,
+      "Distrust",
+    ],
+    [
+      /\b(allies|alliance|travel together|go together|join forces)\b/i,
+      "Allies",
+    ],
+    [/\b(rivals|enemies|sworn enemy)\b/i, "Rivals"],
+    [/\b(strangers|never met|do not know)\b/i, "Strangers"],
+    [/\b(friends|friendship)\b/i, "Friends"],
+  ];
+  const proposals = [];
+  for (const sentence of sentences) {
+    const rule = rules.find(([pattern]) => pattern.test(sentence));
+    if (!rule) continue;
+    // Require explicit names in the same passage; ambiguous pronouns are not guessed.
+    if (
+      rule[1] !== "Distrust" &&
+      /\b(not|never|no longer|aren't|aren’t|cannot|can't|can’t)\b/i.test(
+        sentence,
+      )
+    )
+      continue;
+    const named = cast.filter((p) => mentions(sentence, p.name));
+    if (named.length !== 2) continue;
+    const [from, to] = named.map((p) => p.id),
+      label = rule[1];
+    const old = net.relations.find(
+      (r) =>
+        (r.from === from && r.to === to) || (r.from === to && r.to === from),
+    );
+    if (old?.label.toLowerCase() === label.toLowerCase()) continue;
+    if (
+      project.suggestions.some(
+        (s) =>
+          s.status === "pending" &&
+          s.kind === "relation" &&
+          s.sceneId === scene.id &&
+          s.from === from &&
+          s.to === to &&
+          s.label === label &&
+          s.baseDraft === scene.draft,
+      )
+    )
+      continue;
+    const s = {
+      id: uid("suggestion"),
+      kind: "relation",
+      status: "pending",
+      sceneId: scene.id,
+      netId: net.id,
+      baseScene: sceneSignature(project, scene),
+      baseDraft: scene.draft,
+      baseNet: JSON.stringify(net.relations),
+      from,
+      to,
+      label,
+      before: old?.label || "No relationship",
+      excerpt: sentence,
+      time: scene.start + scene.duration,
+      reason: "Detected explicit relationship language in the scene",
+    };
+    project.suggestions.push(s);
+    proposals.push(s);
+  }
+  return proposals;
+}
+export function proposeDraftFromStaging(project, scene) {
+  const net = activeNet(project, scene.start);
+  const text = [scene.action.trim(), scene.dialogue.trim()]
+    .filter(Boolean)
+    .join("\n\n");
+  if (!text || text === scene.draft) return null;
+  if (text.length > 20000)
+    throw new Error(
+      "Shorten the combined action and dialogue to 20,000 characters before assembling a draft.",
+    );
+  const existing = project.suggestions.find(
+    (s) =>
+      s.status === "pending" &&
+      s.kind === "writing" &&
+      s.sceneId === scene.id &&
+      s.text === text &&
+      s.baseDraft === scene.draft,
+  );
+  if (existing) return existing;
+  const s = {
+    id: uid("suggestion"),
+    kind: "writing",
+    status: "pending",
+    sceneId: scene.id,
+    netId: net.id,
+    baseScene: sceneSignature(project, scene),
+    baseDraft: scene.draft,
+    baseNet: JSON.stringify(net.relations),
+    text,
+    replaceText: scene.draft,
+    reason: "Assembled from your authored scene action and dialogue",
+  };
+  project.suggestions.push(s);
+  return s;
+}
+export function acceptSuggestion(project, suggestion) {
+  if (suggestion.status !== "pending")
+    throw new Error("This suggestion has already been reviewed.");
+  const scene = project.scenes.find((s) => s.id === suggestion.sceneId);
+  const net = scene && activeNet(project, scene.start);
+  if (
+    !scene ||
+    scene.draft !== suggestion.baseDraft ||
+    net.id !== suggestion.netId ||
+    JSON.stringify(net.relations) !== suggestion.baseNet ||
+    suggestion.baseScene !== sceneSignature(project, scene)
+  )
+    throw new Error(
+      "The scene or relation net has changed. Reject this suggestion and request a fresh review.",
+    );
+  if (suggestion.kind === "writing") {
+    const next = suggestion.replaceText
+      ? scene.draft.replace(suggestion.replaceText, () => suggestion.text)
+      : [scene.draft, suggestion.text].filter(Boolean).join("\n\n");
+    if (next.length > 20000)
+      throw new Error(
+        "This change exceeds the scene’s 20,000-character limit. Shorten the proposal first.",
+      );
+    scene.draft = next;
+  } else {
+    if (suggestion.time < scene.start)
+      throw new Error("The new net must be at or after the scene’s start.");
+    const n = netAt(project, suggestion.time, `After ${scene.title}`);
+    try {
+      setRelation(project, n, suggestion.from, suggestion.to, suggestion.label);
+    } catch (error) {
+      project.nets = project.nets.filter((net) => net.id !== n.id);
+      throw error;
+    }
+  }
+  suggestion.status = "accepted";
+}
+function sceneSignature(project, scene) {
+  return JSON.stringify({
+    start: scene.start,
+    duration: scene.duration,
+    action: scene.action,
+    dialogue: scene.dialogue,
+    cast: scene.cast.map((id) => [
+      id,
+      project.personas.find((p) => p.id === id)?.name,
+    ]),
+  });
+}
+export function mentions(text, name) {
+  const literal = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])`,
+    "iu",
+  ).test(text);
+}
+export function buildPanels(project, scene) {
+  const available = sceneCast(project, scene);
+  const content =
+    scene.draft.trim() ||
+    (scene.sync?.ready || scene.sync?.draft?.trim()
+      ? ""
+      : [scene.action, scene.dialogue].filter(Boolean).join("\n\n"));
+  if (!content) return [];
+  const paragraphs = content.split(/\n\s*\n/).filter((s) => s.trim());
+  const chunks = [];
+  const size = Math.max(1, Math.ceil(paragraphs.length / 30));
+  for (let i = 0; i < paragraphs.length; i += size)
+    chunks.push(paragraphs.slice(i, i + size).join("\n\n"));
+  return chunks.map((chunk, i) => {
+    const named = available.filter((p) => mentions(chunk, p.name));
+    const cast = named.length ? named : sceneCast(project, scene);
+    const lines = chunk.split("\n");
+    const isDialogue = (line) =>
+      available.some((p) =>
+        line
+          .trim()
+          .toLowerCase()
+          .startsWith(p.name.toLowerCase() + ":"),
+      ) || /^[“"‘]/.test(line.trim());
+    return {
+      id: uid("panel"),
+      shot:
+        cast.length === 1 ? "close" : cast.length === 2 ? "two-shot" : "wide",
+      focus: cast[0]?.id || "",
+      cast: cast.map((p) => p.id),
+      caption: lines.filter((line) => !isDialogue(line)).join("\n"),
+      dialogue: lines.filter(isDialogue).join("\n"),
+      duration: 3,
+      motion: i === 0 ? "push-in" : "still",
+    };
+  });
+}
+export function exportDraft(project) {
+  return (
+    `${project.title}\n${project.subtitle}\n\n` +
+    orderedScenes(project)
+      .map(
+        (s) =>
+          `${s.title.toUpperCase()}\nStory time ${s.start}–${s.start + s.duration} · Track ${s.track + 1} · ${activeNet(project, s.start).label}\n\n${s.draft || s.action}\n\nDialogue:\n${s.dialogue}\n\nVisual note: ${s.notes}\n\n${s.panels.map((p, i) => `Panel ${i + 1} [${p.status || "draft"}]\n${p.caption}\n${p.dialogue}`).join("\n\n")}`,
+      )
+      .join("\n\n———\n\n")
+  );
+}
+// Strict import validation prevents corrupt references, unsafe SVG attributes, and unbounded data.
+export function validateProject(value, { restoreSuggestions = false } = {}) {
+  const p = copy(value);
+  const check = (ok, message) => {
+    if (!ok) throw new Error(`Invalid project: ${message}`);
+  };
+  const record = (v) => v && typeof v === "object" && !Array.isArray(v);
+  const text = (v, max = 20000) =>
+    typeof v === "string" &&
+    v.length <= max &&
+    !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v);
+  const number = (v, a, b) =>
+    typeof v === "number" && Number.isFinite(v) && v >= a && v <= b;
+  const array = (v, max) => Array.isArray(v) && v.length <= max;
+  const ids = (items, name) => {
+    const s = new Set();
+    for (const v of items) {
+      check(
+        record(v) &&
+          typeof v.id === "string" &&
+          /^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(v.id) &&
+          !s.has(v.id),
+        `${name} has an invalid or duplicate ID`,
+      );
+      s.add(v.id);
+    }
+    return s;
+  };
+  check(
+    record(p) && p.version === 2,
+    "expected a version 2 Mangamation project",
+  );
+  check(
+    text(p.title, 200) && text(p.subtitle, 300),
+    "title or chapter is too long",
+  );
+  check(
+    array(p.personas, 60) &&
+      array(p.nets, 100) &&
+      p.nets.length > 0 &&
+      array(p.scenes, 200),
+    "invalid personas, relation nets, or scenes",
+  );
+  const people = ids(p.personas, "personas"),
+    nets = ids(p.nets, "relation nets"),
+    scenes = ids(p.scenes, "scenes");
+  p.assets ??= {};
+  check(
+    record(p.assets) && Object.keys(p.assets).length <= 120,
+    "too many artwork files",
+  );
+  let artworkSize = 0;
+  for (const [id, asset] of Object.entries(p.assets)) {
+    check(
+      /^asset-[a-zA-Z0-9_-]{1,75}$/.test(id) && record(asset),
+      "invalid artwork ID",
+    );
+    check(
+      text(asset.name, 200) &&
+        typeof asset.data === "string" &&
+        asset.data.length <= 4_000_000 &&
+        /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(
+          asset.data,
+        ),
+      "artwork must be an embedded PNG, JPEG, or WebP",
+    );
+    artworkSize += asset.data.length;
+  }
+  check(artworkSize <= 30_000_000, "artwork exceeds the 30 MB project limit");
+  if (p.readingOrder !== undefined)
+    check(
+      array(p.readingOrder, 200) &&
+        new Set(p.readingOrder).size === p.scenes.length &&
+        p.readingOrder.length === p.scenes.length &&
+        p.readingOrder.every((id) => scenes.has(id)),
+      "invalid reading order",
+    );
+  for (const c of p.personas)
+    check(
+      text(c.name, 80) &&
+        c.name.trim() &&
+        text(c.role, 160) &&
+        text(c.description, 3000) &&
+        /^#[0-9a-f]{6}$/i.test(c.color) &&
+        ["bob", "short", "long"].includes(c.hair),
+      "invalid persona",
+    );
+  check(
+    new Set(p.personas.map((c) => c.name.toLowerCase())).size ===
+      p.personas.length,
+    "persona names must be unique",
+  );
+  const times = new Set();
+  for (const n of p.nets) {
+    check(
+      number(n.time, 0, 1000) && !times.has(n.time) && text(n.label, 160),
+      "relation net times must be unique",
+    );
+    times.add(n.time);
+    check(
+      array(n.personaIds, 60) &&
+        new Set(n.personaIds).size === n.personaIds.length &&
+        n.personaIds.every((id) => people.has(id)),
+      "unknown persona in relation net",
+    );
+    check(
+      record(n.nodes) &&
+        n.personaIds.every(
+          (id) =>
+            Array.isArray(n.nodes[id]) &&
+            n.nodes[id].length === 2 &&
+            n.nodes[id].every((v) => number(v, -10000, 10000)),
+        ),
+      "invalid graph positions",
+    );
+    check(array(n.relations, 300), "invalid relationships");
+    ids(n.relations, "relationships");
+    const pairs = new Set();
+    for (const r of n.relations) {
+      const pair = [r.from, r.to].sort().join(":");
+      check(
+        n.personaIds.includes(r.from) &&
+          n.personaIds.includes(r.to) &&
+          r.from !== r.to &&
+          text(r.label, 120) &&
+          r.label.trim() &&
+          !pairs.has(pair),
+        "invalid or duplicate relationship",
+      );
+      pairs.add(pair);
+    }
+  }
+  check(times.has(0), "the first relation net must start at 0");
+  for (const s of p.scenes) {
+    check(
+      text(s.title, 160) &&
+        number(s.start, 0, 1000) &&
+        number(s.duration, 0.25, 100) &&
+        Number.isInteger(s.track) &&
+        number(s.track, 0, 3),
+      "invalid scene timing",
+    );
+    check(
+      array(s.cast, 60) &&
+        new Set(s.cast).size === s.cast.length &&
+        s.cast.every(
+          (id) =>
+            people.has(id) && activeNet(p, s.start).personaIds.includes(id),
+        ),
+      "scene contains a persona outside its active net",
+    );
+    check(
+      backgrounds.includes(s.background) &&
+        ["action", "dialogue", "notes", "draft"].every((k) => text(s[k])),
+      "invalid scene content",
+    );
+    check(
+      array(s.placements, 60) &&
+        s.placements.every(
+          (v) =>
+            record(v) &&
+            s.cast.includes(v.id) &&
+            number(v.x, 0, 100) &&
+            number(v.y, 0, 100) &&
+            number(v.scale, 0.3, 3),
+        ),
+      "invalid stage placement",
+    );
+    check(
+      s.placements.length === s.cast.length &&
+        new Set(s.placements.map((v) => v.id)).size === s.cast.length,
+      "each staged persona needs exactly one placement",
+    );
+    check(
+      record(s.cards) &&
+        ["cast", "background", "action", "dialogue", "notes"].every(
+          (k) =>
+            Array.isArray(s.cards[k]) &&
+            s.cards[k].length === 2 &&
+            s.cards[k].every((v) => number(v, 0, 90)),
+        ),
+      "invalid collage positions",
+    );
+    check(
+      array(s.strokes, 300) &&
+        s.strokes.every(
+          (st) =>
+            Array.isArray(st) &&
+            st.length <= 3000 &&
+            st.every(
+              (point) =>
+                Array.isArray(point) &&
+                point.length === 2 &&
+                point.every((v) => number(v, 0, 100)),
+            ),
+        ),
+      "invalid sketch",
+    );
+    check(
+      s.canvas === undefined ||
+        (record(s.canvas) &&
+          number(s.canvas.x, -1000000, 1000000) &&
+          number(s.canvas.y, -1000000, 1000000)),
+      "invalid scene canvas position",
+    );
+    if (s.sync !== undefined) {
+      check(
+        record(s.sync) &&
+          text(s.sync.draft) &&
+          text(s.sync.netId, 80) &&
+          typeof s.sync.ready === "boolean" &&
+          (s.sync.version === undefined || s.sync.version === 2) &&
+          (s.sync.personaIds === undefined ||
+            (array(s.sync.personaIds, 60) &&
+              s.sync.personaIds.every((id) => text(id, 80)))) &&
+          (s.sync.ignored === undefined ||
+            (array(s.sync.ignored, 2000) &&
+              s.sync.ignored.every((sentence) => text(sentence)))) &&
+          (s.sync.background === undefined ||
+            backgrounds.includes(s.sync.background)) &&
+          array(s.sync.relations, 300) &&
+          s.sync.relations.every(
+            (r) =>
+              record(r) &&
+              text(r.from, 80) &&
+              text(r.to, 80) &&
+              text(r.label, 120),
+          ) &&
+          array(s.sync.names, 60) &&
+          s.sync.names.every(
+            (n) => record(n) && text(n.id, 80) && text(n.name, 80),
+          ),
+        "invalid sync snapshot",
+      );
+    }
+    check(
+      s.mangaSource === undefined || text(s.mangaSource, 1000000),
+      "invalid manga source",
+    );
+    if (s.storyScope !== undefined) {
+      const { questions, source, ...scope } = s.storyScope || {};
+      check(
+        matchesSchema(scope, scopeSchema) &&
+          array(questions, 8) &&
+          questions.every((q) => text(q, 1000)) &&
+          text(source, 200000),
+        "invalid scene scope",
+      );
+    }
+    check(array(s.panels, 30), "too many panels");
+    ids(s.panels, "panels");
+    for (const panel of s.panels)
+      check(
+        ["wide", "close", "two-shot"].includes(panel.shot) &&
+          (!panel.focus || s.cast.includes(panel.focus)) &&
+          (panel.cast === undefined ||
+            (array(panel.cast, 60) &&
+              panel.cast.every((id) => s.cast.includes(id)))) &&
+          (panel.artworkStale === undefined ||
+            typeof panel.artworkStale === "boolean") &&
+          text(panel.caption, 20000) &&
+          text(panel.dialogue, 20000) &&
+          (panel.source === undefined || text(panel.source, 6000)) &&
+          (panel.beat === undefined || text(panel.beat, 500)) &&
+          (panel.visual === undefined || text(panel.visual, 1600)) &&
+          (panel.setting === undefined || text(panel.setting, 1000)) &&
+          number(panel.duration, 0.5, 30) &&
+          motions.includes(panel.motion) &&
+          (panel.status === undefined ||
+            ["draft", "ready"].includes(panel.status)) &&
+          (panel.illustration === undefined ||
+            typeof panel.illustration === "boolean") &&
+          (!panel.artwork || Object.hasOwn(p.assets, panel.artwork)) &&
+          (panel.frame === undefined ||
+            (record(panel.frame) &&
+              number(panel.frame.x, -1000000, 1000000) &&
+              number(panel.frame.y, -1000000, 1000000) &&
+              number(panel.frame.width, 180, 1600) &&
+              number(panel.frame.height, 220, 1600))),
+        "invalid panel",
+      );
+  }
+  // Restore validated review state locally; imported projects request a fresh review.
+  if (restoreSuggestions) {
+    check(array(p.suggestions, 2000), "invalid suggestions");
+    ids(p.suggestions, "suggestions");
+    for (const s of p.suggestions) {
+      if (!s.baseScene) {
+        s.status = "rejected";
+        s.baseScene = "legacy review; request a fresh suggestion";
+      }
+      check(
+        ["writing", "relation"].includes(s.kind) &&
+          ["pending", "accepted", "rejected"].includes(s.status) &&
+          scenes.has(s.sceneId) &&
+          text(s.netId, 80) &&
+          text(s.baseDraft) &&
+          text(s.baseNet, 150000) &&
+          text(s.baseScene, 100000) &&
+          text(s.reason, 300),
+        "invalid suggestion",
+      );
+      if (s.kind === "writing")
+        check(
+          text(s.text) && (s.replaceText === undefined || text(s.replaceText)),
+          "invalid writing suggestion",
+        );
+      else
+        check(
+          people.has(s.from) &&
+            people.has(s.to) &&
+            s.from !== s.to &&
+            text(s.label, 120) &&
+            text(s.before, 120) &&
+            text(s.excerpt) &&
+            number(s.time, 0, 1100),
+          "invalid relation suggestion",
+        );
+    }
+  } else p.suggestions = [];
+  return p;
+}

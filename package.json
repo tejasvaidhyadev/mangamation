@@ -1,0 +1,37 @@
+{
+  "name": "mangamation",
+  "version": "6.5.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server/index.mjs --dev",
+    "start": "node server/index.mjs",
+    "build": "vite build",
+    "preview": "node server/index.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check src/selection.js && node --check src/sync.js && node --check src/playback.js && node --check src/studio.js && node --check src/ui.js && node --check src/graph.js && node --check src/canvas.js && node --check src/image-ui.js && node --check server/index.mjs && node --check server/app.mjs && node --check server/image-service.mjs && node --check src/story-assistant.js && node --check src/story-schema.js && node --check src/story-ui.js && node --check src/scope-view.js && node --check server/story-service.mjs && node --check src/scene-sync.js",
+    "format": "prettier --write src server tests vite.config.js package.json"
+  },
+  "dependencies": {
+    "@panzoom/panzoom": "4.6.2",
+    "cytoscape": "3.34.4",
+    "express": "5.3.0",
+    "idb-keyval": "6.3.0",
+    "interactjs": "1.10.28",
+    "jspdf": "4.2.1",
+    "marked": "18.1.1",
+    "morphdom": "2.7.8",
+    "openai": "7.44.0",
+    "sortablejs": "1.15.7",
+    "split.js": "1.6.5"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.6",
+    "prettier": "3.9.10",
+    "supertest": "7.3.1",
+    "vite": "8.3.5"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
