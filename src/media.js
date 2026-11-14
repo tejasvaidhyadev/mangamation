@@ -47,7 +47,13 @@ export function addArtwork(project, asset) {
 }
 export function removeUnusedArtwork(project) {
   const used = new Set(
-    project.scenes.flatMap((s) => s.panels.map((p) => p.artwork)),
+    project.scenes.flatMap((s) => [
+      ...s.panels.map((p) => p.artwork),
+      // reference images pinned on the Writing view's stager board
+      ...(s.board?.images || []).map((i) => i.asset),
+      // AI artwork drawn for panels in the Writing view's manga
+      ...Object.values(s.mangaArt || {}),
+    ]),
   );
   for (const id of Object.keys(project.assets || {}))
     if (!used.has(id)) delete project.assets[id];

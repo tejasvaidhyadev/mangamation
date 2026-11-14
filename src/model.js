@@ -168,6 +168,61 @@ export function exampleProject() {
   for (const s of p.scenes) s.panels = buildPanels(p, s);
   return p;
 }
+// The running example of the proposal (Figure 1): A arrives in a village and helps
+// B, a stranger, back to their feet; A has mentored C since before the story opens.
+// G2 starts as a copy of G1, so A–B can be turned into Allies to try the coupling.
+export function figureOneProject() {
+  const p = newProject();
+  p.title = "Mangamation — Figure 1";
+  p.subtitle = "Chapter 1";
+  p.personas = [
+    { id: "pa", name: "A", role: "Newcomer", description: "A wanderer with a red scarf, newly arrived in the village.", color: "#d4624a", hair: "short" },
+    { id: "pb", name: "B", role: "Villager", description: "A villager, wary of strangers, in a blue coat.", color: "#3a7fc0", hair: "bob" },
+    { id: "pc", name: "C", role: "Former apprentice", description: "A’s former apprentice, with long dark hair.", color: "#7b6cd9", hair: "long" },
+  ];
+  const nodes = () => ({ pa: [18, 12], pb: [58, 12], pc: [38, 46] });
+  const relations = (suffix) => [
+    { id: "ab" + suffix, from: "pa", to: "pb", label: "Strangers" },
+    { id: "ac" + suffix, from: "pa", to: "pc", label: "Mentor" },
+    { id: "bc" + suffix, from: "pb", to: "pc", label: "Unknown" },
+  ];
+  p.nets = [
+    { id: "net-g1", time: 0, label: "Before the gate", personaIds: ["pa", "pb", "pc"], nodes: nodes(), relations: relations("1") },
+    { id: "net-g2", time: 3, label: "Leaving the village", personaIds: ["pa", "pb", "pc"], nodes: nodes(), relations: relations("2") },
+  ];
+  const encounter = {
+    ...makeScene(1, 0, ["pa", "pb"]),
+    id: "village-encounter",
+    title: "Village encounter",
+    duration: 2,
+    action: "A arrives in the village and meets B at the old gate. A helps B back to their feet.",
+    dialogue: "B: Thank you. Let’s go together.",
+    notes: "Close-up of hands, then a two-shot.",
+    draft: "A arrives in the village and meets B at the old gate.\n\nA helps B back to their feet.",
+  };
+  encounter.placements = [
+    { id: "pa", x: 30, y: 45, scale: 1 },
+    { id: "pb", x: 70, y: 45, scale: 1 },
+  ];
+  const departure = {
+    ...makeScene(3, 0, ["pa", "pb"]),
+    id: "departure",
+    title: "Departure",
+    duration: 1.2,
+    background: "forest",
+    action: "The two leave the village.",
+    dialogue: "",
+    notes: "Wide shot of the road out of the village.",
+    draft: "The two leave the village.",
+  };
+  departure.placements = [
+    { id: "pa", x: 42, y: 45, scale: 1 },
+    { id: "pb", x: 58, y: 45, scale: 1 },
+  ];
+  p.scenes = [encounter, departure];
+  for (const s of p.scenes) s.panels = buildPanels(p, s);
+  return p;
+}
 export function activeNet(project, time) {
   return (
     [...project.nets]
@@ -782,6 +837,30 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
       s.mangaSource === undefined || text(s.mangaSource, 1000000),
       "invalid manga source",
     );
+    // Writing view stager board: sticky notes, reference images, pins. A malformed
+    // board is dropped rather than rejecting the whole project.
+    if (s.board !== undefined) {
+      const b = s.board;
+      const pos = (v) => Array.isArray(v) && v.length === 2 && v.every((n) => number(n, 0, 95));
+      const okId = (v) => typeof v === "string" && /^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(v);
+      const link = (l) => l === null || l === undefined || (record(l) && ["persona", "card", "note"].includes(l.kind) && text(l.id, 80));
+      const ok =
+        record(b) &&
+        (b.pos === undefined || (record(b.pos) && Object.entries(b.pos).every(([k, v]) => ["cast", "stage", "background", "action", "dialogue", "notes"].includes(k) && pos(v)))) &&
+        array(b.notes ?? [], 60) &&
+        (b.notes ?? []).every((n) => record(n) && okId(n.id) && text(n.text, 2000) && number(n.x, 0, 95) && number(n.y, 0, 95) && ["yellow", "pink", "blue", "green"].includes(n.color) && link(n.link)) &&
+        array(b.images ?? [], 20) &&
+        (b.images ?? []).every((i) => record(i) && okId(i.id) && typeof i.asset === "string" && Object.hasOwn(p.assets, i.asset) && text(i.caption ?? "", 300) && number(i.x, 0, 95) && number(i.y, 0, 95));
+      if (!ok) delete s.board;
+    }
+    // AI artwork drawn for panels in the Writing view: panel key → asset. Bad entries are dropped.
+    if (s.mangaArt !== undefined) {
+      if (!record(s.mangaArt)) delete s.mangaArt;
+      else
+        for (const [k, v] of Object.entries(s.mangaArt))
+          if (!/^[a-z0-9]{1,16}$/.test(k) || typeof v !== "string" || !Object.hasOwn(p.assets || {}, v)) delete s.mangaArt[k];
+      if (s.mangaArt && Object.keys(s.mangaArt).length > 400) delete s.mangaArt;
+    }
     if (s.storyScope !== undefined) {
       const { questions, source, ...scope } = s.storyScope || {};
       check(
@@ -863,5 +942,58 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
         );
     }
   } else p.suggestions = [];
+  // Writing view review state: pending graph → text suggestions and one text → graph
+  // proposal. Restored only from local storage when well formed; imports start clean.
+  const writingOk = (w) => {
+    const sid = (v) => typeof v === "string" && /^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(v);
+    const change = (c) =>
+      record(c) &&
+      ["persona_added", "persona_removed", "relation_added", "relation_changed", "relation_removed"].includes(c.type) &&
+      ["from", "to", "personaId", "label", "previous"].every((k) => c[k] === undefined || c[k] === null || text(c[k], 120));
+    const item = (i) =>
+      record(i) &&
+      sid(i.id) &&
+      ["node", "bring", "relation", "remove"].includes(i.kind) &&
+      ["pending", "accepted", "rejected"].includes(i.status) &&
+      ["tempId", "personaId", "name", "from", "to", "label", "previous"].every((k) => i[k] === undefined || i[k] === null || text(i[k], 120)) &&
+      (i.description === undefined || text(i.description, 600)) &&
+      (i.evidence === undefined || text(i.evidence, 600)) &&
+      (i.x === undefined || number(i.x, -10000, 10000)) &&
+      (i.y === undefined || number(i.y, -10000, 10000));
+    const baseOk = (b) =>
+      record(b) &&
+      array(b.personaIds, 60) &&
+      b.personaIds.every((id) => people.has(id)) &&
+      array(b.relations, 300) &&
+      b.relations.every((r) => record(r) && text(r.from, 80) && text(r.to, 80) && text(r.label, 120) && (r.id === undefined || text(r.id, 80)));
+    return (
+      record(w) &&
+      (w.netBase === undefined ||
+        (record(w.netBase) &&
+          Object.keys(w.netBase).length <= 100 &&
+          Object.entries(w.netBase).every(([id, b]) => nets.has(id) && baseOk(b)))) &&
+      array(w.suggestions, 500) &&
+      w.suggestions.every(
+        (s) =>
+          record(s) && sid(s.id) && scenes.has(s.sceneId) && nets.has(s.netId) &&
+          text(s.text, 2000) && text(s.key, 300) && text(s.from, 300) && change(s.change) &&
+          (s.anchor === null || text(s.anchor)) &&
+          array(s.history, 50) && s.history.every((h) => text(h, 2000)) &&
+          number(s.variant, 0, 1000),
+      ) &&
+      (w.proposal === null ||
+        (record(w.proposal) &&
+          sid(w.proposal.id) &&
+          number(w.proposal.time, 0, 1000) &&
+          nets.has(w.proposal.baseNetId) &&
+          (w.proposal.targetNetId === null || nets.has(w.proposal.targetNetId)) &&
+          array(w.proposal.paras, 50) &&
+          w.proposal.paras.every((x) => record(x) && scenes.has(x.sceneId) && text(x.text)) &&
+          array(w.proposal.items, 100) &&
+          w.proposal.items.every(item)))
+    );
+  };
+  if (p.writing !== undefined && (!restoreSuggestions || !writingOk(p.writing)))
+    p.writing = { suggestions: [], proposal: null };
   return p;
 }

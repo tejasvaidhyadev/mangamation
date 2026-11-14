@@ -1,0 +1,194 @@
+MANGAMATION 6.6 — WRITING VIEW (PROPOSAL FIGURE 1)
+
+WHY THIS VERSION EXISTS
+Version 6.5 was evaluated against the CHI proposal and its Figure 1 sketches (a–d).
+It already had: personas defined once; time-anchored relation nets; scenes that read
+the net in force at their start and re-bind when moved; drag-a-range scene creation;
+undo; reviewed model output (mixed initiative); a manga, artwork and PDF pipeline.
+
+It departed from the proposal's writing stage in six ways:
+1. Text lived per selected scene; there was no chapter draft or Notes block.
+2. One modal "Sync" replaced the two directional actions. There was no inline
+   suggested sentence with Accept/Reject (Fig. 1b), no dashed proposals on the
+   relation net and no proposed net on the timeline with Confirm all/Discard (Fig. 1d).
+3. The stager was a separate full-screen workspace rather than a board shown in place
+   of the relation net (Fig. 1c), and it could hold only its five fixed cards.
+4. The net editor had no Select/Pan/Add node/Connect/Delete palette, and edges
+   showed no direction (Mentor →, Allies ↔).
+5. The timeline lacked the playhead, "+ Relation net" / "+ Scene", G-labels, and
+   "Click a point for a net · Drag a range for a scene".
+6. Nothing supported the planned study (interaction log, chat baseline).
+
+6.6 adds the Writing view as the default surface. The Studio (scene boards,
+Cytoscape graph, Sync dialog, artwork, playback, PDF) is unchanged and one click
+away; both work on the same project, undo history and IndexedDB record.
+
+SKETCH → IMPLEMENTATION
+Header           Mangamation · Chapter · Undo · Build manga (+ Projects, Studio, Export)
+Fig. 1a left     src/writing/writing-net.js: SVG canvas of the net in force at the
+                 playhead; tools Select (V) Pan (H) Add node (N) Connect (C) Delete (X);
+                 arrows: mutual labels ↔, others from → to; persona inspector
+                 ("defined once"); edge popover with presets and direction swap.
+Fig. 1a bottom   src/writing/writing-timeline.js: story time ruler, G1…Gn diamonds
+                 (filled = in force), scenes with tracks, playhead; click a point in
+                 the nets row adds a net (copy of the one in force); drag a range in
+                 the scenes row creates a scene and shows its stager board; tap a bar
+                 for its board, tap a diamond for that net; drag bars to move/resize
+                 (re-binds and reports it); drag diamonds to retime.
+Fig. 1a right    src/writing/writing-draft.js: Chapter — Draft across all scenes in
+                 story order, contenteditable paragraphs (Enter splits, Backspace at
+                 start joins, "Write here…" per scene), Notes (dialogue, visual note)
+                 for the current scene, Update graph from text.
+Fig. 1b          Suggest writing update: one teal sentence per graph change,
+                 "Suggested from graph: A–B Strangers → Allies", Regenerate, Accept,
+                 Reject. The sentence can be edited before accepting.
+Fig. 1c          src/writing/writing-board.js: the stager is a collage board for one
+                 scene, shown in the left pane in place of the relation net (tabs
+                 "Relation net | Stager"; no window opens). Stick on it whatever belongs
+                 to the scene and drag cards anywhere by their header:
+                   Personas      portraits; "+ Add" offers only personas of the net in
+                                 force at the scene's start; their relations are listed
+                   Stage         drag tokens to place the personas
+                   Setting       village / forest / station / rooftop / city / blank
+                   What happens  "Write into draft ↘" appends its new sentences to the
+                                 draft (yellow, not yet in the graph)
+                   Dialogue      one line per balloon ("B: Let's go.")
+                   Visual note   picks the manga shots
+                   + Note        sticky notes in four colours
+                   + Image       reference images (PNG/JPEG/WebP, kept in the project)
+                   📌 Pin        ties a note to a persona or another card with a string
+                   ✎ Sketch      draw over the board (also shown in the Studio)
+                 "Read into graph" reads the scene's draft text and proposes changes on
+                 the net (Fig. 1d). The header renames the scene, shows the net it reads
+                 (tap it for the net) and its menu deletes it (Undo brings it back).
+                 Card places, notes, images and pins are stored in scene.board; what the
+                 cards hold stays on the scene, so the Studio, draft and manga agree.
+Fig. 1d          Update graph from text: yellow paragraphs ("Typed by the
+                 author · not yet in the graph") are read; dashed nodes, edges and
+                 relabels ("Unknown → Rivals") appear on the net, a dashed "G3?" on
+                 the timeline (draggable within its interval). Click any dashed item
+                 to Accept/Reject it with its evidence, or Confirm all / Discard.
+Build manga      Opens Manga preview (and refreshes the Studio's panels for artwork).
+                 Warns first if text and graph disagree.
+Manga preview    src/writing/manga-render.js + manga-art.js draw the chapter as manga:
+                 one panel per sentence (a line of speech can share the panel of the
+                 sentence before it); people are drawn in the three-quarter view manga
+                 uses, with large glossy eyes, hair in clumps with a shine band, toned
+                 shadows and heavier contour lines; backgrounds are in one-point
+                 perspective (a village street of houses ending in the stone arch, a
+                 road with fence posts and a tree, a forest with bark and canopy, a
+                 room) under a gradient-toned sky with clouds; conversations open on
+                 a two-shot, then cut between close-ups, depth shots (one person in
+                 front of the other) and over-the-shoulder shots, and a wide view is
+                 not repeated twice in a row; the scene's visual note picks shots ("close-up
+                 of hands, then a two-shot", "wide shot of the road", "D in shadow");
+                 its dialogue becomes balloons with tails to the speaker. Shots follow
+                 the text: establishing (arrive/meet, new setting), hands (helps up,
+                 offers a hand), walking away (leave/depart), two-shot, close-up,
+                 slanted action panel with sound effect, and a reveal with focus lines
+                 when a new persona enters under tension (silhouette if "in shadow").
+                 Expressions come from the sentence (smile, grin, shock, determined,
+                 menace for rivals/pursuers, sad). Each persona's look (hair style, tone,
+                 scarf/coat/glasses from Appearance) is fixed, so A looks like A in every
+                 panel. A Studio panel with artwork for the same passage is reused.
+                 Words in quotes in a paragraph become a speech balloon (the speaker is
+                 the scene's dialogue line with the same words, else a name or he/she
+                 matched to a persona's description); the rest, minus "she asks", stays
+                 narration. A line said in both the draft and the dialogue appears once.
+Page layout      Pages are composed like printed manga: the chapter opens on a title
+                 splash (first panel bleeding off the page, chapter label and story
+                 title); then tiers of different heights, one to three panels of
+                 different widths read right to left; slanted gutters around action and
+                 reveals; a close-up as a tall panel beside two stacked ones; a short
+                 close-up as an inset over a big panel; a lone close-up sharing a big
+                 panel's tier; one big panel per page may bleed off the edge; a reveal
+                 waits for the page turn; a new scene starts a new tier; repeated
+                 close-ups of one person change angle; a thin panel becomes an eye
+                 close-up. Balloons may break the panel's top edge; folios sit at the
+                 outer corner; the last page ends with "To be continued…".
+Manga book       src/writing/manga-book.js: Book shows a cover (title, chapter, the cast
+                 with any rival as a silhouette), then facing pages read right to left
+                 (toggle). A page turns like paper: the leaf lifts and folds over the
+                 spine (arrows, a tap on the page edge, a swipe, the arrow keys); the
+                 page slider runs right to left like manga apps; a single page when
+                 there is no room for two. "Full screen" opens the book on a dark
+                 reading table where a double-tap, a pinch or Ctrl+wheel zooms and a
+                 drag looks around. Scroll is a one-panel-per-row strip for phones.
+AI artwork       src/writing/manga-ai-art.js: "✦ AI artwork" draws the panels with the
+                 local server's image model (/api/images/generate, the same service
+                 and OpenAI key as the Studio), one at a time with progress and Stop.
+                 Each prompt has the panel's shot, moment and setting and every
+                 character's definition, asks for no text or borders, and picks a
+                 wide, tall or square image from the panel's shape; an earlier AI
+                 panel of the same character is sent as a reference so designs stay
+                 the same. Art is stored per scene (scene.mangaArt: panel key → image)
+                 and follows the panel while its words and people stay the same; if
+                 the words change, the panel falls back to the drawing. Tap a panel in
+                 the book to redraw it or go back to the built-in drawing; "Show AI
+                 artwork" switches between the two. Lettering stays editable on top.
+Edit in manga    Tap a caption, speech balloon, scene title or the chapter label on the
+                 cover to edit it in place. Captions edit their sentence of the draft
+                 (which then shows as not yet in the graph), balloons edit the scene's
+                 dialogue line and who says it (a balloon that comes from quoted words in
+                 the draft edits that paragraph), titles rename the scene or chapter.
+                 Empty text deletes a caption or line. Every edit is one Undo step.
+
+Arrows          The → and ← between the panes carry the selected scene across. The
+                 left side's scene is the one tapped on the timeline (its stager board);
+                 the right side's is the heading or paragraph clicked in the draft, or
+                 the manga page turned to. → scrolls the draft to that scene (or opens
+                 the manga at its first page) and highlights it; ← shows the right
+                 side's scene on the stager. Notes in the draft follow the right side.
+                 (Suggest writing update and Update graph from text stay as buttons
+                 under the net and the draft.)
+Resizing        Drag the line between the left and right panes, the bar between the
+                 net/stager and the timeline, or the bar above the draft's Notes (mouse,
+                 touch or pen; arrow keys when the handle has focus). Double-click a
+                 handle to go back to the default. Sizes are kept in this browser.
+
+COUPLING SEMANTICS (src/writing/writing-model.js)
+- Baselines are shared with the Studio's Sync: a paragraph is "not yet in the graph"
+  when it is absent from its scene's scene.sync.draft; a graph change is pending
+  when a net differs from the baseline of the first scene that starts under it.
+- A net placed inside a running scene (no scene starts under it; e.g. a net proposed
+  from text at t=3.9) keeps its own baseline in project.writing.netBase and writes
+  its suggestions at that point of the running scene.
+- Accepting inserts the sentence where that net's scene begins (or at the net's
+  point inside a running scene) and records the change in the baselines of every
+  scene reading that net. Rejecting keeps the graph edit and records it the same way,
+  so it is not suggested again.
+- Confirming a proposal creates a net at the proposal's time (copy of the net in
+  force; earlier story time is untouched) or edits the net already at that time;
+  new personas are created once and are then available everywhere.
+- Pending suggestions and the proposal live in project.writing; validateProject
+  restores them only from local storage when well formed, and imports start clean.
+- One relationship per pair (the 6.5 model) is kept, so text implying two labels for
+  one pair keeps the first; the rest are proposed for other pairs or dropped.
+
+MODEL ROUTES (server/writing-service.mjs, same OpenAI client and key flow)
+POST /api/writing/suggest   graph → text; strict JSON schema; one sentence per change;
+                            repeats of earlier suggestions are rejected (Regenerate).
+POST /api/writing/infer     text → graph; new personas must be named in the text and
+                            every item needs an exact quote as evidence.
+POST /api/writing/chat      chat baseline for the study (plain text).
+All: allowlisted, bounded input; store:false; maxRetries:0; one request at a time;
+sanitized errors. Without a key, or if a request fails, the client falls back to
+the offline rules in src/writing/writing-rules.js and says so. The header chip
+shows which is active; every result still waits for the author.
+
+STUDY SUPPORT (proposal §4)
+src/writing/study-log.js logs drafting edits, suggestion requests, regenerations,
+accepts/rejects, proposal decisions, graph edits, scenes and manga builds in this
+browser. "⋯" in the Writing view sets participant and condition and exports JSON with
+a summary. baseline.html is the chat-driven comparison condition over the same model
+(chat + plain draft, logged the same way). See docs/STUDY-PROTOCOL.txt.
+
+KNOWN LIMITS AND OPEN DESIGN QUESTIONS
+- Offline rules read explicit names and a small set of relationship verbs; they
+  will miss or misread natural prose. Use the model for the study.
+- A net that starts inside a scene changes the graph from that point, but the scene's
+  cast still comes from the net at its start (6.5 binding rule); split the scene if a
+  new persona must appear in its panels.
+- Net labels G1…Gn are renumbered by time; the net's own label is shown alongside.
+- The live OpenAI routes were tested with a simulated client and a browser run
+  against the real route validation, not with a live key (see docs/QA.txt).

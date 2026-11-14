@@ -9,6 +9,7 @@ import {
   makeScene,
   newProject,
   exampleProject,
+  figureOneProject,
   activeNet,
   sceneCast,
   reconcileScenes,
@@ -28,6 +29,7 @@ import { createImageTools } from "./image-ui.js";
 import { createStoryTools } from "./story-ui.js";
 import { storyFingerprint } from "./story-assistant.js";
 import { readArtwork, addArtwork, removeUnusedArtwork } from "./media.js";
+import { mountWriting } from "./writing/writing-view.js";
 const library = new ProjectLibrary();
 let projectId = null,
   revision = 0,
@@ -37,7 +39,9 @@ let projectId = null,
   cleanupDocks = () => {},
   graphView = null,
   renderGeneration = 0,
-  renderedProjectId = null;
+  renderedProjectId = null,
+  writingView = null;
+const VIEW_KEY = "mangamation.view";
 const graphViews = new Map();
 const KEY = "mangamation.studio.v2",
   app = document.getElementById("app"),
@@ -50,6 +54,13 @@ let project,
   modalReturn = null,
   draftEditing = false;
 const u = {
+  view: (() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) === "studio" ? "studio" : "writing";
+    } catch {
+      return "writing";
+    }
+  })(),
   sceneId: null,
   netId: null,
   mode: "graph",
@@ -165,7 +176,7 @@ async function boot() {
       const old = localStorage.getItem(KEY);
       const initial = old
         ? validateProject(JSON.parse(old), { restoreSuggestions: true })
-        : newProject();
+        : figureOneProject();
       record = await library.create(initial);
     }
     useRecord(record);
@@ -182,7 +193,12 @@ async function boot() {
 function render() {
   if (!project) return;
   const sameProject = renderedProjectId === projectId;
-  const preserveGraph = sameProject && u.mode === "graph" && graphView;
+  const preserveGraph =
+    sameProject && u.view !== "writing" && u.mode === "graph" && graphView;
+  if (writingView && (!sameProject || u.view !== "writing")) {
+    writingView.destroy();
+    writingView = null;
+  }
   const scrollState = [
     ...app.querySelectorAll(
       ".preview-content,.sidebar-scroll,.timeline-scroll,.timeline-body",
@@ -218,6 +234,7 @@ function render() {
       childrenOnly: true,
       onBeforeElUpdated(from, to) {
         if (from.id === "cy-graph" && preserveGraph) return false;
+        if (from.id === "writing-root" && writingView) return false;
         if (
           from.matches("details.graph-list,details.scene-scope") &&
           from.dataset.sceneId === to.dataset.sceneId
@@ -234,6 +251,17 @@ function render() {
     });
   } else app.innerHTML = markup;
   renderedProjectId = projectId;
+  if (u.view === "writing") {
+    const root = document.getElementById("writing-root");
+    if (writingView && !root?.firstChild) {
+      writingView.destroy();
+      writingView = null;
+    }
+    if (!writingView && root) writingView = mountWriting(root, writingApi);
+    else writingView?.update();
+    updateSaveState();
+    return;
+  }
   cleanupDocks = mountDocks(u);
   if (u.mode === "graph") {
     if (graphView) {
@@ -291,6 +319,64 @@ function render() {
       }
     }
   updateSaveState();
+}
+// The Writing view edits the same project through this narrow interface, so it
+// shares Undo, autosave and the Studio's validation.
+const sameStory = (a, b) => {
+  const strip = ({ assets, ...rest }) => rest;
+  return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
+};
+const writingApi = {
+  get project() {
+    return project;
+  },
+  snapshot: () => copy(project),
+  commit(fn, message) {
+    const before = copy(project);
+    try {
+      fn();
+    } catch (error) {
+      project = before;
+      notify(error.message);
+      render();
+      return false;
+    }
+    if (sameStory(before, project)) {
+      render();
+      return false;
+    }
+    record(before);
+    if (message) notify(message);
+    return true;
+  },
+  record(before) {
+    if (sameStory(before, project)) {
+      render();
+      return false;
+    }
+    record(before);
+    return true;
+  },
+  notify: (message) => notify(message),
+  openStudio({ sceneId, preview, mode } = {}) {
+    setView("studio");
+    if (sceneId && project.scenes.some((s) => s.id === sceneId)) {
+      u.sceneId = sceneId;
+      u.netId = null;
+    }
+    if (preview) u.preview = preview;
+    if (mode) u.mode = mode;
+    render();
+  },
+  render: () => render(),
+};
+function setView(view) {
+  u.view = view;
+  try {
+    localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    /* storage unavailable */
+  }
 }
 function record(before) {
   initializeSync(project);
@@ -640,7 +726,7 @@ function download(filename, content, type) {
 function projectModal() {
   openModal(
     "Your story",
-    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("example", "Open example", "book", "secondary")}</div>`,
+    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("example", "Open example", "book", "secondary")}${button("figure-example", "Open Figure 1 example", "book", "secondary")}</div>`,
     (f) =>
       saveModal(() => {
         project.title = f.get("title");
@@ -945,6 +1031,22 @@ const actions = {
       { submit: "Create story" },
     ),
   example: () => createStory(exampleProject()),
+  "figure-example": () => createStory(figureOneProject()),
+  "view-writing": () => {
+    setView("writing");
+    render();
+  },
+  "view-studio": () => {
+    setView("studio");
+    render();
+  },
+  "build-manga": () => {
+    if (u.view !== "writing") {
+      setView("writing");
+      render();
+    }
+    writingView?.buildManga();
+  },
 };
 function selectedPanel() {
   return scene()?.panels.find((p) => p.id === u.panelId);

@@ -1,0 +1,471 @@
+// The stager (proposal §3, Fig. 1c): a collage board for one scene, shown in place
+// of the relation net. Stick whatever belongs to the scene on it: its personas
+// (only those of the net in force), their staging, the setting, what happens,
+// dialogue, visual notes, sticky notes, reference images and a sketch, and pin
+// notes to a persona or another card. Personas and relations come from the net,
+// not from a prompt.
+
+import { el, svg, icon, ICONS, popover, closePopover } from "./writing-dom.js";
+import { activeNet } from "../model.js";
+import { scenery } from "../art.js";
+import { readArtwork, addArtwork } from "../media.js";
+import { lookOf, palette, toneDefs, bust, setting as drawSetting } from "./manga-art.js";
+import {
+  isMutual, netName, round1, sceneEnd, ensureBoard, addBoardNote, addBoardImage, writeActionIntoDraft, paragraphs,
+  paragraphTime, NOTE_COLORS, nodeLabel, pruneWriting, BOARD_CARDS, cardPos,
+} from "./writing-model.js";
+
+const NOTE_FILL = { yellow: "#fff3a6", pink: "#ffd9e3", blue: "#d8ecff", green: "#dcf5d3" };
+const BACKGROUNDS = ["village", "forest", "station", "rooftop", "city", "blank"];
+const TITLES = { cast: "Personas", stage: "Stage", background: "Setting", action: "What happens", dialogue: "Dialogue", notes: "Visual note" };
+const tilt = (id) => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0; return ((h % 5) - 2) * 0.7; };
+
+export function createBoard(w) {
+  const { api, st, act } = w;
+  const tabNet = el("button", { type: "button", role: "tab", class: "w-ptab", "aria-selected": "false", onclick: () => act.setLeftMode("net") }, "Relation net");
+  const tabStage = el("button", { type: "button", role: "tab", class: "w-ptab on", "aria-selected": "true" }, "Stager");
+  const title = el("input", { class: "w-board-title", maxlength: 160, "aria-label": "Scene title", placeholder: "Untitled scene" });
+  const badge = el("button", { type: "button", class: "w-net-badge", title: "Show the relation net this scene reads" });
+  const menuBtn = el("button", { type: "button", class: "w-icon-btn", "aria-label": "Scene options", title: "Scene options" }, icon(ICONS.more, 18));
+  const fileIn = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true });
+  const sketchBtn = el("button", { type: "button", class: "w-btn w-small", "aria-pressed": "false" }, "✎ Sketch");
+  const clearBtn = el("button", { type: "button", class: "w-btn w-small" }, "Clear sketch");
+  const tools = el("div", { class: "w-board-tools" },
+    el("button", { type: "button", class: "w-btn w-small", onclick: () => addNote() }, "+ Note"),
+    el("button", { type: "button", class: "w-btn w-small", onclick: () => fileIn.click() }, "+ Image"),
+    sketchBtn, clearBtn, fileIn,
+    el("span", { class: "w-tab-spacer" }),
+    el("button", { type: "button", class: "w-btn w-small", title: "Add the sentences of What happens to the draft", onclick: () => writeIntoDraft() }, "Write into draft ↘"),
+    el("button", { type: "button", class: "w-btn w-small w-primary", title: "Read this scene’s text and propose changes to the relation net", onclick: () => readIntoGraph() }, "Read into graph"));
+  const banner = el("div", { class: "w-board-banner", hidden: true });
+  const board = el("div", { class: "w-board" });
+  const links = svg("svg", { class: "w-board-links" });
+  const sketch = svg("svg", { class: "w-board-sketch", viewBox: "0 0 100 100", preserveAspectRatio: "none" });
+  const scroll = el("div", { class: "w-board-scroll" }, board);
+  const empty = el("div", { class: "w-board-empty", hidden: true },
+    el("h3", {}, "No scene here yet"),
+    el("p", {}, "Drag a range on the story timeline, or tap ", el("b", {}, "+ Scene"), ", to start a scene board."));
+  const foot = el("div", { class: "w-net-foot w-board-foot" }, el("span", { class: "w-hint" }));
+  const root = el("section", { class: "w-board-pane", "aria-label": "Stager" },
+    el("div", { class: "w-pane-head" }, el("div", { class: "w-ptabs", role: "tablist", "aria-label": "Left pane" }, tabNet, tabStage), title, badge, menuBtn),
+    tools, banner, scroll, empty, foot);
+
+  const cards = new Map();
+  const scene = () => w.currentScene();
+  const sid = () => scene()?.id;
+  const inScene = (fn, label) => {
+    const id = sid();
+    return api.commit(() => { const s = api.project.scenes.find((x) => x.id === id); if (s) fn(s, api.project); }, null, label);
+  };
+
+  // ---------------------------------------------------------------- header
+  title.addEventListener("change", () => {
+    const v = title.value.trim();
+    if (v) { inScene((s) => (s.title = v.slice(0, 160)), "Rename scene"); w.log("scene_edited", { field: "title" }); }
+  });
+  title.addEventListener("keydown", (e) => { if (e.key === "Enter") title.blur(); });
+  badge.addEventListener("click", () => { const s = scene(); if (s) act.showNet(s.start); });
+  menuBtn.addEventListener("click", (e) => {
+    const s = scene();
+    if (!s) return;
+    popover(e.clientX, e.clientY, el("div", { class: "w-ghost-menu" },
+      el("div", { class: "w-pop-title" }, s.title),
+      el("button", { type: "button", class: "w-btn w-small", onclick: () => { closePopover(); api.openStudio({ sceneId: s.id, mode: "stage" }); } }, "Open in Studio ↗"),
+      el("button", { type: "button", class: "w-btn w-small w-danger", onclick: () => {
+        closePopover();
+        const id = s.id;
+        api.commit(() => { const p = api.project; p.scenes = p.scenes.filter((x) => x.id !== id); pruneWriting(p); }, null, "Delete scene");
+        st.sceneId = null;
+        api.notify(`Deleted “${s.title}”. Undo brings it back.`);
+        w.refresh();
+      } }, "Delete scene")));
+  });
+
+  // ---------------------------------------------------------------- tools
+  /** The first empty patch of board in view (else below everything), in percent. */
+  function visibleSpot(h = 130) {
+    const W = board.clientWidth || 800, H = board.clientHeight || 700;
+    const cw = cardWidth(W);
+    const rects = [...cards.values()].map((c) => [c.offsetLeft - 8, c.offsetTop - 8, c.offsetWidth + 16, c.offsetHeight + 16]);
+    const free = (x, y) => !rects.some(([rx, ry, rw, rh]) => x < rx + rw && x + cw > rx && y < ry + rh && y + h > ry);
+    const x0 = scroll.scrollLeft + 8, y0 = scroll.scrollTop + 8;
+    const x1 = Math.min(W - cw - 4, scroll.scrollLeft + scroll.clientWidth - cw - 8);
+    const y1 = Math.min(H - h - 4, scroll.scrollTop + scroll.clientHeight - h - 8);
+    const pct = (x, y) => ({ x: round1(Math.min(95, (x / W) * 100)), y: round1(Math.min(95, (y / H) * 100)) });
+    for (let y = y0; y <= y1; y += 24) for (let x = x0; x <= x1; x += 24) if (free(x, y)) return pct(x, y);
+    for (let y = 0; y <= H - h; y += 24) for (let x = 8; x <= W - cw; x += 24) if (free(x, y)) return pct(x, y);
+    const n = (scene()?.board?.notes.length || 0) % 6;
+    return pct(x0 + 20 + n * 16, y0 + 20 + n * 16);
+  }
+  function addNote() {
+    let id = null;
+    const spot = visibleSpot();
+    inScene((s) => { id = addBoardNote(s, { ...spot, color: NOTE_COLORS[(s.board?.notes.length || 0) % NOTE_COLORS.length] }).id; }, "Add note");
+    w.log("board_note_added");
+    requestAnimationFrame(() => cards.get("note:" + id)?.querySelector("textarea")?.focus());
+  }
+  fileIn.addEventListener("change", async () => {
+    const file = fileIn.files[0];
+    fileIn.value = "";
+    if (!file) return;
+    try {
+      const asset = await readArtwork(file);
+      const spot = visibleSpot(200);
+      inScene((s, p) => addBoardImage(s, addArtwork(p, asset), { ...spot, caption: asset.name.replace(/\.\w+$/, "").slice(0, 300) }), "Add image");
+      w.log("board_image_added");
+    } catch (err) { api.notify(err.message); }
+  });
+  sketchBtn.addEventListener("click", () => { st.sketching = !st.sketching; render(); });
+  clearBtn.addEventListener("click", () => { inScene((s) => (s.strokes = []), "Clear sketch"); });
+  function writeIntoDraft() {
+    let n = 0;
+    inScene((s) => { n = writeActionIntoDraft(s); }, "Write into draft");
+    api.notify(n ? `Added ${n} sentence${n > 1 ? "s" : ""} to the draft. ${n > 1 ? "They stay" : "It stays"} highlighted until Update graph from text.` : "Everything in What happens is already in the draft.");
+    if (n) w.log("text_edit", { source: "stager", sentences: n });
+  }
+  function readIntoGraph() {
+    const s = scene();
+    if (!s) return;
+    const list = paragraphs(s.draft).map((text, i) => ({ sceneId: s.id, index: i, text, time: paragraphTime(s, i) }));
+    if (!list.length) { api.notify("This scene has no text in the draft yet. Write into draft first."); return; }
+    act.infer({ paras: list, time: round1(sceneEnd(s)), source: "stager" });
+  }
+
+  // ---------------------------------------------------------------- card builders
+  function portraitHTML(persona, idx) {
+    const id = "pt" + persona.id.replace(/\W/g, "").slice(-12);
+    return `<svg viewBox="20 6 200 236" class="w-portrait" aria-hidden="true"><defs>${toneDefs(id)}</defs>${bust(lookOf(persona, idx), palette(id), {})}</svg>`;
+  }
+  function castBody(s, net) {
+    const p = api.project;
+    const idx = (id) => p.personas.findIndex((x) => x.id === id);
+    const chips = s.cast.map((id) => {
+      const q = p.personas.find((x) => x.id === id);
+      if (!q) return null;
+      return el("div", { class: "w-pchip", "data-persona": id, title: q.description || q.name },
+        el("div", { class: "w-pchip-face", html: portraitHTML(q, idx(id)) }),
+        el("span", {}, q.name),
+        el("button", { type: "button", class: "w-x", "aria-label": `Remove ${q.name} from this scene`, onclick: () => removePersona(id) }, "×"));
+    });
+    const absent = net.personaIds.filter((id) => !s.cast.includes(id));
+    const add = el("button", { type: "button", class: "w-btn w-small w-add-persona", onclick: (e) => {
+      if (!absent.length) { api.notify(`Everyone in ${netName(p, net)} is already in this scene.`); return; }
+      popover(e.clientX, e.clientY, el("div", { class: "w-add-menu" },
+        el("div", { class: "w-pop-sub" }, `Personas of ${netName(p, net)} (the net this scene reads):`),
+        ...absent.map((id) => { const q = p.personas.find((x) => x.id === id); return el("button", { type: "button", class: "w-btn w-small", onclick: () => { closePopover(); addPersona(id); } }, nodeLabel(q)); })));
+    } }, "+ Add");
+    const nm = (id) => p.personas.find((x) => x.id === id)?.name || "?";
+    const rels = net.relations.filter((r) => s.cast.includes(r.from) && s.cast.includes(r.to)).map((r) => `${nm(r.from)}${isMutual(r.label) ? "–" : "→"}${nm(r.to)} ${r.label}`);
+    return [el("div", { class: "w-pchips" }, ...chips.filter(Boolean), add),
+      el("p", { class: "w-hint" }, rels.join(" · ") || (s.cast.length ? "No relation between them in this net." : `Only personas of ${netName(p, net)} can join.`))];
+  }
+  function stageBody(s) {
+    const p = api.project;
+    const box = el("div", { class: "w-stage mini", "aria-label": "Stage. Drag personas to place them." }, el("span", { class: "w-stage-hint" }, "drag to place"));
+    s.cast.forEach((id, i) => {
+      const q = p.personas.find((x) => x.id === id);
+      if (!q) return;
+      const pl = s.placements.find((v) => v.id === id) || { x: ((i + 1) * 100) / (s.cast.length + 1), y: 50 };
+      const tok = el("div", { class: "w-token", "data-token": id, role: "button", tabindex: "0", "aria-label": `${q.name} on stage`, style: { left: pl.x + "%", top: pl.y + "%", borderColor: q.color, background: q.color + "26" } }, q.name.slice(0, 2));
+      tok.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        tok.setPointerCapture(e.pointerId);
+        const r = box.getBoundingClientRect();
+        let pos = { x: pl.x, y: pl.y };
+        const move = (ev) => {
+          pos = { x: Math.round(Math.min(95, Math.max(5, ((ev.clientX - r.left) / r.width) * 100))), y: Math.round(Math.min(90, Math.max(10, ((ev.clientY - r.top) / r.height) * 100))) };
+          tok.style.left = pos.x + "%";
+          tok.style.top = pos.y + "%";
+        };
+        const up = () => {
+          tok.removeEventListener("pointermove", move);
+          tok.removeEventListener("pointerup", up);
+          inScene((sc) => {
+            const v = sc.placements.find((x) => x.id === id);
+            if (v) { v.x = pos.x; v.y = pos.y; } else sc.placements.push({ id, x: pos.x, y: pos.y, scale: 1 });
+          }, "Place persona");
+        };
+        tok.addEventListener("pointermove", move);
+        tok.addEventListener("pointerup", up);
+      });
+      box.appendChild(tok);
+    });
+    if (!s.cast.length) box.appendChild(el("span", { class: "w-stage-label" }, "Add personas to stage them"));
+    return [box];
+  }
+  function settingBody(s) {
+    const f = palette("bg" + s.id.replace(/\W/g, "").slice(-8));
+    const kind = { village: "gate", forest: "forest", blank: "plain" }[s.background];
+    const art = kind === "plain" ? `<rect width="200" height="110" fill="#fff"/>` : kind ? drawSetting(kind, 200, 110, f, s.id) : `<svg width="200" height="110" viewBox="0 0 800 480" preserveAspectRatio="xMidYMid slice"><g filter="url(#${f.id}-gray)">${scenery(s.background)}</g></svg>`;
+    const sel = el("select", { "aria-label": "Setting" }, ...BACKGROUNDS.map((b) => el("option", { value: b, selected: b === s.background }, b)));
+    sel.addEventListener("change", () => inScene((sc) => (sc.background = sel.value), "Change setting"));
+    return [el("div", { class: "w-setting-art", html: `<svg viewBox="0 0 200 110" preserveAspectRatio="xMidYMid slice"><defs>${toneDefs(f.id)}</defs>${art}</svg>` }), sel];
+  }
+  function textBody(key, s, hint, rows = 3) {
+    const ta = el("textarea", { class: "w-card-text", rows, maxlength: 4000, "data-field": key, placeholder: hint });
+    ta.value = s[key] || "";
+    ta.addEventListener("change", () => {
+      const v = ta.value;
+      inScene((sc) => (sc[key] = v.slice(0, 4000)), `Edit ${TITLES[key].toLowerCase()}`);
+      w.log("text_edit", { source: "stager", field: key });
+    });
+    const out = [ta];
+    if (key === "action") out.push(el("button", { type: "button", class: "w-btn w-small w-card-btn", onclick: () => { ta.blur(); writeIntoDraft(); } }, "Write into draft ↘"));
+    return out;
+  }
+  function noteBody(n) {
+    const ta = el("textarea", { class: "w-card-text", rows: 3, maxlength: 2000, placeholder: "A detail that belongs to this scene…" });
+    ta.value = n.text;
+    ta.addEventListener("change", () => inScene((s) => { const x = s.board?.notes.find((q) => q.id === n.id); if (x) x.text = ta.value.slice(0, 2000); }, "Edit note"));
+    return [ta];
+  }
+  function imageBody(img) {
+    const asset = api.project.assets?.[img.asset];
+    const cap = el("input", { class: "w-card-caption", value: img.caption || "", maxlength: 300, placeholder: "Caption", "aria-label": "Image caption" });
+    cap.addEventListener("change", () => inScene((s) => { const x = s.board?.images.find((q) => q.id === img.id); if (x) x.caption = cap.value.slice(0, 300); }, "Edit caption"));
+    return [asset ? el("img", { src: asset.data, alt: img.caption || "Reference image", draggable: "false" }) : el("p", { class: "w-hint" }, "Image missing"), cap];
+  }
+
+  function headActions(key, s) {
+    if (key.startsWith("note:")) {
+      const n = s.board.notes.find((x) => "note:" + x.id === key);
+      return [
+        el("button", { type: "button", class: "w-note-color", title: "Colour", "aria-label": "Change colour", style: { background: NOTE_FILL[NOTE_COLORS[(NOTE_COLORS.indexOf(n.color) + 1) % NOTE_COLORS.length]] }, onclick: () => inScene((sc) => { const x = sc.board.notes.find((q) => q.id === n.id); x.color = NOTE_COLORS[(NOTE_COLORS.indexOf(x.color) + 1) % NOTE_COLORS.length]; }, "Recolour note") }),
+        el("button", { type: "button", class: "w-icon-btn w-pin" + (n.link ? " on" : ""), title: n.link ? "Unpin" : "Pin to a persona or card", "aria-label": n.link ? "Unpin note" : "Pin note", onclick: () => {
+          if (n.link) inScene((sc) => { sc.board.notes.find((q) => q.id === n.id).link = null; }, "Unpin note");
+          else { st.linkFrom = n.id; render(); }
+        } }, "📌"),
+        el("button", { type: "button", class: "w-x", "aria-label": "Delete note", onclick: () => inScene((sc) => { sc.board.notes = sc.board.notes.filter((q) => q.id !== n.id); for (const q of sc.board.notes) if (q.link?.kind === "note" && q.link.id === n.id) q.link = null; }, "Delete note") }, "×"),
+      ];
+    }
+    if (key.startsWith("img:")) {
+      const id = key.slice(4);
+      return [el("button", { type: "button", class: "w-x", "aria-label": "Remove image", onclick: () => inScene((sc) => { sc.board.images = sc.board.images.filter((q) => q.id !== id); }, "Remove image") }, "×")];
+    }
+    return [];
+  }
+
+  // ---------------------------------------------------------------- render
+  function specs(s) {
+    const b = s.board || { notes: [], images: [], pos: {} };
+    const out = [
+      ...BOARD_CARDS.map((k) => ({ key: k, pos: cardPos(s, k) })),
+      ...b.images.map((i) => ({ key: "img:" + i.id, pos: [i.x, i.y], item: i })),
+      ...b.notes.map((n) => ({ key: "note:" + n.id, pos: [n.x, n.y], item: n })),
+    ];
+    return out;
+  }
+  function signature(spec, s, net) {
+    const p = api.project;
+    const k = spec.key;
+    if (k === "cast") return JSON.stringify([s.cast, net.id, net.personaIds, net.relations.map((r) => [r.from, r.to, r.label]), s.cast.map((id) => { const q = p.personas.find((x) => x.id === id); return q && [q.name, q.hair, q.color, q.description]; })]);
+    if (k === "stage") return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name)]);
+    if (k === "background") return s.background;
+    if (["action", "dialogue", "notes"].includes(k)) return s[k] || "";
+    if (k.startsWith("note:")) return JSON.stringify([spec.item.text, spec.item.color, spec.item.link]);
+    return JSON.stringify([spec.item.asset, spec.item.caption, !!p.assets?.[spec.item.asset]]);
+  }
+  function buildCard(spec, s, net) {
+    const k = spec.key;
+    const kind = k.startsWith("note:") ? "note" : k.startsWith("img:") ? "image" : k;
+    const head = el("div", { class: "w-card-head", "data-handle": k },
+      el("span", { class: "w-card-title" }, kind === "note" ? "Note" : kind === "image" ? "Image" : TITLES[k]),
+      ...headActions(k, s));
+    let body;
+    if (k === "cast") body = castBody(s, net);
+    else if (k === "stage") body = stageBody(s);
+    else if (k === "background") body = settingBody(s);
+    else if (k === "action") body = textBody("action", s, "What happens in this scene?", 4);
+    else if (k === "dialogue") body = textBody("dialogue", s, "One line per balloon, e.g. B: Let’s go.", 3);
+    else if (k === "notes") body = textBody("notes", s, "A shot or a detail for the panels, e.g. close-up of hands", 2);
+    else if (kind === "note") body = noteBody(spec.item);
+    else body = imageBody(spec.item);
+    const card = el("div", { class: `w-card k-${kind}`, "data-ckey": k }, head, el("div", { class: "w-card-body" }, ...body));
+    if (kind === "note") { card.style.background = NOTE_FILL[spec.item.color] || NOTE_FILL.yellow; card.style.transform = `rotate(${tilt(spec.item.id)}deg)`; }
+    if (kind === "image") card.style.transform = `rotate(${tilt(spec.item.id) * 1.5}deg)`;
+    return card;
+  }
+  function render() {
+    const p = api.project;
+    const s = scene();
+    empty.hidden = !!s;
+    scroll.hidden = !s;
+    tools.hidden = !s;
+    title.hidden = badge.hidden = menuBtn.hidden = !s;
+    if (!s) { cards.forEach((c) => c.remove()); cards.clear(); foot.firstChild.textContent = ""; return; }
+    const net = activeNet(p, s.start);
+    if (document.activeElement !== title) title.value = s.title;
+    badge.replaceChildren(el("span", { class: "w-diamond-mini" }, "◆"), el("strong", {}, netName(p, net)), el("span", {}, ` · t ${s.start}–${round1(sceneEnd(s))}`));
+    foot.firstChild.textContent = `Stick anything that belongs to this scene on the board. Personas and relations come from ${netName(p, net)}, not from a prompt; What happens, Dialogue and Visual note feed the draft and the manga.`;
+    sketchBtn.classList.toggle("w-primary", !!st.sketching);
+    sketchBtn.setAttribute("aria-pressed", String(!!st.sketching));
+    clearBtn.disabled = !s.strokes.length;
+    banner.hidden = !st.linkFrom;
+    if (st.linkFrom) banner.replaceChildren(el("span", {}, "Tap a persona or a card to pin this note to it."), el("button", { type: "button", class: "w-btn w-small", onclick: () => { st.linkFrom = null; render(); } }, "Cancel"));
+    // board size: at least a sheet the six cards fit on; scroll for the rest
+    const W = Math.max(560, scroll.clientWidth);
+    const H = Math.max(760, scroll.clientHeight);
+    Object.assign(board.style, { width: W + "px", height: H + "px" });
+    const cw = cardWidth(W);
+    const sceneKey = s.id;
+    if (board.dataset.scene !== sceneKey) { cards.forEach((c) => c.remove()); cards.clear(); board.dataset.scene = sceneKey; scroll.scrollTo(0, 0); }
+    const want = specs(s);
+    const keep = new Set(want.map((x) => x.key));
+    for (const [k, c] of cards) if (!keep.has(k)) { c.remove(); cards.delete(k); }
+    for (const spec of want) {
+      let c = cards.get(spec.key);
+      const sig = signature(spec, s, net);
+      // rebuild a card only when what it shows changed, and never under the caret
+      const typing = c && c.contains(document.activeElement) && document.activeElement.matches("textarea, input, select");
+      if (!c || (c.dataset.sig !== sig && !typing)) {
+        const fresh = buildCard(spec, s, net);
+        fresh.dataset.sig = sig;
+        if (c) c.replaceWith(fresh); else board.appendChild(fresh);
+        c = fresh;
+        cards.set(spec.key, c);
+      }
+      Object.assign(c.style, { left: spec.pos[0] + "%", top: spec.pos[1] + "%", width: (spec.key.startsWith("img:") ? cw * 0.95 : cw) + "px" });
+      c.classList.toggle("link-source", st.linkFrom && spec.key === "note:" + st.linkFrom);
+    }
+    board.prepend(links);
+    board.appendChild(sketch);
+    board.classList.toggle("sketching", !!st.sketching);
+    board.classList.toggle("linking", !!st.linkFrom);
+    drawSketch(s);
+    requestAnimationFrame(drawLinks);
+  }
+
+  function cardWidth(W) { return Math.round(Math.max(160, Math.min(240, W * 0.3))); }
+
+  // ---------------------------------------------------------------- pins
+  function centerOf(node) {
+    const b = board.getBoundingClientRect();
+    const r = node.getBoundingClientRect();
+    return { x: r.left - b.left + r.width / 2, y: r.top - b.top + Math.min(14, r.height / 2) };
+  }
+  function drawLinks() {
+    const s = scene();
+    links.replaceChildren();
+    if (!s?.board) return;
+    links.setAttribute("width", board.clientWidth);
+    links.setAttribute("height", board.clientHeight);
+    for (const n of s.board.notes) {
+      if (!n.link) continue;
+      const from = cards.get("note:" + n.id);
+      const to = n.link.kind === "persona" ? board.querySelector(`[data-persona="${CSS.escape(n.link.id)}"]`) : cards.get((n.link.kind === "note" ? "note:" : "") + n.link.id);
+      if (!from || !to) continue;
+      const a = centerOf(from), b = centerOf(to);
+      const sag = Math.min(80, Math.hypot(b.x - a.x, b.y - a.y) * 0.18);
+      links.append(
+        svg("path", { d: `M${a.x} ${a.y}Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 + sag} ${b.x} ${b.y}`, class: "w-string" }),
+        svg("circle", { cx: a.x, cy: a.y, r: 5, class: "w-pinhead" }),
+        svg("circle", { cx: b.x, cy: b.y, r: 5, class: "w-pinhead" }));
+    }
+  }
+
+  // ---------------------------------------------------------------- sketch
+  function drawSketch(s) {
+    sketch.replaceChildren(...s.strokes.map((st2) => svg("polyline", { points: st2.map((pt) => pt.join(",")).join(" "), class: "w-stroke" })));
+  }
+  let stroke = null;
+  sketch.addEventListener("pointerdown", (e) => {
+    if (!st.sketching) return;
+    e.preventDefault();
+    sketch.setPointerCapture(e.pointerId);
+    stroke = { pts: [], el: svg("polyline", { class: "w-stroke" }) };
+    sketch.appendChild(stroke.el);
+    addPoint(e);
+  });
+  function addPoint(e) {
+    const r = board.getBoundingClientRect();
+    const pt = [round1(Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100))), round1(Math.min(100, Math.max(0, ((e.clientY - r.top) / r.height) * 100)))];
+    const last = stroke.pts.at(-1);
+    if (!last || Math.hypot(last[0] - pt[0], last[1] - pt[1]) > 0.25) stroke.pts.push(pt);
+    stroke.el.setAttribute("points", stroke.pts.map((q) => q.join(",")).join(" "));
+  }
+  sketch.addEventListener("pointermove", (e) => { if (stroke && stroke.pts.length < 3000) addPoint(e); });
+  sketch.addEventListener("pointerup", () => {
+    if (!stroke) return;
+    const pts = stroke.pts;
+    stroke = null;
+    if (pts.length > 1) inScene((s) => { if (s.strokes.length < 300) s.strokes.push(pts); }, "Sketch");
+  });
+
+  // ---------------------------------------------------------------- dragging cards, pinning
+  let drag = null;
+  board.addEventListener("pointerdown", (e) => {
+    if (st.sketching) return;
+    if (st.linkFrom) {
+      const persona = e.target.closest("[data-persona]");
+      const card = e.target.closest("[data-ckey]");
+      const from = st.linkFrom;
+      st.linkFrom = null;
+      if (persona) { e.preventDefault(); inScene((s) => { s.board.notes.find((q) => q.id === from).link = { kind: "persona", id: persona.dataset.persona }; }, "Pin note"); w.log("board_note_pinned", { to: "persona" }); return; }
+      if (card && card.dataset.ckey !== "note:" + from) {
+        e.preventDefault();
+        const k = card.dataset.ckey;
+        inScene((s) => { s.board.notes.find((q) => q.id === from).link = k.startsWith("note:") ? { kind: "note", id: k.slice(5) } : { kind: "card", id: k }; }, "Pin note");
+        w.log("board_note_pinned", { to: "card" });
+        return;
+      }
+      render();
+      return;
+    }
+    const handle = e.target.closest("[data-handle]");
+    if (!handle || e.target.closest("button,input,select,textarea")) return;
+    const card = handle.closest("[data-ckey]");
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    const W = board.clientWidth, H = board.clientHeight;
+    drag = { key: card.dataset.ckey, card, handle, sx: e.clientX, sy: e.clientY, x0: parseFloat(card.style.left), y0: parseFloat(card.style.top), W, H, moved: false };
+    card.classList.add("dragging");
+  });
+  board.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = ((e.clientX - drag.sx) / drag.W) * 100, dy = ((e.clientY - drag.sy) / drag.H) * 100;
+    if (Math.abs(dx) + Math.abs(dy) > 0.3) drag.moved = true;
+    drag.x = round1(Math.min(95, Math.max(0, drag.x0 + dx)));
+    drag.y = round1(Math.min(95, Math.max(0, drag.y0 + dy)));
+    drag.card.style.left = drag.x + "%";
+    drag.card.style.top = drag.y + "%";
+    drawLinks();
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    d.card.classList.remove("dragging");
+    if (!d.moved) return;
+    inScene((s) => {
+      const b = ensureBoard(s);
+      if (BOARD_CARDS.includes(d.key)) b.pos[d.key] = [d.x, d.y];
+      else if (d.key.startsWith("note:")) { const n = b.notes.find((q) => "note:" + q.id === d.key); if (n) { n.x = d.x; n.y = d.y; } }
+      else if (d.key.startsWith("img:")) { const n = b.images.find((q) => "img:" + q.id === d.key); if (n) { n.x = d.x; n.y = d.y; } }
+    }, "Move card");
+  };
+  board.addEventListener("pointerup", endDrag);
+  board.addEventListener("pointercancel", endDrag);
+
+  // ---------------------------------------------------------------- personas
+  function addPersona(id) {
+    inScene((s, p) => {
+      if (!activeNet(p, s.start).personaIds.includes(id) || s.cast.includes(id)) return;
+      s.cast.push(id);
+      if (!s.placements.some((v) => v.id === id)) s.placements.push({ id, x: Math.min(90, 20 + s.cast.length * 22), y: 50, scale: 1 });
+    }, "Add persona to scene");
+    w.log("scene_edited", { field: "cast" });
+  }
+  function removePersona(id) {
+    inScene((s) => {
+      s.cast = s.cast.filter((x) => x !== id);
+      s.placements = s.placements.filter((v) => v.id !== id);
+      for (const panel of s.panels) { if (panel.cast) panel.cast = panel.cast.filter((x) => x !== id); if (panel.focus === id) panel.focus = s.cast[0] || ""; }
+      for (const n of s.board?.notes || []) if (n.link?.kind === "persona" && n.link.id === id) n.link = null;
+    }, "Remove persona from scene");
+    w.log("scene_edited", { field: "cast" });
+  }
+
+  new ResizeObserver(() => { if (st.leftMode === "stager" && !root.contains(document.activeElement)) render(); }).observe(scroll);
+  return { el: root, render };
+}

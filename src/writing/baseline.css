@@ -1,0 +1,153 @@
+:root {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14px;
+  color: #23242a;
+  background: #fbfbfc;
+}
+body {
+  margin: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+button,
+input,
+textarea {
+  font: inherit;
+}
+button {
+  border: 1.5px solid #2b2b2b;
+  background: #fff;
+  border-radius: 4px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+.b-primary {
+  background: #c4e8e3;
+  border-color: #1d7469;
+}
+.b-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #e3e3e7;
+  background: #fff;
+  flex-wrap: wrap;
+}
+.b-sub {
+  color: #74767e;
+}
+.b-spacer {
+  flex: 1;
+}
+.b-top input {
+  width: 70px;
+  border: 1px solid #c9c9cf;
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+.b-link {
+  color: #1d7469;
+}
+.b-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 12px;
+}
+.b-chat,
+.b-draft {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1.5px solid #2b2b2b;
+  border-radius: 4px;
+  background: #fff;
+  padding: 12px;
+  gap: 8px;
+}
+.b-status {
+  color: #74767e;
+  font-size: 12px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.b-status input {
+  flex: 1;
+  min-width: 160px;
+  border: 1px solid #c9c9cf;
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+.b-messages {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.b-msg {
+  max-width: 88%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.b-msg.user {
+  align-self: flex-end;
+  background: #eef0f3;
+}
+.b-msg.assistant {
+  align-self: flex-start;
+  border: 1px solid #c4e8e3;
+}
+.b-msg.assistant button {
+  margin-top: 6px;
+  font-size: 12px;
+  padding: 3px 8px;
+}
+.b-form textarea,
+.b-draft textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #c9c9cf;
+  border-radius: 4px;
+  padding: 8px;
+  resize: vertical;
+}
+.b-draft textarea {
+  flex: 1;
+  resize: none;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.b-draft h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.b-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+.b-hint {
+  color: #74767e;
+  font-size: 12px;
+  margin: 0;
+}
+@media (max-width: 820px) {
+  .b-main {
+    grid-template-columns: 1fr;
+  }
+}

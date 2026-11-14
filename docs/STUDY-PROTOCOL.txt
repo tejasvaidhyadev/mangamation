@@ -1,0 +1,43 @@
+MANGAMATION — PLANNED STUDY (aligned with the CHI proposal, §4)
+Status: plan only. No participants, observations or results exist yet.
+Supersedes docs/EVALUATION-PROTOCOL.txt, which described an earlier branching-story prototype.
+
+Question
+Can authors who do not draw write a short manga story as a sequence of consistent
+scenes, change any part without losing the rest, and still call it their own, when they
+act on a relation net instead of prompting?
+
+Participants
+About twelve adults who do not draw. Follow the institution's consent and ethics process.
+Use participant codes (P01…) only.
+
+Conditions (within subjects, counterbalanced)
+A  Mangamation Writing view (index.html), model connected.
+B  Chat baseline (baseline.html): the same model through chat and a plain draft box.
+Two matched premises (three personas, two scenes, one relationship turn). Alternate
+which premise goes with which condition and the order of conditions.
+
+Task
+Write a two-scene story; then make one requested mid-story change (e.g. "B and C should
+become rivals before the second scene") and bring the draft up to date.
+
+Measures → where they come from
+Drafting time          study log: first to last edit (summary.drafting_minutes)
+Regeneration count     study log: suggestion_regenerated (A), chat_regenerate (B)
+Consistency            two independent raters score persona and relationship
+                       consistency across scenes from the exported drafts (blind
+                       to condition); report agreement (e.g. Cohen's kappa)
+Creativity Support     CSI questionnaire after each condition (external form)
+Index (CSI)
+Ownership              ownership items after each condition (external form)
+Process detail         accept/reject counts, proposal decisions, graph edits
+
+Procedure per session (~60 min)
+1. Consent; 5-minute tutorial for each tool (Figure 1 example in A).
+2. Condition 1: task (15 min) → CSI + ownership.
+3. Condition 2: task (15 min) → CSI + ownership.
+4. Short interview: when did the graph help or get in the way; trust in suggestions.
+Before each condition: "⋯" → New session (A) or New session (B) with the participant
+code; afterwards Export log. Keep logs and drafts under the participant code.
+
+Pilot first with 1–2 people; do not mix pilot data into the main analysis.

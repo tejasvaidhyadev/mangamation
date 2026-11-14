@@ -1,0 +1,118 @@
+// DOM helpers for the Writing view. Elements here never carry data-action,
+// data-node or data-timeline-scene, so the Studio's global handlers ignore them.
+
+export function el(tag, attrs = {}, ...children) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k === "style" && typeof v === "object") Object.assign(n.style, v);
+    else if (k.startsWith("on") && typeof v === "function") n.addEventListener(k.slice(2), v);
+    else if (k === "html") n.innerHTML = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    n.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c);
+  }
+  return n;
+}
+export const svgNS = "http://www.w3.org/2000/svg";
+export function svg(tag, attrs = {}, ...children) {
+  const n = document.createElementNS(svgNS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) n.setAttribute(k, v);
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    n.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c);
+  }
+  return n;
+}
+export const icon = (d, size = 18) =>
+  svg("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, svg("path", { d }));
+export const ICONS = {
+  select: "M5 3l14 10-7 1-3 7z",
+  pan: "M8 13V6a2 2 0 0 1 4 0v6-8a2 2 0 0 1 4 0v8-5a2 2 0 0 1 4 0v9c0 4-3 6-7 6-3 0-5-2-6-4l-3-5c-1-3 2-4 4 0z",
+  add: "M4 4h16v16H4zM12 8v8M8 12h8",
+  connect: "M7 17a3 3 0 1 1 0-.1M17 7a3 3 0 1 1 0-.1M9 15l6-6",
+  trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
+  right: "M4 12h16M14 6l6 6-6 6",
+  left: "M20 12H4M10 6l-6 6 6 6",
+  regen: "M20 7A8 8 0 0 0 6 5L3 8M3 3v5h5M4 17a8 8 0 0 0 14 2l3-3M21 21v-5h-5",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+};
+
+let openPop = null;
+export function popover(x, y, content, { className = "", onClose } = {}) {
+  closePopover();
+  const pop = el("div", { class: "w-popover " + className, role: "dialog" }, content);
+  document.body.appendChild(pop);
+  const r = pop.getBoundingClientRect();
+  const left = Math.min(Math.max(8, x - r.width / 2), window.innerWidth - r.width - 8);
+  const top = y + r.height + 16 > window.innerHeight ? Math.max(8, y - r.height - 12) : y + 12;
+  Object.assign(pop.style, { left: left + "px", top: top + "px" });
+  const outside = (e) => { if (!pop.contains(e.target)) closePopover(); };
+  const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); closePopover(); } };
+  openPop = { pop, onClose, outside, key };
+  setTimeout(() => { document.addEventListener("pointerdown", outside, true); document.addEventListener("keydown", key, true); }, 0);
+  return pop;
+}
+export function closePopover() {
+  if (!openPop) return;
+  const { pop, onClose, outside, key } = openPop;
+  openPop = null;
+  document.removeEventListener("pointerdown", outside, true);
+  document.removeEventListener("keydown", key, true);
+  pop.remove();
+  onClose?.();
+}
+
+export function modal(content, { className = "", onClose, label = "Dialog" } = {}) {
+  const box = el("div", { class: "w-modal " + className, role: "dialog", "aria-modal": "true", "aria-label": label }, content);
+  const backdrop = el("div", { class: "w-modal-backdrop" }, box);
+  document.body.appendChild(backdrop);
+  const close = () => { backdrop.remove(); document.removeEventListener("keydown", onKey, true); onClose?.(); };
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); }
+    if (e.key === "Tab") {
+      const f = [...box.querySelectorAll("button:not([disabled]),input,textarea,select,[tabindex='0']")];
+      if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
+      else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+    }
+  };
+  document.addEventListener("keydown", onKey, true);
+  backdrop.addEventListener("pointerdown", (e) => { if (e.target === backdrop) close(); });
+  return { box, close };
+}
+
+export function setBusy(btn, busy, text) {
+  if (!btn) return;
+  if (busy) { btn.dataset.label ??= btn.textContent; btn.textContent = text; btn.disabled = true; btn.classList.add("busy"); }
+  else { if (btn.dataset.label) btn.textContent = btn.dataset.label; delete btn.dataset.label; btn.disabled = false; btn.classList.remove("busy"); }
+}
+
+/** Caret offset inside a contenteditable element (plain text). */
+export function caretOffset(node) {
+  const sel = window.getSelection();
+  if (!sel.rangeCount || !node.contains(sel.anchorNode)) return null;
+  const r = sel.getRangeAt(0).cloneRange();
+  r.selectNodeContents(node);
+  r.setEnd(sel.anchorNode, sel.anchorOffset);
+  return r.toString().length;
+}
+export function setCaret(node, offset) {
+  node.focus();
+  const sel = window.getSelection();
+  const r = document.createRange();
+  let remaining = offset ?? node.textContent.length;
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  let t;
+  while ((t = walker.nextNode())) {
+    if (remaining <= t.length) { r.setStart(t, remaining); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); return; }
+    remaining -= t.length;
+  }
+  r.selectNodeContents(node);
+  r.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(r);
+}

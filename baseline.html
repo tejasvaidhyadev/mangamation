@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mangamation — Chat baseline</title>
+  <link rel="stylesheet" href="/src/writing/baseline.css">
+</head>
+<body>
+  <header class="b-top">
+    <strong>Mangamation</strong><span class="b-sub">Chat baseline · same model, no graph</span>
+    <span class="b-spacer"></span>
+    <label>Participant <input id="b-pid" maxlength="40" placeholder="P01"></label>
+    <button id="b-new" type="button">New session</button>
+    <button id="b-export" type="button">Export log</button>
+    <a href="./" class="b-link">Mangamation ↗</a>
+  </header>
+  <main class="b-main">
+    <section class="b-chat" aria-label="Chat with the writing assistant">
+      <div id="b-status" class="b-status" role="status"></div>
+      <div id="b-messages" class="b-messages" aria-live="polite"></div>
+      <form id="b-form" class="b-form">
+        <textarea id="b-input" rows="3" maxlength="8000" placeholder="Describe your story, ask for a scene, or ask for a revision…"></textarea>
+        <div class="b-row"><button id="b-regen" type="button">Regenerate</button><button id="b-send" type="submit" class="b-primary">Send</button></div>
+      </form>
+    </section>
+    <section class="b-draft" aria-label="Chapter draft">
+      <h2>Chapter draft</h2>
+      <textarea id="b-draft" spellcheck="true" placeholder="Paste or write your two-scene story here."></textarea>
+      <p class="b-hint">This is the study’s comparison condition: the author works only through chat and this text box. Interactions are logged in this browser for export.</p>
+    </section>
+  </main>
+  <script type="module" src="/src/writing/baseline.js"></script>
+</body>
+</html>

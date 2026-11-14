@@ -1,0 +1,221 @@
+// Story timeline for the Writing view (Figure 1a, bottom left): story time, the
+// relation nets anchored as diamonds, scenes as ranges, and a playhead that picks
+// the net shown on the canvas. Click a point for a net · Drag a range for a scene.
+
+import { el, svg } from "./writing-dom.js";
+import { reconcileScenes, activeNet } from "../model.js";
+import { netName, netsByTime, scenesByTime, sceneEnd, round1, pruneWriting } from "./writing-model.js";
+
+const PAD_R = 22, RULER_Y = 40, NET_Y = 80, SCENE_Y = 108, TRACK_H = 30;
+let LABEL_W = 116;
+
+export function createTimeline(w) {
+  const { api, st, act } = w;
+  const svgEl = svg("svg", { class: "w-tl-svg", role: "group", "aria-label": "Story timeline" });
+  const addNet = el("button", { type: "button", class: "w-btn w-primary w-small", onclick: () => act.addNetAt(st.playhead) }, "+ Relation net");
+  const addScene = el("button", { type: "button", class: "w-btn w-small", onclick: () => act.openStager(null) }, "+ Scene");
+  const root = el("section", { class: "w-timeline", "aria-label": "Story timeline" },
+    el("div", { class: "w-pane-head" }, el("h2", {}, "Story timeline"), el("div", { class: "w-head-actions" }, addNet, addScene)),
+    el("div", { class: "w-tl-wrap" }, svgEl),
+    el("p", { class: "w-hint w-tl-hint" }, "Click a point for a net · Drag a range for a new scene · Tap a scene for its stager board · Drag the marker through story time"),
+  );
+
+  let geo = null;
+  const tracksOf = (p) => Math.max(1, ...p.scenes.map((s) => s.track + 1));
+  function horizon(p) {
+    let m = 4;
+    for (const s of p.scenes) m = Math.max(m, sceneEnd(s));
+    for (const n of p.nets) m = Math.max(m, n.time);
+    if (p.writing?.proposal) m = Math.max(m, p.writing.proposal.time);
+    return Math.ceil(m + 0.4);
+  }
+  const snap = (t) => Math.max(0, round1(t));
+
+  function render() {
+    const p = api.project;
+    const W = Math.max(320, svgEl.parentElement?.clientWidth || 600);
+    LABEL_W = W < 520 ? 76 : 116;
+    root.classList.toggle("narrow", W < 520);
+    const H = SCENE_Y + tracksOf(p) * TRACK_H + 6;
+    const T = horizon(p);
+    const x = (t) => LABEL_W + ((W - LABEL_W - PAD_R) * t) / T;
+    geo = { W, H, T, x, t: (px) => ((px - LABEL_W) * T) / (W - LABEL_W - PAD_R) };
+    svgEl.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svgEl.setAttribute("height", H);
+    const out = [];
+    // row labels
+    out.push(svg("text", { class: "w-tl-row", x: 8, y: RULER_Y + 4 }, W < 520 ? "Time" : "Story time"));
+    out.push(svg("text", { class: "w-tl-row", x: 8, y: NET_Y + 4 }, W < 520 ? "Nets" : "Relation nets"));
+    out.push(svg("text", { class: "w-tl-row", x: 8, y: SCENE_Y + 18 }, "Scenes"));
+    // ruler
+    out.push(svg("rect", { class: "w-tl-hit", "data-w-zone": "ruler", x: LABEL_W - 8, y: 0, width: W - LABEL_W + 8, height: RULER_Y + 14 }));
+    out.push(svg("line", { class: "w-tl-axis", x1: x(0), y1: RULER_Y, x2: x(T), y2: RULER_Y }));
+    for (let i = 0; i <= T * 4; i++) {
+      const t = i / 4, major = i % 4 === 0;
+      out.push(svg("line", { class: major ? "w-tl-tick major" : "w-tl-tick", x1: x(t), y1: RULER_Y, x2: x(t), y2: RULER_Y + (major ? 9 : 5) }));
+      if (major) out.push(svg("text", { class: "w-tl-num", x: x(t), y: RULER_Y - 7, "text-anchor": "middle" }, String(t)));
+    }
+    // nets lane
+    out.push(svg("rect", { class: "w-tl-hit", "data-w-zone": "nets", x: LABEL_W - 8, y: NET_Y - 16, width: W - LABEL_W + 8, height: 32 }));
+    out.push(svg("line", { class: "w-tl-lane", x1: x(0), y1: NET_Y, x2: x(T), y2: NET_Y }));
+    const inForce = activeNet(p, st.playhead);
+    for (const n of netsByTime(p)) {
+      const cx = x(n.time), on = n.id === inForce?.id;
+      out.push(svg("g", { class: `w-diamond${on ? " on" : ""}`, "data-w-net": n.id, tabindex: "0", role: "button", "aria-label": `${netName(p, n)}: ${n.label}, story time ${n.time}` },
+        svg("title", {}, `${netName(p, n)} · ${n.label} · t=${n.time}`),
+        svg("rect", { x: cx - 7, y: NET_Y - 7, width: 14, height: 14, transform: `rotate(45 ${cx} ${NET_Y})` }),
+        svg("text", { x: cx, y: NET_Y + 22, "text-anchor": "middle" }, netName(p, n))));
+    }
+    const prop = p.writing?.proposal;
+    if (prop) {
+      const cx = x(prop.time);
+      const label = prop.targetNetId ? `${netName(p, p.nets.find((n) => n.id === prop.targetNetId))}?` : `G${p.nets.length + 1}?`;
+      out.push(svg("g", { class: "w-diamond proposed", "data-w-proposal": "1", tabindex: "0", role: "button", "aria-label": `Proposed net at story time ${prop.time}. Drag to move it.` },
+        svg("title", {}, `Proposed from text · t=${prop.time} · drag to adjust`),
+        svg("rect", { x: cx - 8, y: NET_Y - 8, width: 16, height: 16, transform: `rotate(45 ${cx} ${NET_Y})` }),
+        svg("text", { x: cx, y: NET_Y + 22, "text-anchor": "middle" }, label)));
+    }
+    // scenes lane
+    const tracks = tracksOf(p);
+    out.push(svg("rect", { class: "w-tl-hit", "data-w-zone": "scenes", x: LABEL_W - 8, y: SCENE_Y - 4, width: W - LABEL_W + 8, height: tracks * TRACK_H + 4 }));
+    for (let tr = 0; tr < tracks; tr++) out.push(svg("line", { class: "w-tl-lane faint", x1: x(0), y1: SCENE_Y + tr * TRACK_H + 13, x2: x(T), y2: SCENE_Y + tr * TRACK_H + 13 }));
+    const current = w.currentScene();
+    for (const s of scenesByTime(p)) {
+      const x1 = x(s.start), x2 = x(sceneEnd(s)), y = SCENE_Y + s.track * TRACK_H;
+      const on = s.id === current?.id;
+      const missing = s.cast.length < (s.placements?.length || 0);
+      const clip = "w-clip-" + s.id;
+      out.push(svg("g", { class: `w-bar${on ? " on" : ""}${on && st.leftMode === "stager" ? " staged" : ""}${missing ? " warn" : ""}`, "data-w-scene": s.id, tabindex: "0", role: "button", "aria-label": `Scene ${s.title}, story time ${s.start} to ${round1(sceneEnd(s))}, reads ${netName(p, activeNet(p, s.start))}` },
+        svg("title", {}, `${s.title} · t ${s.start}–${round1(sceneEnd(s))} · reads ${netName(p, activeNet(p, s.start))}`),
+        svg("clipPath", { id: clip }, svg("rect", { x: x1 + 12, y, width: Math.max(0, x2 - x1 - 24), height: 26 })),
+        svg("rect", { class: "w-bar-body", x: x1, y, width: Math.max(4, x2 - x1), height: 26 }),
+        svg("text", { x: (x1 + x2) / 2, y: y + 17, "text-anchor": "middle", "clip-path": `url(#${clip})` }, s.title),
+        svg("rect", { class: "w-bar-handle", "data-w-handle": "start", x: x1, y, width: 9, height: 26 }),
+        svg("rect", { class: "w-bar-handle", "data-w-handle": "end", x: x2 - 9, y, width: 9, height: 26 }),
+        svg("text", { class: "w-grip", x: x1 + 4.5, y: y + 17, "text-anchor": "middle" }, "‖"),
+        svg("text", { class: "w-grip", x: x2 - 4.5, y: y + 17, "text-anchor": "middle" }, "‖")));
+    }
+    if (drag?.kind === "range") {
+      const a = Math.min(drag.t0, drag.t1), b = Math.max(drag.t0, drag.t1);
+      out.push(svg("rect", { class: "w-range", x: x(a), y: SCENE_Y, width: x(b) - x(a), height: 26 }));
+    }
+    // playhead
+    const px = x(st.playhead);
+    out.push(svg("g", { class: "w-playhead", "data-w-playhead": "1" },
+      svg("line", { x1: px, y1: 12, x2: px, y2: H }),
+      svg("path", { d: `M${px - 6} 4h12l-6 9z` }),
+      svg("rect", { class: "w-tl-grab", x: px - 8, y: 0, width: 16, height: RULER_Y + 4 })));
+    svgEl.replaceChildren(...out);
+  }
+
+  // ---------------------------------------------------------------- pointer
+  let drag = null;
+  const tAt = (e) => {
+    const r = svgEl.getBoundingClientRect();
+    return snap(geo.t(((e.clientX - r.left) * geo.W) / r.width));
+  };
+  svgEl.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !geo) return;
+    const t = tAt(e);
+    const p = api.project;
+    const netEl = e.target.closest("[data-w-net]");
+    const propEl = e.target.closest("[data-w-proposal]");
+    const bar = e.target.closest("[data-w-scene]");
+    const zone = e.target.closest("[data-w-zone]")?.dataset.wZone;
+    svgEl.setPointerCapture(e.pointerId);
+    if (e.target.closest("[data-w-playhead]") || zone === "ruler") {
+      drag = { kind: "playhead" };
+      act.setPlayhead(t);
+    } else if (propEl) {
+      drag = { kind: "proposal", t0: t, moved: false };
+    } else if (netEl) {
+      const n = p.nets.find((x) => x.id === netEl.dataset.wNet);
+      drag = { kind: "net", id: n.id, t0: t, start: n.time, before: api.snapshot(), moved: false, fixed: n.time === 0 };
+    } else if (bar) {
+      const s = p.scenes.find((x) => x.id === bar.dataset.wScene);
+      const handle = e.target.closest("[data-w-handle]")?.dataset.wHandle;
+      drag = { kind: handle ? "resize-" + handle : "move", id: s.id, t0: t, start: s.start, duration: s.duration, before: api.snapshot(), moved: false };
+      w.selectScene(s.id, { keepPlayhead: true });
+    } else if (zone === "nets") {
+      drag = { kind: "net-new", t0: t };
+    } else if (zone === "scenes") {
+      drag = { kind: "range", t0: t, t1: t };
+    }
+  });
+  svgEl.addEventListener("pointermove", (e) => {
+    if (!drag || !geo) return;
+    const t = tAt(e);
+    const p = api.project;
+    if (drag.kind === "playhead") { act.setPlayhead(t); return; }
+    if (drag.kind === "range") { drag.t1 = t; render(); return; }
+    if (drag.kind === "proposal") {
+      if (Math.abs(t - drag.t0) >= 0.1) drag.moved = true;
+      if (drag.moved) act.moveProposal(t, { live: true });
+      return;
+    }
+    if (drag.kind === "net") {
+      if (drag.fixed) return;
+      const n = p.nets.find((x) => x.id === drag.id);
+      const next = Math.max(0.1, snap(drag.start + t - drag.t0));
+      if (n && next !== n.time && !p.nets.some((o) => o !== n && Math.abs(o.time - next) < 0.001)) {
+        n.time = next; drag.moved = true; st.playhead = next; w.refresh();
+      }
+      return;
+    }
+    const s = p.scenes.find((x) => x.id === drag?.id);
+    if (!s) return;
+    const dt = t - drag.t0;
+    if (drag.kind === "move") s.start = Math.max(0, snap(drag.start + dt));
+    if (drag.kind === "resize-end") s.duration = Math.max(0.25, round1(drag.duration + dt));
+    if (drag.kind === "resize-start") {
+      const end = drag.start + drag.duration;
+      s.start = Math.min(end - 0.25, Math.max(0, snap(drag.start + dt)));
+      s.duration = round1(end - s.start);
+    }
+    if (dt) drag.moved = true;
+    w.refresh();
+  });
+  const finish = (e) => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    const t = geo ? tAt(e) : 0;
+    const p = api.project;
+    if (d.kind === "range") {
+      const a = Math.min(d.t0, d.t1), b = Math.max(d.t0, d.t1);
+      if (b - a >= 0.25) act.openStager({ start: a, end: b });
+      else act.setPlayhead(t);
+      render();
+    } else if (d.kind === "net-new") {
+      if (Math.abs(t - d.t0) < 0.2) act.addNetAt(d.t0);
+    } else if (d.kind === "net") {
+      if (d.moved) { reconcileScenes(p); pruneWriting(p); api.record(d.before); }
+      else act.showNet(p.nets.find((x) => x.id === d.id)?.time ?? t);
+    } else if (d.kind === "proposal") {
+      if (d.moved) act.moveProposal(st.playhead, { live: false });
+      else act.showNet(p.writing?.proposal?.time ?? t);
+    } else if (d.kind === "move" || d.kind.startsWith("resize")) {
+      if (d.moved) { reconcileScenes(p); pruneWriting(p); api.record(d.before); act.rebound(d.id, d.before); }
+      else act.openStager({ sceneId: d.id });
+    }
+  };
+  svgEl.addEventListener("pointerup", finish);
+  svgEl.addEventListener("pointercancel", () => { drag = null; render(); });
+  svgEl.addEventListener("dblclick", (e) => {
+    const bar = e.target.closest("[data-w-scene]");
+    if (bar) act.openStager({ sceneId: bar.dataset.wScene });
+  });
+  svgEl.addEventListener("keydown", (e) => {
+    const bar = e.target.closest?.("[data-w-scene]");
+    const net = e.target.closest?.("[data-w-net]");
+    if (e.key === "Enter" && bar) act.openStager({ sceneId: bar.dataset.wScene });
+    if (e.key === "Enter" && net) act.showNet(api.project.nets.find((n) => n.id === net.dataset.wNet)?.time ?? 0);
+    if (["ArrowLeft", "ArrowRight"].includes(e.key) && (e.target === svgEl || bar || net)) {
+      e.preventDefault();
+      act.setPlayhead(Math.max(0, round1(st.playhead + (e.key === "ArrowLeft" ? -0.1 : 0.1) * (e.shiftKey ? 5 : 1))));
+    }
+  });
+  svgEl.setAttribute("tabindex", "0");
+  new ResizeObserver(() => render()).observe(root);
+  return { el: root, render };
+}

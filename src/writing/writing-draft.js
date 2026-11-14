@@ -1,0 +1,424 @@
+// The chapter draft (Figure 1, right): every scene's text in story order, with
+// suggested sentences (teal, Accept / Reject) and author text that is not yet in
+// the graph (yellow), Notes for the current scene, and Update graph from text.
+// The Manga preview tab lays out panels with the Studio's panel renderer.
+
+import { el, icon, ICONS, caretOffset, setCaret } from "./writing-dom.js";
+import { activeNet } from "../model.js";
+import { renderPages, renderCover } from "./manga-render.js";
+import { createBook, attachEditor } from "./manga-book.js";
+import { dialogueLines, sentences } from "./writing-model.js";
+import { paragraphs, joinParagraphs, paragraphStatus, scenesByTime, sceneEnd, netName, round1 } from "./writing-model.js";
+
+export function createDraft(w) {
+  const { api, st, act } = w;
+  const tabs = el("div", { class: "w-tabs", role: "tablist" });
+  const writingTab = el("button", { type: "button", role: "tab", class: "w-tab", onclick: () => act.setTab("writing") }, "Writing");
+  const mangaTab = el("button", { type: "button", role: "tab", class: "w-tab", onclick: () => act.setTab("manga") }, "Manga preview");
+  tabs.append(writingTab, mangaTab);
+  const title = el("h2", { class: "w-doc-title" });
+  const list = el("div", { class: "w-draft", "aria-label": "Chapter draft" });
+  const notesHead = el("h3", { class: "w-notes-head" });
+  const dialogue = el("textarea", { class: "w-note-input", rows: 1, maxlength: 4000, placeholder: "Who says what?", "aria-label": "Dialogue" });
+  const visual = el("textarea", { class: "w-note-input", rows: 1, maxlength: 4000, placeholder: "Framing, a shot, a detail.", "aria-label": "Visual note" });
+  const notes = el("div", { class: "w-notes" }, notesHead,
+    el("label", { class: "w-note" }, el("span", {}, "Dialogue:"), dialogue),
+    el("label", { class: "w-note" }, el("span", {}, "Visual note:"), visual));
+  const updateBtn = el("button", { type: "button", class: "w-btn w-update", onclick: () => act.infer() }, "Update graph from text");
+  const foot = el("div", { class: "w-doc-foot" }, notes, el("div", { class: "w-doc-actions" }, updateBtn));
+  const notesSplit = el("div", { class: "w-nsplit" }, el("span", { class: "w-grip" }));
+  const scroller = el("div", { class: "w-doc-scroll" }, title, list);
+  const writingPane = el("div", { class: "w-doc-pane" }, scroller, notesSplit, foot);
+  const mangaPane = el("div", { class: "w-doc-pane w-manga", hidden: true });
+  const root = el("section", { class: "w-doc" }, tabs, writingPane, mangaPane);
+
+  // ---------------------------------------------------------------- notes
+  const autosize = (t) => { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; };
+  for (const [input, key, label] of [[dialogue, "dialogue", "Edit dialogue"], [visual, "notes", "Edit visual note"]]) {
+    input.addEventListener("input", () => autosize(input));
+    input.addEventListener("change", () => {
+      const s = w.rightScene();
+      if (!s || s[key] === input.value) return;
+      const id = s.id;
+      api.commit(() => { const q = api.project.scenes.find((x) => x.id === id); if (q) q[key] = input.value.slice(0, 4000); }, null, label);
+      w.log("text_edit", { field: key });
+    });
+  }
+
+  // ---------------------------------------------------------------- draft editing
+  let gesture = null; // { before, sceneId }
+  const sceneTexts = (sceneId) =>
+    [...list.querySelectorAll(`[data-w-scene-para="${sceneId}"] > .w-para-text`)].map((n) => n.textContent.replace(/\s*\n\s*/g, " ").trim());
+  function syncFromDom(sceneId) {
+    const s = api.project.scenes.find((x) => x.id === sceneId);
+    if (!s) return;
+    s.draft = joinParagraphs(sceneTexts(sceneId));
+    const base = new Set(paragraphs(s.sync?.draft || ""));
+    for (const node of list.querySelectorAll(`[data-w-scene-para="${sceneId}"]`)) {
+      const t = node.querySelector(".w-para-text").textContent.trim();
+      const unsynced = t && !base.has(t);
+      node.classList.toggle("unsynced", !!unsynced);
+      node.classList.toggle("synced", !unsynced);
+      node.querySelector(".w-para-meta")?.toggleAttribute("hidden", !unsynced);
+    }
+    w.refreshCounts();
+  }
+  list.addEventListener("focusin", (e) => {
+    // writing in a scene selects it on the right (→ / ← carry it across)
+    const at = e.target.closest("[data-w-scene-para],[data-w-new]");
+    if (at) w.setRightScene(at.dataset.wScenePara || at.dataset.wNew);
+    const para = e.target.closest("[data-w-scene-para]");
+    if (para && !gesture) gesture = { before: api.snapshot(), sceneId: para.dataset.wScenePara };
+  });
+  list.addEventListener("focusout", (e) => {
+    const para = e.target.closest("[data-w-scene-para],[data-w-new]");
+    if (!para || !gesture) return;
+    const g = gesture;
+    // defer so a click into the next paragraph keeps its focus
+    setTimeout(() => {
+      if (list.contains(document.activeElement) && document.activeElement.closest("[data-w-scene-para]")?.dataset.wScenePara === g.sceneId) return;
+      if (gesture !== g) return;
+      gesture = null;
+      if (api.record(g.before, "Edit draft")) w.log("text_edit", { scene: g.sceneId });
+      else w.refresh();
+    }, 0);
+  });
+  list.addEventListener("input", (e) => {
+    const para = e.target.closest("[data-w-scene-para]");
+    if (para) { syncFromDom(para.dataset.wScenePara); return; }
+    const fresh = e.target.closest("[data-w-new]");
+    if (fresh && fresh.textContent.trim()) {
+      const sceneId = fresh.dataset.wNew;
+      const before = gesture?.before || api.snapshot();
+      const text = fresh.textContent.trim();
+      gesture = null;
+      const s = api.project.scenes.find((x) => x.id === sceneId);
+      if (!s) return;
+      s.draft = joinParagraphs([...paragraphs(s.draft), text]);
+      st.focusKey = { key: `p:${sceneId}:${paragraphs(s.draft).length - 1}`, offset: null };
+      fresh.textContent = "";
+      api.record(before, "Write in draft");
+      gesture = { before: api.snapshot(), sceneId };
+    }
+  });
+  list.addEventListener("focusin", (e) => {
+    const fresh = e.target.closest("[data-w-new]");
+    if (fresh && !gesture) gesture = { before: api.snapshot(), sceneId: fresh.dataset.wNew };
+  });
+  list.addEventListener("paste", (e) => {
+    if (!e.target.closest("[contenteditable]")) return;
+    e.preventDefault();
+    document.execCommand("insertText", false, e.clipboardData.getData("text/plain").replace(/\s*\n\s*/g, " "));
+  });
+  list.addEventListener("keydown", (e) => {
+    const para = e.target.closest("[data-w-scene-para]");
+    const textEl = e.target.closest(".w-para-text");
+    if (!para || !textEl) return;
+    const sceneId = para.dataset.wScenePara;
+    const idx = Number(para.dataset.index);
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      const off = caretOffset(textEl) ?? textEl.textContent.length;
+      const full = textEl.textContent;
+      const before = gesture?.before || api.snapshot();
+      gesture = null;
+      const s = api.project.scenes.find((x) => x.id === sceneId);
+      const texts = sceneTexts(sceneId);
+      texts.splice(idx, 1, full.slice(0, off).trim(), full.slice(off).trim());
+      s.draft = joinParagraphs(texts);
+      const left = full.slice(0, off).trim();
+      st.focusKey = { key: `p:${sceneId}:${left ? idx + 1 : idx}`, offset: 0 };
+      api.record(before, "Split paragraph");
+      gesture = { before: api.snapshot(), sceneId };
+    } else if (e.key === "Backspace" && idx > 0 && caretOffset(textEl) === 0 && !window.getSelection().toString()) {
+      e.preventDefault();
+      const before = gesture?.before || api.snapshot();
+      gesture = null;
+      const s = api.project.scenes.find((x) => x.id === sceneId);
+      const texts = sceneTexts(sceneId);
+      const prevLen = texts[idx - 1].length;
+      texts.splice(idx - 1, 2, `${texts[idx - 1]} ${texts[idx]}`.trim());
+      s.draft = joinParagraphs(texts);
+      st.focusKey = { key: `p:${sceneId}:${idx - 1}`, offset: prevLen + (texts[idx - 1].length > prevLen ? 1 : 0) };
+      api.record(before, "Join paragraphs");
+      gesture = { before: api.snapshot(), sceneId };
+    } else if (e.key === "Escape") textEl.blur();
+  });
+
+  // ---------------------------------------------------------------- render
+  function items() {
+    const p = api.project;
+    const out = [];
+    const prop = p.writing?.proposal;
+    const proposed = new Set((prop?.paras || []).map((x) => `${x.sceneId}\u0000${x.text}`));
+    for (const s of scenesByTime(p)) {
+      const n = activeNet(p, s.start);
+      out.push({ key: "h:" + s.id, type: "head", scene: s, net: n });
+      const paras = paragraphs(s.draft);
+      const status = paragraphStatus(s);
+      const sugs = (p.writing?.suggestions || []).filter((x) => x.sceneId === s.id);
+      const placed = new Set();
+      paras.forEach((text, i) => {
+        for (const g of sugs) if (!placed.has(g.id) && g.anchor === text) { out.push({ key: "s:" + g.id, type: "sug", sug: g }); placed.add(g.id); }
+        out.push({ key: `p:${s.id}:${i}`, type: "para", scene: s, index: i, text, status: status[i], proposed: proposed.has(`${s.id}\u0000${text}`) });
+      });
+      for (const g of sugs) if (!placed.has(g.id)) out.push({ key: "s:" + g.id, type: "sug", sug: g });
+      out.push({ key: "n:" + s.id, type: "new", scene: s });
+    }
+    return out;
+  }
+  function build(it) {
+    if (it.type === "head") {
+      return el("button", { type: "button", class: "w-scene-mark", "data-key": it.key, title: "Select this scene (← shows it on the stager)", onclick: () => w.setRightScene(it.scene.id) });
+    }
+    if (it.type === "new") {
+      return el("div", { class: "w-para-new", "data-key": it.key, "data-w-new": it.scene.id, contenteditable: "true", spellcheck: "true", "data-placeholder": "Write here…", role: "textbox", "aria-label": `New paragraph in ${it.scene.title}` });
+    }
+    if (it.type === "sug") {
+      const textEl = el("div", { class: "w-para-text", contenteditable: "true", spellcheck: "true", role: "textbox", "aria-label": "Suggested sentence (editable before accepting)" });
+      return el("div", { class: "w-para suggested", "data-key": it.key, "data-w-sug": it.sug.id },
+        textEl,
+        el("div", { class: "w-para-meta" },
+          el("span", { class: "w-from" }),
+          el("span", { class: "w-actions" },
+            el("button", { type: "button", class: "w-icon-btn", title: "Regenerate", "aria-label": "Regenerate suggestion", onclick: () => act.regenerate(it.sug.id) }, icon(ICONS.regen, 15)),
+            el("button", { type: "button", class: "w-btn w-primary w-small", onclick: () => act.accept(it.sug.id, textEl.textContent) }, "Accept"),
+            el("button", { type: "button", class: "w-btn w-small", onclick: () => act.reject(it.sug.id) }, "Reject"))));
+    }
+    return el("div", { class: "w-para", "data-key": it.key },
+      el("div", { class: "w-para-text", contenteditable: "true", spellcheck: "true", role: "textbox", "aria-label": `Paragraph ${it.index + 1} of ${it.scene.title}` }),
+      el("div", { class: "w-para-meta" }));
+  }
+  function patch(node, it) {
+    const p = api.project;
+    if (it.type === "head") {
+      const s = it.scene;
+      node.classList.toggle("on", w.rightScene()?.id === s.id);
+      node.replaceChildren(el("span", {}, s.title), el("small", {}, ` · t ${s.start}–${round1(sceneEnd(s))} · ${netName(p, it.net)}`));
+      return;
+    }
+    if (it.type === "new") { node.dataset.wNew = it.scene.id; return; }
+    const textEl = node.querySelector(".w-para-text");
+    const focused = textEl === document.activeElement;
+    if (it.type === "sug") {
+      if (!focused && textEl.textContent !== it.sug.text) textEl.textContent = it.sug.text;
+      node.querySelector(".w-from").textContent = `Suggested from graph: ${it.sug.from}`;
+      node.classList.toggle("busy", st.busy.regen === it.sug.id);
+      return;
+    }
+    node.dataset.wScenePara = it.scene.id;
+    node.dataset.index = it.index;
+    node.dataset.key = it.key;
+    if (!focused && textEl.textContent !== it.text) textEl.textContent = it.text;
+    node.className = `w-para ${it.proposed ? "proposed" : it.status}`;
+    const meta = node.querySelector(".w-para-meta");
+    meta.hidden = it.status === "synced" && !it.proposed;
+    meta.textContent = it.proposed ? "Read into the graph · awaiting Confirm all or Discard" : "Typed by the author · not yet in the graph";
+  }
+  function renderWriting() {
+    const p = api.project;
+    title.textContent = `${p.subtitle?.split("·")[0].trim() || "Chapter"} — Draft`;
+    const want = items();
+    const existing = new Map([...list.children].map((n) => [n.dataset.key + "|" + n.className.split(" ")[0] + (n.dataset.wSug ? "s" : ""), n]));
+    const used = new Set();
+    want.forEach((it, i) => {
+      const cls = it.type === "head" ? "w-scene-mark" : it.type === "new" ? "w-para-new" : "w-para";
+      const k = it.key + "|" + cls + (it.type === "sug" ? "s" : "");
+      let node = existing.get(k);
+      if (!node || used.has(node)) node = build(it);
+      used.add(node);
+      patch(node, it);
+      if (list.children[i] !== node) list.insertBefore(node, list.children[i] || null);
+    });
+    for (const n of [...list.children]) if (!used.has(n)) n.remove();
+    if (!want.length)
+      list.replaceChildren(el("div", { class: "w-empty-doc" }, el("p", {}, "No scenes yet."), el("p", { class: "w-hint" }, "Drag a range on the story timeline, or click + Scene, to start the first scene. Its stager board opens on the left.")));
+    if (st.focusKey) {
+      const node = list.querySelector(`[data-key="${CSS.escape(st.focusKey.key)}"] .w-para-text`);
+      if (node) setCaret(node, st.focusKey.offset);
+      st.focusKey = null;
+    }
+    // notes: for the scene selected on the right
+    const s = w.rightScene();
+    notes.hidden = !s;
+    if (s) {
+      notesHead.replaceChildren("Notes", el("small", {}, ` — ${s.title}`));
+      if (document.activeElement !== dialogue) dialogue.value = s.dialogue;
+      if (document.activeElement !== visual) visual.value = s.notes;
+      requestAnimationFrame(() => { autosize(dialogue); autosize(visual); });
+    }
+    const unsynced = w.unsyncedCount();
+    updateBtn.replaceChildren("Update graph from text");
+    if (unsynced) updateBtn.appendChild(el("span", { class: "w-count", title: `${unsynced} paragraph${unsynced > 1 ? "s" : ""} not yet in the graph` }, String(unsynced)));
+    updateBtn.classList.toggle("w-ready", !!unsynced);
+    updateBtn.disabled = !!st.busy.infer;
+    if (st.busy.infer) updateBtn.textContent = "Reading the draft…";
+  }
+
+  // ---------------------------------------------------------------- manga preview
+  let mangaCache = { key: "", cover: "", pages: [], strip: [] };
+  st.book ??= { page: 0, index: 0 };
+  let paneBook = null;
+  let reader = null;
+  const mangaKey = (p) => JSON.stringify([st.mangaRtl ?? true, st.showArt ?? true, p.title, p.subtitle, p.personas, p.scenes.map((s) => [s.id, s.title, s.start, s.duration, s.track, s.cast, s.placements, s.draft, s.notes, s.dialogue, s.background, s.mangaArt || null, s.panels.map((x) => [x.caption, x.artwork])]), p.nets.map((n) => [n.time, n.personaIds, n.relations])]);
+  function mangaData() {
+    const p = api.project;
+    const key = mangaKey(p);
+    if (key !== mangaCache.key) {
+      const rtl = st.mangaRtl ?? true;
+      const any = p.scenes.some((s) => s.draft.trim());
+      try {
+        const art = st.showArt ?? true;
+        mangaCache = { key, cover: renderCover(p), pages: any ? renderPages(p, { rtl, art }) : [], strip: any ? renderPages(p, { layout: "strip", art }) : [] };
+      } catch (err) {
+        console.error(err);
+        mangaCache = { key, cover: "", pages: [], strip: [], error: String(err.message) };
+      }
+    }
+    return mangaCache;
+  }
+  /** What an editable piece of lettering currently says, for the in-place editor. */
+  function editInfo(data) {
+    const p = api.project;
+    if (data.edit === "booktitle") return { kind: "booktitle", label: "Chapter", text: (p.subtitle || "").split("·")[0].trim(), removable: false, note: "Shown on the cover and page 1" };
+    const scene = p.scenes.find((s) => s.id === data.scene);
+    if (!scene) return null;
+    if (data.edit === "title") return { kind: "title", label: "Scene title", text: scene.title, removable: false, note: "Also renames the scene on the timeline" };
+    if (data.edit === "para") {
+      const para = paragraphs(scene.draft)[Number(data.index)];
+      if (para === undefined) return null;
+      // a panel shows one sentence: edit that sentence
+      const one = data.sentence !== undefined && data.sentence !== "";
+      const t = one ? sentences(para)[Number(data.sentence)] : para;
+      if (t === undefined) return null;
+      return data.from === "speech"
+        ? { kind: "para", label: `Speech in the draft · ${scene.title}`, text: t, removable: true, note: `Edits this ${one ? "sentence" : "paragraph"} of the draft; the words in quotes are the balloon` }
+        : { kind: "para", label: `Narration · ${scene.title}`, text: t, removable: true, note: `Edits this ${one ? "sentence" : "paragraph"} of the draft` };
+    }
+    if (data.edit === "line") {
+      const line = dialogueLines(scene)[Number(data.index)];
+      if (line === undefined) return null;
+      const m = line.match(/^([^:]{1,40}):\s*(.*)$/);
+      const speakerId = data.speaker || p.personas.find((x) => x.name === m?.[1]?.trim())?.id || "";
+      const ids = [...new Set([...scene.cast, speakerId].filter(Boolean))];
+      return { kind: "line", label: `Speech balloon · ${scene.title}`, text: m ? m[2] : line, removable: true, speakerId, speakers: ids.map((id) => ({ id, name: p.personas.find((x) => x.id === id)?.name || "?" })) };
+    }
+    return null;
+  }
+  const onSave = (data, value) => act.editMangaText(data, value);
+  const onPanel = (key, x, y) => w.panelMenu?.(key, x, y);
+  // turning to a page selects its first scene on the right
+  const onTurn = (page) => {
+    const scenes = page > 0 ? mangaData().pages.scenes?.[page - 1] : null;
+    if (scenes?.[0]) st.rightSceneId = scenes[0];
+  };
+  const getPages = () => { const d = mangaData(); return { cover: d.cover, pages: d.pages }; };
+
+  function openReader() {
+    closeReader();
+    const box = el("div", { class: "w-reader", role: "dialog", "aria-modal": "true", "aria-label": "Manga reader" });
+    reader = createBook({ getPages, rtl: () => st.mangaRtl ?? true, state: st.book, mode: "reader", editInfo, onSave, onClose: closeReader, onTurn, onPanel });
+    box.appendChild(reader.el);
+    document.body.appendChild(box);
+    reader.render();
+    reader.el.focus({ preventScroll: true });
+    reader.onResize = () => { if (reader && !reader.isEditing()) reader.render(); };
+    window.addEventListener("resize", reader.onResize);
+    w.log("manga_reader_opened");
+  }
+  function closeReader() {
+    if (!reader) return;
+    window.removeEventListener("resize", reader.onResize);
+    reader.destroy();
+    reader.el.closest(".w-reader")?.remove();
+    reader = null;
+    if (st.tab === "manga") renderManga();
+  }
+  w.refreshReader = () => reader?.render();
+
+  function renderManga() {
+    const p = api.project;
+    const narrow = (root.clientWidth || 800) < 520;
+    const layout = st.mangaLayout || (narrow ? "strip" : "book");
+    const rtl = st.mangaRtl ?? true;
+    const seg = (label, on, onclick, title) => el("button", { type: "button", class: "w-seg" + (on ? " on" : ""), "aria-pressed": String(on), title, onclick }, label);
+    // one compact toolbar so the pages get the room
+    const head = el("div", { class: "w-manga-head", title: "Drawn from the draft: each sentence is a panel, words in quotes become speech balloons, the scene’s visual note picks shots. Tap any caption, balloon or title to change it; the draft changes with it." },
+      el("div", { class: "w-segs", role: "group", "aria-label": "Layout" },
+        seg("Book", layout === "book", () => { st.mangaLayout = "book"; renderManga(); }, "Facing pages with a cover, turned like a manga volume"),
+        seg("Scroll", layout === "strip", () => { st.mangaLayout = "strip"; renderManga(); }, "One panel per row, for phones")),
+      layout === "book" ? el("div", { class: "w-segs", role: "group", "aria-label": "Reading order" },
+        seg("R → L", rtl, () => { st.mangaRtl = true; renderManga(); w.refreshReader(); }, "Manga reading order: right to left"),
+        seg("L → R", !rtl, () => { st.mangaRtl = false; renderManga(); w.refreshReader(); }, "Western reading order")) : null,
+      el("span", { class: "w-tab-spacer" }),
+      w.artButton ? w.artButton() : null,
+      el("button", { type: "button", class: "w-btn w-small", title: "Open this scene’s panels in the Studio to upload or edit artwork", onclick: () => api.openStudio({ sceneId: w.rightScene()?.id, preview: "manga" }) }, "Studio ↗"));
+    const data = mangaData();
+    if (data.error || !data.pages.length) {
+      paneBook?.destroy();
+      paneBook = null;
+      mangaPane.replaceChildren(head, el("p", { class: "w-hint" }, data.error ? `The manga could not be drawn (${data.error}).` : "Write a scene first: the manga is drawn from the draft."));
+      return;
+    }
+    if (layout === "book") {
+      if (!paneBook) paneBook = createBook({ getPages, rtl: () => st.mangaRtl ?? true, state: st.book, mode: "pane", editInfo, onSave, onExpand: openReader, onTurn, onPanel });
+      mangaPane.replaceChildren(head, paneBook.el);
+      paneBook.render();
+    } else {
+      paneBook?.destroy();
+      paneBook = null;
+      const strip = el("div", { class: "w-mpages", html: data.strip.map((svg, i) => `<div class="w-mpage strip" data-scene="${(data.strip.scenes?.[i] || [])[0] || ""}">${svg}</div>`).join("") });
+      const ed = attachEditor(strip, { editInfo, onSave });
+      strip.addEventListener("click", (e) => {
+        const sec = e.target.closest?.(".w-mpage.strip");
+        if (sec?.dataset.scene) st.rightSceneId = sec.dataset.scene;
+        const t = e.target.closest?.(".m-edit");
+        if (t && !e.target.closest(".w-medit")) { ed.open(t); return; }
+        const panel = e.target.closest?.("[data-beat]");
+        if (panel && !e.target.closest(".w-medit")) onPanel(panel.dataset.beat, e.clientX, e.clientY);
+      });
+      mangaPane.replaceChildren(head, strip);
+    }
+  }
+  new ResizeObserver(() => { if (st.tab === "manga" && paneBook && !paneBook.isEditing()) paneBook.render(); }).observe(mangaPane);
+
+  function render() {
+    writingTab.classList.toggle("active", st.tab === "writing");
+    mangaTab.classList.toggle("active", st.tab === "manga");
+    writingTab.setAttribute("aria-selected", String(st.tab === "writing"));
+    mangaTab.setAttribute("aria-selected", String(st.tab === "manga"));
+    writingPane.hidden = st.tab !== "writing";
+    mangaPane.hidden = st.tab !== "manga";
+    if (st.tab === "writing") renderWriting();
+    else renderManga();
+  }
+  /** Show a scene on the right: its heading in the draft, or its first manga page. Returns where. */
+  function reveal(id) {
+    const flash = (nodes) => nodes.forEach((n) => { n.classList.remove("w-flash"); void n.offsetWidth; n.classList.add("w-flash"); });
+    render();
+    if (st.tab === "writing") {
+      const head = list.querySelector(`[data-key="h:${CSS.escape(id)}"]`);
+      if (!head) return null;
+      scroller.scrollTo({ top: head.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 8, behavior: "smooth" });
+      const paras = [...list.querySelectorAll(`[data-w-scene-para="${CSS.escape(id)}"]`)];
+      flash([head, ...paras]);
+      return paras.length ? "in the draft" : null;
+    }
+    const d = mangaData();
+    if (paneBook) {
+      const i = (d.pages.scenes || []).findIndex((x) => x.includes(id));
+      if (i < 0) return null;
+      st.book.page = i + 1;
+      paneBook.render();
+      flash([...paneBook.el.querySelectorAll(".w-leaf")].filter((leaf) => (leaf.querySelector("svg")?.dataset.scenes || "").split(" ").includes(id)));
+      return `on manga page ${i + 1}`;
+    }
+    const sec = mangaPane.querySelector(`.w-mpage.strip[data-scene="${CSS.escape(id)}"]`);
+    if (!sec) return null;
+    sec.scrollIntoView({ block: "start", behavior: "smooth" });
+    flash([sec]);
+    return "in the manga";
+  }
+  w.isEditingDraft = () => !!gesture;
+  return { el: root, render, tabs, reveal, foot, notesSplit };
+}

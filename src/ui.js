@@ -52,7 +52,20 @@ export const select = (label, name, values, value) =>
       return `<option value="${esc(id)}" ${id === value ? "selected" : ""}>${esc(l)}</option>`;
     })
     .join("")}</select></label>`;
+// Writing view (proposal Figure 1): the header follows the sketch; the body is
+// mounted once by src/writing/writing-view.js and preserved across renders.
+function writingShell(p, u) {
+  return `<header class="topbar w-topbar">
+    <a class="brand" href="./" aria-label="Mangamation home">${icon("graph")}</a>
+    <span class="w-brand-name">Mangamation</span>
+    <div class="project-name">${button("project", esc(p.title), "", "project-button", 'title="Story title, chapter and examples"')}</div>
+    <div class="w-chapter" aria-label="Chapter">${esc(p.subtitle.split("·")[0].trim() || "Chapter 1")}</div>
+    <span class="save-state ${u.saveError ? "error" : ""}" role="status">${u.saveError ? "Save failed" : u.saving ? "Saving…" : "Saved locally"}</span>
+    <div class="top-actions">${button("library", "Projects", "", "small")}${button("undo", "Undo", "undo", "small w-undo", (!u.canUndo ? "disabled " : "") + 'aria-label="Undo"')}${button("redo", "", "redo", "icon-button", 'aria-label="Redo" ' + (!u.canRedo ? "disabled" : ""))}${button("view-studio", "Studio", "stage", "small", 'title="Scene boards, artwork, playback and export"')}${button("export", "", "download", "icon-button", 'aria-label="Export"')}${button("build-manga", "Build manga", "", "w-build")}</div>
+  </header><div id="writing-root" class="writing-root"></div>`;
+}
 export function renderUI(p, u) {
+  if (u.view === "writing") return writingShell(p, u);
   u = { ...u, ...workspaceSelection(p, u) };
   const s = p.scenes.find((s) => s.id === u.sceneId);
   const n = p.nets.find((n) => n.id === u.netId) || activeNet(p, s?.start || 0);
@@ -63,7 +76,7 @@ export function renderUI(p, u) {
     <span class="save-state ${u.saveError ? "error" : ""}" role="status">${u.saveError ? "Save failed" : u.saving ? "Saving…" : "Saved locally"}</span>
     <div class="top-actions">${button("library", "Projects", "", "small")}${button("undo", "", "undo", "icon-button", 'aria-label="Undo" ' + (!u.canUndo ? "disabled" : ""))}${button("redo", "", "redo", "icon-button", 'aria-label="Redo" ' + (!u.canRedo ? "disabled" : ""))}${button("export", "Export", "download", "secondary small")}</div>
   </header><div class="shell ${u.sidebarHidden ? "hide-sidebar" : ""}"><aside class="sidebar" id="layers-dock">${sidebar(p, u, n)}</aside><main class="studio" id="studio-dock">
-    <nav class="workspace-tabs" aria-label="Workspace">${button("graph", "Relation net", "graph", u.mode === "graph" ? "active" : "", 'aria-pressed="' + (u.mode === "graph") + '"')}${button("stage", "Scene stager", "stage", u.mode === "stage" ? "active" : "", 'aria-pressed="' + (u.mode === "stage") + '"')}<div class="tab-spacer"></div>${button("help", "", "help", "icon-button", 'aria-label="Help"')}</nav>
+    <nav class="workspace-tabs" aria-label="Workspace">${button("view-writing", "Writing", "pen", "", 'title="Chapter draft, relation net and timeline (Figure 1)"')}${button("graph", "Relation net", "graph", u.mode === "graph" ? "active" : "", 'aria-pressed="' + (u.mode === "graph") + '"')}${button("stage", "Scene stager", "stage", u.mode === "stage" ? "active" : "", 'aria-pressed="' + (u.mode === "stage") + '"')}<div class="tab-spacer"></div>${button("help", "", "help", "icon-button", 'aria-label="Help"')}</nav>
     <div class="workspace"><section class="editor-pane" id="editor-pane"><div class="pane-toolbar">${u.mode === "graph" ? button("add-persona", "Persona", "plus", "secondary small") + button("connect-personas", u.tool === "connect" ? "Cancel connection" : "Connect", "link", u.tool === "connect" ? "small active" : "small", 'aria-pressed="' + (u.tool === "connect") + '"') : button("tool", "Select", "select", u.tool !== "sketch" ? "small active" : "small", 'data-tool="select"') + button("tool", "Sketch", "pen", u.tool === "sketch" ? "small active" : "small", 'data-tool="sketch"') + button("clear-sketch", "", "trash", "icon-button", 'aria-label="Clear sketch" ' + (!s?.strokes.length ? "disabled" : "")) + ""}</div>${u.mode === "graph" ? graph(p, u, n) : stage(p, u, s)}</section><section class="preview-pane" id="preview-pane"><div class="pane-toolbar"><div class="segmented">${button("text", "Text", "", u.preview === "text" ? "active" : "", 'aria-label="Text preview"')}${button("manga", "Manga", "", u.preview === "manga" ? "active" : "", 'aria-label="Manga preview"')}</div>${button("sync", "Sync", "sync", "sync-button small" + (needsSync(p, s) ? " pending" : ""), 'title="Sync story, graph and manga with a reviewed proposal" ' + (!s ? "disabled" : ""))}</div>${preview(p, u, s)}</section></div>
     <div class="timeline-dock" aria-label="Story timeline">${timeline(p, u, n)}</div>
   </main></div>`;

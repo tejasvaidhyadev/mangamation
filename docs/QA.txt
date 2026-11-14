@@ -1,3 +1,61 @@
+WRITING VIEW — 6.6 (2026-11-09)
+Automated: 102 tests pass in this environment (85 existing + 11 writing-model + 5
+writing-service + 1 regression). The 41 existing tests that need express, openai,
+supertest or fake-indexeddb could not run here (no package installs); none of the
+code they cover was changed except server/app.mjs (two added routes) and model.js
+(figureOneProject and the optional project.writing check). Run npm test locally.
+npm run check passes. vite build was not run here (vite unavailable); vite.config.js
+now lists index.html, baseline.html and writing-demo.html.
+
+Browser (Chromium via Playwright, 1536×900 and 390×844) against the real src/ with
+local stand-ins for morphdom, split.js, panzoom and idb-keyval:
+- Fig. 1a: first run opens the Figure 1 example in the Writing view.
+- Fig. 1b: G2 A–B Strangers → Allies → Suggest writing update inserts "They agree to
+  travel together." before "The two leave the village."; Accept, Reject, Regenerate.
+- Fig. 1d: typed "On the road, B is ambushed by D, a rival who has been following them
+  since the village." → yellow; Update graph from text → "1 node, 2 relations"
+  (D; D–B Rivals; D→A Pursues), dashed "G3?" at t=3.9; Undo/Redo; Confirm all → G3.
+- Fig. 1c: dragging 4.4–5.2 on the scenes row opens the stager with personas of G3;
+  Add scene adds its sentences to the draft (duration 0.8, track 0). (Superseded by
+  the stager board below.)
+- Reload restores the story from IndexedDB; Build manga warns when text and graph
+  disagree, then lays out panels; Studio ↔ Writing switches keep the same project.
+- Paragraph editing: focus survives clicking into another paragraph; Enter splits,
+  Backspace joins; two Undos restore; Add node, rename (draft updated), Connect by
+  drag, edge presets; moving a scene across a net reports the re-binding.
+- Model path against server/writing-service.mjs with a simulated client: suggest,
+  regenerate (avoid list) and infer requests pass server validation; the chip shows
+  the model; evidence appears in the item popover. No live OpenAI key was used.
+- Chat baseline (/baseline.html): prompt, Insert into draft, Regenerate, and the log
+  records chat_prompt, chat_insert, chat_regenerate.
+- Phone width: panes stack (net, timeline, draft) and the header keeps Undo/Build.
+Screenshots of the four states: docs/figure1/.
+Manga preview (same day): 105 tests pass (adds 3 renderer tests: beat plan for the
+Figure 1 story, right-to-left layout, strip layout, escaping, Studio example and empty
+story). Pages and the phone strip were checked visually at 1536 px and 390 px wide.
+The Studio's own Manga tab, PDF export and AI artwork still use the 6.5 renderer.
+Book and in-place editing: 107 tests pass. Touch checks at 1180×820, 820×1180 and
+390×844: cover → page via the arrow; full-screen reader shows pages 1–2 with page 1 on
+the right; swipe and arrow keys turn; tapping a balloon opens its editor, saving
+updates the scene's dialogue; editing a caption updates the draft paragraph, which
+shows as not yet in the graph; Undo restores it; phone strip captions are editable.
+Stager board (replaces the stager window): 108 tests pass (adds a board test: free
+slot after existing scenes, notes, images, pins, Write into draft without duplicates,
+validation keeps a good board and drops a malformed one, board images are not removed
+as unused artwork). Browser checks at 1536×900, 1180×820, 820×1180 and 390×844:
+- Tapping a scene bar shows its board in the left pane; no window opens; the net tab
+  returns to the relation net; tapping a net diamond shows that net.
+- + Scene and dragging a range create a scene, show its board and focus the title.
+- + Note, typing, recolour; pin a note to persona B, to the What happens card and to
+  another note (strings drawn); + Image from a PNG; sketch strokes; touch drag of a
+  card header and of a stage token (CDP touch events at 1180×820).
+- Remove and re-add a persona (only personas of the net in force are offered); change
+  the setting; Undo restores it.
+- Write into draft appends the What happens sentences in yellow; Read into graph with
+  "C betrays B at the gate." switches to the net with a dashed Betrays proposal.
+- Reload keeps notes, pins and strokes; deleting every scene shows the empty board;
+  Undo brings the scene back; the Studio still opens on the same project.
+
 LIVE SYNC REPAIR — 2026-11-04
 126 automated tests, syntax checks and the production build pass. New regressions
 cover invalid focus IDs, preserving the current story instead of old baseline prose,
@@ -202,3 +260,35 @@ Final v6.2 validation: all 88 automated tests passed. Syntax and production buil
 pass. The user workspace was reloaded with existing authored content intact; page
 height and viewport height both measured 778 pixels. No outer vertical scrolling
 or browser console errors.
+
+Manga pages, arrows and resizing (same day): 109 tests pass (adds a test for quoted
+speech → balloons with speakers from the dialogue lines and he/she, no duplicate
+balloon, every beat on a page, panels inside the bleed box, varied panel widths, page
+scene lists, balloon edit attributes; the layout test now checks the splash and the
+right-to-left order of cells). Pages checked visually for the Figure 1 story with the
+ambush and standoff and for the Studio example ("Beyond the village").
+Browser checks at 1180×820 and 820×1180 (and the phone layout):
+- Dragging the pane border 150 px left narrows the left pane; the timeline bar and the
+  Notes bar resize their panes; arrow keys on the border; sizes survive a reload;
+  double-click resets one size.
+- Tap Departure on the timeline, → : the draft scrolls to Departure and highlights it,
+  Notes follow; click the Village encounter heading, ← : the stager shows it; click in
+  a Departure paragraph, ← : the stager shows Departure.
+- In Manga preview, → opens the book at Departure's page; turning to page 1 and ←
+  shows Village encounter on the stager. In the stacked layout the arrows also scroll
+  the page to the other pane.
+- The earlier stager, book, touch and demo flows still pass.
+
+Manga art, flow, book and AI artwork (same day): 111 tests pass (adds sentence
+splitting and per-sentence editing, one panel per sentence, varied two-shots, stable
+panel keys, AI prompts with character definitions and image sizes from panel shapes,
+scene.mangaArt validation, AI art kept by removeUnusedArtwork, drawings vs AI art).
+- Character sheet (8 expressions × 4 hair styles), figures and backgrounds checked
+  visually; pages for both stories checked at full size.
+- Book: the leaf turns over the spine in 3D (mid-turn screenshot), slider, double-tap
+  zoom and Escape in the reader; earlier stager, resize, arrow and book flows pass.
+- AI artwork against a mock of the image service (same routes and answers): connect a
+  key, draw the 4 panels of Figure 1 (sizes 1024², 1024², 1536×1024, 1024×1536; panels
+  2–4 sent with a reference), art shows under the lettering, tap a panel → Redraw /
+  Use the built-in drawing, art survives a reload. No real OpenAI request was made
+  here: try it with npm start and your key (it bills one image per panel).

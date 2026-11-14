@@ -1,4 +1,40 @@
-MANGAMATION — SCENES AND RELATION NETS (6.5)
+MANGAMATION — WRITING VIEW, RELATION NETS AND SCENES (6.6)
+
+WHAT'S NEW IN 6.6
+The app now opens on the Writing view from the proposal's Figure 1: relation net and
+story timeline on the left, the chapter draft and notes on the right.
+- Edit the graph, then "Suggest writing update": sentences appear in the draft in teal
+  with Accept / Reject / Regenerate (Figure 1b).
+- Write in the draft (yellow = not yet in the graph), then "Update graph from text":
+  dashed personas and relationships appear on the net and a dashed "G?" on the
+  timeline; accept items one by one, or Confirm all / Discard (Figure 1d).
+- The stager (Figure 1c) is a collage board shown in place of the relation net: tap a
+  scene on the timeline, "+ Scene", or drag a range. Stick on it the scene's personas
+  (only those of the net in force), their staging, setting, what happens, dialogue,
+  visual note, sticky notes, reference images and a sketch; pin notes to a persona or
+  card. "Write into draft" and "Read into graph" connect it to the draft and the net.
+- Build manga draws the chapter as a black-and-white manga book: a cover, a title
+  splash, then facing pages read right to left, cut like printed manga (tiers of
+  different heights, slanted gutters for action, tall and inset panels, bleeds),
+  one panel per sentence, people drawn in the three-quarter manga view, quoted
+  speech from the draft in balloons. Pages turn like paper; the full-screen reader
+  zooms. "✦ AI artwork" draws the panels with your OpenAI key (npm start) (full-screen reader, swipe or tap to turn; a scroll strip
+  for phones). Shots follow the text and each scene's visual note, dialogue becomes
+  balloons, and every persona keeps one look. Tap any caption, balloon or title to
+  edit it in place; the draft and dialogue change with it. "Studio" opens the 6.5 workspace (scene
+  boards, Sync, AI artwork, playback, PDF) on the same project.
+- The → and ← between the panes show the scene selected on one side on the other side.
+  Drag the pane borders (or the bars above the timeline and the Notes) to resize; double-
+  click a border to reset.
+- Projects → story title → "Open Figure 1 example" loads the proposal's running example.
+- Study support: interaction log export ("⋯" in the Writing view) and the chat baseline
+  at /baseline.html. See docs/WRITING-VIEW.txt and docs/STUDY-PROTOCOL.txt.
+Without an OpenAI key the Writing view uses offline rules (explicit names and a few
+relationship verbs). With a key, the same buttons use the writing model through
+/api/writing/*; results are validated and still wait for you.
+
+----------------------------------------------------------------------------------
+MANGAMATION — SCENES AND RELATION NETS (6.5, now the Studio)
 
 A local authoring app based on the proposal's Relation net, Scene stager and shared
 Timeline. Text and Manga preview belong to the selected scene. No separate

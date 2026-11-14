@@ -147,7 +147,7 @@ export function syncStatus(project, scene) {
         ? "Graph changed · Sync to review"
         : "Sync to review manga updates";
 }
-function refreshPanels(project, scene) {
+export function refreshPanels(project, scene) {
   const source = mangaSource(project, scene);
   if (source === scene.mangaSource && scene.panels.length) return;
   const old = [...scene.panels],

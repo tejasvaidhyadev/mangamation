@@ -1,0 +1,155 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { figureOneProject, setRelation, exampleProject, newProject } from "../src/model.js";
+import { initializeSync } from "../src/sync.js";
+import { graphChanges, addSuggestions, acceptSuggestion, unsyncedParagraphs, inferWithRules, buildProposal, ensureWriting, confirmProposal } from "../src/writing/writing-model.js";
+import { chapterBeats, renderPages, layoutPages, renderCover } from "../src/writing/manga-render.js";
+
+function figureOneAfterFlow() {
+  const p = figureOneProject();
+  initializeSync(p);
+  ensureWriting(p);
+  setRelation(p, p.nets[1], "pa", "pb", "Allies");
+  acceptSuggestion(p, addSuggestions(p, graphChanges(p))[0].id);
+  const dep = p.scenes.find((s) => s.id === "departure");
+  dep.draft += "\n\nOn the road, B is ambushed by D, a rival who has been following them since the village.";
+  dep.notes += " D in shadow.";
+  const paras = unsyncedParagraphs(p);
+  p.writing.proposal = buildProposal(p, { paras, time: paras[0].time, inferred: inferWithRules(p, paras) });
+  confirmProposal(p);
+  return p;
+}
+
+test("beats follow the text, the visual note and the dialogue", () => {
+  const p = figureOneAfterFlow();
+  const beats = chapterBeats(p);
+  const d = p.personas.find((x) => x.name === "D").id;
+  assert.deepEqual(beats.map((b) => b.kind), ["establish", "hands", "two", "establish", "away", "reveal"]);
+  const talk = beats[2];
+  assert.deepEqual(talk.dialogue, [{ speakerId: "pb", text: "Thank you. Let’s go together.", lineIndex: 0 }]);
+  assert.equal(beats[1].paraIndex, 1, "a paragraph beat knows which paragraph it shows");
+  assert.equal(talk.emotions.pb, "smile");
+  const reveal = beats[5];
+  assert.equal(reveal.newcomer, d);
+  assert.equal(reveal.emotions[d], "menace");
+  assert.equal(reveal.emotions.pb, "shock");
+  assert.equal(reveal.shadow, true, "the visual note asks for D in shadow");
+  assert.equal(beats[0].sceneTitle, "Village encounter");
+});
+
+test("pages read right to left by default, and the strip is one panel per row", () => {
+  const p = figureOneAfterFlow();
+  const [page] = layoutPages(chapterBeats(p), { rtl: true });
+  const cx = (c) => c.pts.reduce((s, q) => s + q[0], 0) / 4;
+  const [splash, first, second] = page.cells;
+  assert.ok(page.splash && splash.beat.kind === "establish", "the chapter opens on a splash panel");
+  assert.equal(first.beat.kind, "hands");
+  assert.ok(cx(first) > cx(second), "the first panel of a tier is on the right");
+  const ltr = layoutPages(chapterBeats(p), { rtl: false })[0].cells;
+  assert.ok(cx(ltr[1]) < cx(ltr[2]));
+  const pages = renderPages(p);
+  assert.ok(pages.length >= 1 && pages.every((s) => s.startsWith("<svg")));
+  assert.match(pages.join(""), /THANK YOU/);
+  const strip = renderPages(p, { layout: "strip" });
+  assert.equal(strip.length, 2, "one strip per scene");
+});
+
+test("renders without errors for the Studio example, an empty story and odd input", () => {
+  const ex = exampleProject();
+  initializeSync(ex);
+  assert.ok(renderPages(ex).length >= 1);
+  assert.deepEqual(renderPages(newProject()), []);
+  const p = figureOneProject();
+  p.scenes[0].dialogue = "Nobody: <script>alert(1)</script>\nJust a line without a speaker";
+  p.scenes[0].notes = "then , ; close-up of the moon";
+  const svg = renderPages(p).join("");
+  assert.ok(!svg.includes("<script>"), "text is escaped");
+});
+
+test("lettering is tagged for in-place editing, and the book has a cover", () => {
+  const p = figureOneAfterFlow();
+  const svg = renderPages(p).join("");
+  assert.match(svg, /class="m-edit" data-edit="para" data-scene="village-encounter" data-index="0"/);
+  assert.match(svg, /class="m-edit" data-edit="line" data-scene="village-encounter" data-index="0" data-speaker="pb"/);
+  assert.match(svg, /class="m-edit" data-edit="title" data-scene="departure"/);
+  const cover = renderCover(p);
+  assert.ok(cover.startsWith("<svg"));
+  assert.match(cover, /FIGURE 1/);
+  assert.match(cover, /data-edit="booktitle"/);
+});
+
+test("manga pages: quoted speech becomes balloons, pages use varied panels and stay on the page", async () => {
+  const { splitSpeech, paginate, PAGE } = await import("../src/writing/manga-render.js");
+  assert.deepEqual(splitSpeech("Ren takes her hand and rises slowly. “Thank you,” he says. For a moment, neither of them moves."), {
+    quotes: ["Thank you."], rest: "Ren takes her hand and rises slowly. For a moment, neither of them moves.", who: "he",
+  });
+  assert.equal(splitSpeech("“So, the story begins again,” she says to the empty room.").rest, "", "the speech tag is not narration");
+  assert.equal(splitSpeech("No one speaks."), null);
+  const ex = exampleProject();
+  initializeSync(ex);
+  const beats = chapterBeats(ex);
+  const said = beats.flatMap((b) => b.dialogue.map((d) => [d.speakerId, d.text]));
+  assert.deepEqual(said.slice(0, 3), [["aiko", "Are you waiting for someone?"], ["ren", "I thought I was."], ["ren", "Perhaps I was wrong."]], "speakers come from the dialogue lines and he/she");
+  assert.equal(said.filter(([, t]) => t === "Are you waiting for someone?").length, 1, "a line in both the draft and the dialogue appears once");
+  assert.ok(!beats.some((b) => /“|”/.test(b.text)), "no quoted speech is left in narration boxes");
+  const pages = layoutPages(beats);
+  assert.ok(pages[0].splash);
+  assert.equal(paginate(beats).flatMap((x) => x.beats).length, beats.length, "every beat is on a page");
+  const B = PAGE.bleed;
+  for (const pg of pages) for (const c of pg.cells) for (const [x, y] of c.pts) assert.ok(x >= -B - 0.01 && x <= PAGE.w + B + 0.01 && y >= -B - 0.01 && y <= PAGE.h + B + 0.01);
+  const counts = pages.map((pg) => pg.cells.length);
+  assert.ok(new Set(pages.flatMap((pg) => pg.cells.map((c) => Math.round(Math.max(...c.pts.map((q) => q[0])) - Math.min(...c.pts.map((q) => q[0])))))).size > 3, "panels come in different widths");
+  assert.ok(counts.every((n) => n >= 1 && n <= 7));
+  const svg = renderPages(ex);
+  assert.deepEqual(svg.scenes[0], ["gate"]);
+  assert.match(svg.join(""), /data-edit="para" data-from="speech" data-scene="gate" data-index="2"/, "a balloon from the draft edits its paragraph");
+});
+
+test("one panel per sentence; a caption edits its own sentence", async () => {
+  const { sentences, setSentence } = await import("../src/writing/writing-model.js");
+  assert.deepEqual(sentences("“I thought I was.” He looks up. “Perhaps I was wrong.”"), ["“I thought I was.”", "He looks up.", "“Perhaps I was wrong.”"]);
+  assert.deepEqual(sentences("Ren takes her hand. “Thank you,” he says."), ["Ren takes her hand.", "“Thank you,” he says."], "a speech tag stays with its quote");
+  assert.deepEqual(sentences("He met J. R. Smith. Then he left!"), ["He met J. R. Smith.", "Then he left!"]);
+  const ex = exampleProject();
+  initializeSync(ex);
+  const beats = chapterBeats(ex);
+  const sentencesInDraft = ex.scenes.reduce((n, s) => n + s.draft.split(/\n\s*\n/).flatMap((p) => sentences(p)).length, 0);
+  assert.ok(beats.length >= sentencesInDraft - 4, "nearly every sentence gets a panel (speech can share one)");
+  assert.ok(beats.some((b) => b.kind === "ots" || (b.kind === "two" && b.variant === 2)), "some exchanges are drawn over the shoulder");
+  assert.ok(new Set(beats.filter((b) => b.kind === "two").map((b) => b.variant)).size > 1, "two-shots change composition");
+  const gate = ex.scenes.find((s) => s.id === "gate");
+  assert.ok(setSentence(ex, "gate", 0, 1, "Past it, the road winds away."));
+  assert.equal(gate.draft.split("\n\n")[0], "The village gate stands half open. Past it, the road winds away.");
+  assert.ok(setSentence(ex, "gate", 0, 1, ""));
+  assert.equal(gate.draft.split("\n\n")[0], "The village gate stands half open.");
+  assert.match(renderPages(ex).join(""), /data-edit="para" data-scene="gate" data-index="0" data-sentence="0"/);
+});
+
+test("AI artwork: panel keys, prompts that keep designs, art stored per scene and validated", async () => {
+  const { beatKey, artPlan } = await import("../src/writing/manga-render.js");
+  const { validateProject } = await import("../src/model.js");
+  const { removeUnusedArtwork } = await import("../src/media.js");
+  const ex = exampleProject();
+  initializeSync(ex);
+  const beats = chapterBeats(ex);
+  assert.equal(beatKey(beats[0]), beatKey(chapterBeats(ex)[0]), "keys are stable");
+  assert.notEqual(beatKey(beats[0]), beatKey({ ...beats[0], source: beats[0].source + " Changed." }), "changing the words changes the key");
+  const plan = artPlan(ex);
+  assert.equal(plan.length, beats.length, "one image per panel");
+  assert.ok(plan.every((x) => /no speech balloons/.test(x.prompt) && /^(1536x1024|1024x1024|1024x1536)$/.test(x.size)));
+  const withAiko = plan.find((x) => x.cast.includes("aiko"));
+  assert.match(withAiko.prompt, /Aiko \(The restless explorer\): Short dark hair, a red scarf/, "each character's definition goes along");
+  assert.ok(plan.some((x) => x.size === "1024x1536") && plan.some((x) => x.size === "1536x1024"), "tall and wide panels get matching image sizes");
+  // store art for the first panel
+  ex.assets ??= {};
+  ex.assets["asset-ai1"] = { name: "AI panel.webp", data: "data:image/webp;base64,AAAA" };
+  const gate = ex.scenes.find((s) => s.id === plan[0].sceneId);
+  gate.mangaArt = { [plan[0].key]: "asset-ai1", bogus: "asset-missing" };
+  assert.match(renderPages(ex).join(""), /<image href="data:image\/webp;base64,AAAA"/);
+  assert.ok(!renderPages(ex, { art: false }).join("").includes("base64,AAAA"), "the built-in drawings can be shown instead");
+  assert.equal(artPlan(ex)[0].hasArt, true);
+  const v = validateProject(ex, { restoreSuggestions: true });
+  assert.deepEqual(Object.keys(v.scenes.find((s) => s.id === gate.id).mangaArt), [plan[0].key], "art pointing at a missing image is dropped");
+  removeUnusedArtwork(ex);
+  assert.ok(ex.assets["asset-ai1"], "AI art is not removed as unused");
+});
