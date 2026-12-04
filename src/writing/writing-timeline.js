@@ -59,9 +59,10 @@ export function createTimeline(w) {
     out.push(svg("rect", { class: "w-tl-hit", "data-w-zone": "nets", x: LABEL_W - 8, y: NET_Y - 16, width: W - LABEL_W + 8, height: 32 }));
     out.push(svg("line", { class: "w-tl-lane", x1: x(0), y1: NET_Y, x2: x(T), y2: NET_Y }));
     const inForce = activeNet(p, st.playhead);
+    const pv = st.preview;
     for (const n of netsByTime(p)) {
       const cx = x(n.time), on = n.id === inForce?.id;
-      out.push(svg("g", { class: `w-diamond${on ? " on" : ""}`, "data-w-net": n.id, tabindex: "0", role: "button", "aria-label": `${netName(p, n)}: ${n.label}, story time ${n.time}` },
+      out.push(svg("g", { class: `w-diamond${on ? " on" : ""}${pv?.nets.has(n.id) ? " preview-net" : ""}`, "data-w-net": n.id, tabindex: "0", role: "button", "aria-label": `${netName(p, n)}: ${n.label}, story time ${n.time}` },
         svg("title", {}, `${netName(p, n)} · ${n.label} · t=${n.time}`),
         svg("rect", { x: cx - 7, y: NET_Y - 7, width: 14, height: 14, transform: `rotate(45 ${cx} ${NET_Y})` }),
         svg("text", { x: cx, y: NET_Y + 22, "text-anchor": "middle" }, netName(p, n))));
@@ -80,21 +81,48 @@ export function createTimeline(w) {
     out.push(svg("rect", { class: "w-tl-hit", "data-w-zone": "scenes", x: LABEL_W - 8, y: SCENE_Y - 4, width: W - LABEL_W + 8, height: tracks * TRACK_H + 4 }));
     for (let tr = 0; tr < tracks; tr++) out.push(svg("line", { class: "w-tl-lane faint", x1: x(0), y1: SCENE_Y + tr * TRACK_H + 13, x2: x(T), y2: SCENE_Y + tr * TRACK_H + 13 }));
     const current = w.currentScene();
+    const badgesOut = [];
     for (const s of scenesByTime(p)) {
       const x1 = x(s.start), x2 = x(sceneEnd(s)), y = SCENE_Y + s.track * TRACK_H;
       const on = s.id === current?.id;
       const missing = s.cast.length < (s.placements?.length || 0);
       const clip = "w-clip-" + s.id;
-      out.push(svg("g", { class: `w-bar${on ? " on" : ""}${on && st.leftMode === "stager" ? " staged" : ""}${missing ? " warn" : ""}`, "data-w-scene": s.id, tabindex: "0", role: "button", "aria-label": `Scene ${s.title}, story time ${s.start} to ${round1(sceneEnd(s))}, reads ${netName(p, activeNet(p, s.start))}` },
-        svg("title", {}, `${s.title} · t ${s.start}–${round1(sceneEnd(s))} · reads ${netName(p, activeNet(p, s.start))}`),
-        svg("clipPath", { id: clip }, svg("rect", { x: x1 + 12, y, width: Math.max(0, x2 - x1 - 24), height: 26 })),
+      // Badges sit between the resize handles (9 px each), right-aligned; the
+      // title gives up the room. A bar too short for them keeps the counts in
+      // its label and tooltip.
+      const d = w.plans?.div.get(s.id);
+      const want = d ? [["text", "✎", d.unsynced], ["graph", "◆", d.pending]].filter(([, , n]) => n > 0) : [];
+      const sizes = want.map(([, icon, n]) => 14 + 6.5 * `${icon} ${n}`.length);
+      const room = x2 - x1 - 24;
+      const badgeW = sizes.reduce((a, b) => a + b + 3, 0);
+      const fits = want.length && badgeW <= room;
+      const words = [d?.unsynced && `${d.unsynced} paragraph${d.unsynced > 1 ? "s" : ""} not yet in the graph`, d?.pending && `${d.pending} graph change${d.pending > 1 ? "s" : ""} not yet written here`].filter(Boolean).join(", ");
+      const titleRoom = Math.max(0, room - (fits ? badgeW : 0));
+      out.push(svg("g", { class: `w-bar${on ? " on" : ""}${on && st.leftMode === "stager" ? " staged" : ""}${missing ? " warn" : ""}${pv?.writeScenes.has(s.id) ? " preview-write" : ""}${pv?.readScenes.has(s.id) ? " preview-read" : ""}`, "data-w-scene": s.id, tabindex: "0", role: "button", "aria-label": `Scene ${s.title}, story time ${s.start} to ${round1(sceneEnd(s))}, reads ${netName(p, activeNet(p, s.start))}${words ? `; ${words}` : ""}` },
+        svg("title", {}, `${s.title} · t ${s.start}–${round1(sceneEnd(s))} · reads ${netName(p, activeNet(p, s.start))}${words ? ` · ${words}` : ""}`),
+        svg("clipPath", { id: clip }, svg("rect", { x: x1 + 12, y, width: titleRoom, height: 26 })),
         svg("rect", { class: "w-bar-body", x: x1, y, width: Math.max(4, x2 - x1), height: 26 }),
-        svg("text", { x: (x1 + x2) / 2, y: y + 17, "text-anchor": "middle", "clip-path": `url(#${clip})` }, s.title),
+        svg("text", { x: x1 + 12 + titleRoom / 2, y: y + 17, "text-anchor": "middle", "clip-path": `url(#${clip})` }, s.title),
         svg("rect", { class: "w-bar-handle", "data-w-handle": "start", x: x1, y, width: 9, height: 26 }),
         svg("rect", { class: "w-bar-handle", "data-w-handle": "end", x: x2 - 9, y, width: 9, height: 26 }),
         svg("text", { class: "w-grip", x: x1 + 4.5, y: y + 17, "text-anchor": "middle" }, "‖"),
         svg("text", { class: "w-grip", x: x2 - 4.5, y: y + 17, "text-anchor": "middle" }, "‖")));
+      if (fits) {
+        let bx = x2 - 12 - badgeW + 3;
+        want.forEach(([type, icon, n], i) => {
+          const tip = type === "text"
+            ? `${n} paragraph${n > 1 ? "s" : ""} in this scene ${n > 1 ? "are" : "is"} not yet in the graph. Sync will read ${n > 1 ? "them" : "it"}. Tap to show ${n > 1 ? "the next one" : "it"} in the draft.`
+            : `${n} graph change${n > 1 ? "s are" : " is"} not yet written into this scene. Tap to show where Sync will write ${n > 1 ? "the next one" : "it"}.`;
+          // A sibling of the bar, not inside it: a button must not hold another button.
+          badgesOut.push(svg("g", { class: `w-badge ${type}`, "data-w-badge": type, "data-w-badge-scene": s.id, tabindex: "0", role: "button", "aria-label": `${s.title}: ${tip}` },
+            svg("title", {}, tip),
+            svg("rect", { x: bx, y: y + 6, width: sizes[i], height: 14, rx: 7 }),
+            svg("text", { x: bx + sizes[i] / 2, y: y + 16.5, "text-anchor": "middle" }, `${icon} ${n}`)));
+          bx += sizes[i] + 3;
+        });
+      }
     }
+    out.push(...badgesOut);
     if (drag?.kind === "range") {
       const a = Math.min(drag.t0, drag.t1), b = Math.max(drag.t0, drag.t1);
       out.push(svg("rect", { class: "w-range", x: x(a), y: SCENE_Y, width: x(b) - x(a), height: 26 }));
@@ -118,6 +146,8 @@ export function createTimeline(w) {
     if (e.button !== 0 || !geo) return;
     const t = tAt(e);
     const p = api.project;
+    const badge = e.target.closest("[data-w-badge]");
+    if (badge) { act.badge(badge.dataset.wBadgeScene, badge.dataset.wBadge); return; }
     const netEl = e.target.closest("[data-w-net]");
     const propEl = e.target.closest("[data-w-proposal]");
     const bar = e.target.closest("[data-w-scene]");
@@ -206,6 +236,8 @@ export function createTimeline(w) {
     if (bar) act.openStager({ sceneId: bar.dataset.wScene });
   });
   svgEl.addEventListener("keydown", (e) => {
+    const badge = e.target.closest?.("[data-w-badge]");
+    if (badge && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); act.badge(badge.dataset.wBadgeScene, badge.dataset.wBadge); return; }
     const bar = e.target.closest?.("[data-w-scene]");
     const net = e.target.closest?.("[data-w-net]");
     if (e.key === "Enter" && bar) act.openStager({ sceneId: bar.dataset.wScene });

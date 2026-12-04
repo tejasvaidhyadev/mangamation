@@ -157,11 +157,16 @@ export function createDraft(w) {
       const status = paragraphStatus(s);
       const sugs = (p.writing?.suggestions || []).filter((x) => x.sceneId === s.id);
       const placed = new Set();
+      // Sync preview: teal markers where Sync will insert a sentence.
+      const marks = st.preview?.marks.get(s.id) || [];
+      const markAt = (before) => marks.forEach((m, j) => { if (m.before === before) out.push({ key: `m:${s.id}:${j}`, type: "mark", label: m.label }); });
       paras.forEach((text, i) => {
         for (const g of sugs) if (!placed.has(g.id) && g.anchor === text) { out.push({ key: "s:" + g.id, type: "sug", sug: g }); placed.add(g.id); }
+        markAt(i);
         out.push({ key: `p:${s.id}:${i}`, type: "para", scene: s, index: i, text, status: status[i], proposed: proposed.has(`${s.id}\u0000${text}`) });
       });
       for (const g of sugs) if (!placed.has(g.id)) out.push({ key: "s:" + g.id, type: "sug", sug: g });
+      markAt(null);
       out.push({ key: "n:" + s.id, type: "new", scene: s });
     }
     return out;
@@ -169,6 +174,10 @@ export function createDraft(w) {
   function build(it) {
     if (it.type === "head") {
       return el("button", { type: "button", class: "w-scene-mark", "data-key": it.key, title: "Select this scene and its notes", onclick: () => w.setRightScene(it.scene.id) });
+    }
+    if (it.type === "mark") {
+      // Not editable and not part of the text; the Sync tooltip says the same in words.
+      return el("div", { class: "w-insert-mark", "data-key": it.key, "aria-hidden": "true", contenteditable: "false" });
     }
     if (it.type === "new") {
       return el("div", { class: "w-para-new", "data-key": it.key, "data-w-new": it.scene.id, contenteditable: "true", spellcheck: "true", "data-placeholder": "Write here…", role: "textbox", "aria-label": `New paragraph in ${it.scene.title}` });
@@ -197,6 +206,7 @@ export function createDraft(w) {
       return;
     }
     if (it.type === "new") { node.dataset.wNew = it.scene.id; return; }
+    if (it.type === "mark") { node.textContent = it.label; return; }
     const textEl = node.querySelector(".w-para-text");
     const focused = textEl === document.activeElement;
     if (it.type === "sug") {
@@ -208,11 +218,33 @@ export function createDraft(w) {
     node.dataset.wScenePara = it.scene.id;
     node.dataset.index = it.index;
     node.dataset.key = it.key;
-    if (!focused && textEl.textContent !== it.text) textEl.textContent = it.text;
-    node.className = `w-para ${it.proposed ? "proposed" : it.status}`;
+    // Sync preview: outline the sentences Sync will rewrite and the paragraphs it will read.
+    const pk = `${it.scene.id}:${it.index}`;
+    const rewrites = (!focused && st.preview?.rewrites.get(pk)) || [];
+    if (!focused && (textEl.textContent !== it.text || textEl.childElementCount)) textEl.textContent = it.text;
+    if (rewrites.length) outlineSentences(textEl, it.text, rewrites);
+    node.className = `w-para ${it.proposed ? "proposed" : it.status}${st.preview?.reads.has(pk) ? " preview-read" : ""}${rewrites.length ? " preview-rewrite" : ""}`;
+    let tag = node.querySelector(":scope > .w-preview-tag");
+    if (rewrites.length) {
+      tag ??= node.insertBefore(el("div", { class: "w-preview-tag", "aria-hidden": "true", contenteditable: "false" }), node.firstChild);
+      tag.textContent = [...new Set(rewrites.map((r) => r.kind === "remove" ? `${r.label} (sentence removed)` : r.label.replace(/^\S+/, "↻")))].join(" · ");
+    } else tag?.remove();
     const meta = node.querySelector(".w-para-meta");
     meta.hidden = it.status === "synced" && !it.proposed;
     meta.textContent = it.proposed ? "Read into the graph · awaiting Confirm all or Discard" : "Typed by the author · not yet in the graph";
+  }
+  /** Wrap each sentence Sync will rewrite in an outline (display only; text is unchanged). */
+  function outlineSentences(textEl, text, rewrites) {
+    const parts = [];
+    let from = 0;
+    const spans = rewrites.map((r) => [text.indexOf(r.sentence), r]).filter(([at]) => at >= 0).sort((a, b) => a[0] - b[0]);
+    for (const [at, r] of spans) {
+      if (at < from) continue;
+      parts.push(text.slice(from, at), el("span", { class: `w-preview-sentence ${r.kind}` }, r.sentence));
+      from = at + r.sentence.length;
+    }
+    parts.push(text.slice(from));
+    textEl.replaceChildren(...parts.filter((x) => x !== ""));
   }
   function renderWriting() {
     const p = api.project;
@@ -221,7 +253,7 @@ export function createDraft(w) {
     const existing = new Map([...list.children].map((n) => [n.dataset.key + "|" + n.className.split(" ")[0] + (n.dataset.wSug ? "s" : ""), n]));
     const used = new Set();
     want.forEach((it, i) => {
-      const cls = it.type === "head" ? "w-scene-mark" : it.type === "new" ? "w-para-new" : "w-para";
+      const cls = it.type === "head" ? "w-scene-mark" : it.type === "new" ? "w-para-new" : it.type === "mark" ? "w-insert-mark" : "w-para";
       const k = it.key + "|" + cls + (it.type === "sug" ? "s" : "");
       let node = existing.get(k);
       if (!node || used.has(node)) node = build(it);
@@ -411,8 +443,19 @@ export function createDraft(w) {
     flash([sec]);
     return "in the manga";
   }
+  /** Scroll to a paragraph of a scene (index null: the scene's "Write here…" line) and flash it. */
+  function showParagraph(sceneId, index) {
+    if (st.tab !== "writing") return;
+    const node = list.querySelector(`[data-key="${CSS.escape(index === null || index === undefined ? `n:${sceneId}` : `p:${sceneId}:${index}`)}"]`);
+    if (!node) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    scroller.scrollTo({ top: node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 40, behavior: reduce ? "auto" : "smooth" });
+    node.classList.remove("w-flash");
+    void node.offsetWidth;
+    node.classList.add("w-flash");
+  }
   w.isEditingDraft = () => !!gesture;
-  return { el: root, render, tabs, reveal, foot, notesSplit,
+  return { el: root, render, tabs, reveal, showParagraph, foot, notesSplit,
     flushEdits() { if (gesture) { const before = gesture.before; gesture = null; api.record(before, "Edit draft"); } },
     destroy() { gesture = null; resize.disconnect(); closeReader(); paneBook?.destroy(); } };
 }

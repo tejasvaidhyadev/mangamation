@@ -62,7 +62,7 @@ Without a key, Sync uses simple rules for explicit character names and relations
 
 1. Click **Projects → New story**, or click the story title and choose **Open relationship example** to explore a sample.
 2. Edit the writing or a relationship in the graph.
-3. Click **Sync**, review the proposed changes, then click **Apply sync**. If both sides disagree, choose which version to keep. **Undo** restores the previous state.
+3. Hover over **Sync** (or focus it, or long-press it on a tablet) to preview what it will rewrite, add and read. The ✎ and ◆ badges on scene bars show where writing and graph disagree; tap one to jump to it. Click **Sync**, review the proposed changes, then click **Apply sync**. If both sides disagree, choose which version to keep. **Undo** restores the previous state.
 4. Select a scene on the timeline to arrange its cast, dialogue, and visual notes in the **Stager**.
 5. Click **Build manga** to see the preview. AI artwork is optional.
 

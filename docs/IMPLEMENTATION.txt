@@ -41,3 +41,88 @@ overwritten. Project files move stories between browser origins or file location
 The layout stays inside the viewport. Above 700px, graph and draft share resizable
 columns. At 700px and below, the same panes use a compact switch. The graph refits
 when the available canvas changes size, but not on every story edit.
+
+SYNC PREVIEW AND DIVERGENCE BADGES
+
+What it does. Hovering, focusing (keyboard) or long-pressing (about 450 ms, for
+touch) the Sync button previews what Sync will do before it runs, in two parts:
+- Graph → text: for each pending graph change, whether Sync will rewrite an
+  existing sentence (the sentence is outlined and labelled "↻ A–B Strangers →
+  Allies") or insert a new one (a teal marker "+ A–B Strangers → Allies" at the
+  insertion point). Changes appear in the scene Sync actually writes to: the
+  earliest scene under that net, or every scene holding a sentence it rewrites.
+  The nets the changes come from are marked on the timeline.
+- Text → graph: the yellow paragraphs Sync will read are outlined, as are their
+  scene bars.
+A tooltip summarises both ("Graph → text: 1 new sentence (Departure) · Text →
+graph: 1 paragraph in 1 scene"). Without an OpenAI key it adds "Offline rules:
+detects names and a few relationship verbs". With nothing pending it says "Graph
+and text are in sync" and the button is aria-disabled, so it stays focusable. The
+preview disappears on pointer leave, blur, Escape or click; a click still opens
+the same review window. The preview does not scroll the draft.
+
+Each scene bar on the timeline shows up to two badges: "✎ n", paragraphs in that
+scene not yet in the graph, and "◆ n", graph changes not yet written into it.
+Each has an icon and a number, so it does not rely on colour alone, and hides at
+0. Tapping a badge selects the scene and scrolls the draft to the first item; a
+second tap moves to the next. The Sync button shows the total, for example
+"Sync (2)". Counts refresh 300 ms after typing stops, and immediately after
+Accept/Reject, undo/redo, Sync, moving or resizing scenes and retiming nets.
+
+How it stays truthful. src/writing/writing-plan.js holds three pure functions:
+planWritingUpdate, planGraphUpdate and divergence. They run on a light copy of
+the project, make no model calls and change nothing; a test compares the whole
+project before and after planning. Sync (prepareSync) takes its graph changes and
+passages from the same functions. The preview finds rewrite and insert targets by
+running writeGraphChange, the routine Sync uses to write each change, on that
+copy. A plan takes about 0.1 ms on the Figure 1 example. Two things are decided
+only inside the review, so the preview states them rather than predicting them:
+which side wins a conflict, and, when both sides changed, how the text read first
+(possibly by OpenAI) alters the nets the graph changes are written under.
+
+Study log. src/writing/study-log.js is restored from 6.6 with the same storage
+key (mangamation.study.log.v1) and format, stored in this browser only and never
+in projects. It is exported as JSON from Help → Export study log. New events:
+preview_shown (action, trigger: hover | focus | long-press, counts), badge_clicked
+(scene, badge: unsynced | pending), sync_opened and sync_applied.
+
+Why: feedforward and Norman's two gulfs. Norman describes two gulfs between a
+person and a system (Hutchins, Hollan & Norman 1985; Norman 2013). The gulf of
+execution is the distance between what users want to do and knowing which action
+does it. The gulf of evaluation is the distance between what the system did and
+users' ability to tell. Before this change, Sync crossed neither gulf on its own.
+Authors learned what Sync would read or write only after pressing it and reading
+the review, and nothing outside the review showed where graph and text disagreed.
+Feedforward tells users what an action will do before they take it, whereas
+feedback reports what it did (Djajadiningrat, Overbeeke & Wensveen 2002). Vermeulen
+et al. (2013) place feedforward on the execution side of Norman's model. The Sync
+preview is feedforward. It shows the outcome (rewrite or insert, which sentences,
+which scenes) at the place it will happen, which narrows the gulf of execution.
+The badges and the button count work on the evaluation side: they keep the
+system's state visible between actions instead of only inside a dialog.
+
+Why: hidden dependencies. In Green and Petre's Cognitive Dimensions of Notations
+(Green & Petre 1996), a hidden dependency is a relationship between two parts of
+a notation that exists but is not visible. Here the dependency is between a
+relation net and the prose of the scenes under it. Editing A–B on G2 silently
+obliges the Departure scene to say so, and a typed sentence silently obliges a
+net to change. The ◆ badge makes the first dependency visible on the scene it
+affects, and the ✎ badge makes the second visible. The preview shows the
+dependency's exact target in the text. Tapping a badge follows the dependency to
+its location, which reduces the search a hidden dependency otherwise imposes.
+
+References
+Djajadiningrat, T., Overbeeke, K. and Wensveen, S. 2002. But how, Donald, tell us
+  how? On the creation of meaning in interaction design through feedforward and
+  inherent feedback. In Proc. DIS '02, 285–291. doi:10.1145/778712.778752
+Green, T. R. G. and Petre, M. 1996. Usability analysis of visual programming
+  environments: a 'cognitive dimensions' framework. Journal of Visual Languages &
+  Computing 7(2), 131–174. doi:10.1006/jvlc.1996.0009
+Hutchins, E. L., Hollan, J. D. and Norman, D. A. 1985. Direct manipulation
+  interfaces. Human–Computer Interaction 1(4), 311–338.
+  doi:10.1207/s15327051hci0104_2
+Norman, D. A. 2013. The Design of Everyday Things. Revised and expanded edition.
+  Basic Books.
+Vermeulen, J., Luyten, K., van den Hoven, E. and Coninx, K. 2013. Crossing the
+  bridge over Norman's gulf of execution: revealing feedforward's true identity.
+  In Proc. CHI '13, 1931–1940. doi:10.1145/2470654.2466255
