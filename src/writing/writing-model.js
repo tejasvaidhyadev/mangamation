@@ -537,7 +537,7 @@ export function setSceneTitle(p, sceneId, title) {
 // so the stager, the draft and the manga read the same thing.
 export const NOTE_COLORS = ["yellow", "pink", "blue", "green"];
 export const BOARD_CARDS = ["cast", "stage", "background", "action", "dialogue", "notes"];
-export const BOARD_LAYOUT = { cast: [2, 2], stage: [35, 2], background: [68, 2], action: [2, 30], dialogue: [35, 30], notes: [68, 30] };
+export const BOARD_LAYOUT = { cast: [2, 2], stage: [35, 2], background: [68, 2], action: [2, 38], dialogue: [35, 38], notes: [68, 38] };
 export function ensureBoard(scene) {
   if (!scene.board || typeof scene.board !== "object") scene.board = {};
   scene.board.notes ??= [];

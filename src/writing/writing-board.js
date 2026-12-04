@@ -10,6 +10,7 @@ import { activeNet } from "../model.js";
 import { scenery } from "../art.js";
 import { readArtwork, addArtwork } from "../media.js";
 import { lookOf, palette, toneDefs, bust, setting as drawSetting } from "./manga-art.js";
+import { explainShots, SHOT_LABELS, settingReason, chapterBeats } from "./manga-render.js";
 import {
   isMutual, netName, round1, sceneEnd, ensureBoard, addBoardNote, addBoardImage, writeActionIntoDraft,
   NOTE_COLORS, nodeLabel, pruneWriting, BOARD_CARDS, cardPos,
@@ -18,6 +19,10 @@ import {
 const NOTE_FILL = { yellow: "#fff3a6", pink: "#ffd9e3", blue: "#d8ecff", green: "#dcf5d3" };
 const BACKGROUNDS = ["village", "forest", "station", "rooftop", "city", "blank"];
 const TITLES = { cast: "Personas", stage: "Stage", background: "Setting", action: "What happens", dialogue: "Dialogue", notes: "Visual note" };
+// One-tap shots for the Visual note: only shots the renderer can draw.
+const SHOT_CHIPS = [["Establishing", "establishing shot"], ["Wide", "wide shot"], ["Two-shot", "two-shot"], ["Over-the-shoulder", "over the shoulder"], ["Close-up", "close-up"], ["Hands", "close-up of hands"], ["Shadow", "in shadow"]];
+const SETTING_NAMES = { gate: "village gate", road: "road", forest: "forest", interior: "indoors", plain: "blank" };
+const settingName = (k) => SETTING_NAMES[k] || k.replace(/^scenery:/, "");
 const tilt = (id) => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0; return ((h % 5) - 2) * 0.7; };
 
 export function createBoard(w) {
@@ -187,7 +192,34 @@ export function createBoard(w) {
     const art = kind === "plain" ? `<rect width="200" height="110" fill="#fff"/>` : kind ? drawSetting(kind, 200, 110, f, s.id) : `<svg width="200" height="110" viewBox="0 0 800 480" preserveAspectRatio="xMidYMid slice"><g filter="url(#${f.id}-gray)">${scenery(s.background)}</g></svg>`;
     const sel = el("select", { "aria-label": "Setting" }, ...BACKGROUNDS.map((b) => el("option", { value: b, selected: b === s.background }, b)));
     sel.addEventListener("change", () => inScene((sc) => (sc.background = sel.value), "Change setting"));
-    return [el("div", { class: "w-setting-art", html: `<svg viewBox="0 0 200 110" preserveAspectRatio="xMidYMid slice"><defs>${toneDefs(f.id)}</defs>${art}</svg>` }), sel];
+    const lock = el("input", { type: "checkbox", checked: s.settingLocked === true });
+    const use = el("p", { class: "w-hint w-setting-use", "aria-live": "polite" }, settingUse(s));
+    // (a focused control keeps its card from rebuilding, so refresh the line here)
+    lock.addEventListener("change", () => {
+      inScene((sc) => { if (lock.checked) sc.settingLocked = true; else delete sc.settingLocked; }, lock.checked ? "Always use this setting" : "Let words pick the setting");
+      if (scene()) use.textContent = settingUse(scene());
+    });
+    return [el("div", { class: "w-setting-art", html: `<svg viewBox="0 0 200 110" preserveAspectRatio="xMidYMid slice"><defs>${toneDefs(f.id)}</defs>${art}</svg>` }), sel, use,
+      el("label", { class: "w-check w-small-check" }, lock, " Always use this setting")];
+  }
+  /** What this scene's panels will really use as backdrop, and why (from the renderer). */
+  function settingUse(s) {
+    const p = api.project;
+    const beats = chapterBeats(p).filter((b) => b.sceneId === s.id);
+    if (!beats.length) return `Panels use: ${settingName(settingReason(s, "").setting)} (the Setting card).`;
+    // per backdrop: how many panels, and each reason once
+    const groups = new Map();
+    const why = (r) => r.from === "setting" ? (s.settingLocked ? "always" : "the Setting card") : `“${r.context}” in the ${r.from === "text" ? "draft" : "Visual note"}`;
+    for (const b of beats) {
+      const r = settingReason(s, b.text || "");
+      const g = groups.get(r.setting) || { n: 0, why: new Set() };
+      g.n++;
+      g.why.add(why(r));
+      groups.set(r.setting, g);
+    }
+    const parts = [...groups].sort((a, b) => b[1].n - a[1].n).map(([k, g]) =>
+      `${settingName(k)}${groups.size > 1 ? ` in ${g.n} panel${g.n > 1 ? "s" : ""}` : ""} (${[...g.why].join("; ")})`);
+    return `Panels use: ${parts.join(", ")}.`;
   }
   function textBody(key, s, hint, rows = 3) {
     const ta = el("textarea", { class: "w-card-text", rows, maxlength: 4000, "data-field": key, placeholder: hint });
@@ -197,8 +229,33 @@ export function createBoard(w) {
       inScene((sc) => (sc[key] = v.slice(0, 4000)), `Edit ${TITLES[key].toLowerCase()}`);
     });
     const out = [ta];
+    if (key === "notes") out.push(...shotHelp(ta));
     if (key === "action") out.push(el("button", { type: "button", class: "w-btn w-small w-card-btn", onclick: () => { ta.blur(); writeIntoDraft(); } }, "Write into draft ↘"));
     return out;
+  }
+  /** Under the Visual note: what the renderer understood (live), and one-tap shots. */
+  function shotHelp(ta) {
+    const p = api.project;
+    const name = (id) => p.personas.find((x) => x.id === id)?.name || "?";
+    const seen = el("div", { class: "w-shots", "aria-live": "polite", "aria-label": "How the panels read this note" });
+    const show = () => {
+      const parts = explainShots(ta.value, p);
+      seen.replaceChildren(...parts.map((x) => x.understood
+        ? el("span", { class: "w-shot" }, `${x.text} → ${[x.kind ? SHOT_LABELS[x.kind] : "Shadow", x.kind && x.shadow ? "in shadow" : "", ...x.who.map(name)].filter(Boolean).join(" · ")}`)
+        : el("span", { class: "w-shot off", title: "The panels ignore this. Try one of the shots below." }, `${x.text} — not understood`)));
+    };
+    let timer = null;
+    ta.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(show, 250); });
+    show();
+    const chips = el("div", { class: "w-chips w-shot-chips", role: "group", "aria-label": "Add a shot to the Visual note" },
+      ...SHOT_CHIPS.map(([label, phrase]) => el("button", { type: "button", class: "w-chip", title: `Add “${phrase}”`, onclick: () => {
+        const now = ta.value.trim();
+        const next = (now ? `${now.replace(/[\s,;.]+$/, "")}, then ${phrase}` : phrase[0].toUpperCase() + phrase.slice(1)).slice(0, 4000);
+        ta.value = next;
+        show();
+        inScene((sc) => (sc.notes = next), `Add ${label.toLowerCase()} to visual note`);
+      } }, label)));
+    return [seen, chips];
   }
   function noteBody(n) {
     const ta = el("textarea", { class: "w-card-text", rows: 3, maxlength: 2000, placeholder: "A detail that belongs to this scene…" });
@@ -247,8 +304,9 @@ export function createBoard(w) {
     const k = spec.key;
     if (k === "cast") return JSON.stringify([s.cast, net.id, net.personaIds, net.relations.map((r) => [r.from, r.to, r.label]), s.cast.map((id) => { const q = p.personas.find((x) => x.id === id); return q && [q.name, q.hair, q.color, q.description]; })]);
     if (k === "stage") return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name)]);
-    if (k === "background") return s.background;
-    if (["action", "dialogue", "notes"].includes(k)) return s[k] || "";
+    if (k === "background") return JSON.stringify([s.background, s.settingLocked === true, s.notes, s.draft]);
+    if (k === "notes") return JSON.stringify([s.notes || "", p.personas.map((q) => q.name)]);
+    if (["action", "dialogue"].includes(k)) return s[k] || "";
     if (k.startsWith("note:")) return JSON.stringify([spec.item.text, spec.item.color, spec.item.link]);
     return JSON.stringify([spec.item.asset, spec.item.caption, !!p.assets?.[spec.item.asset]]);
   }

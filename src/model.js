@@ -853,6 +853,8 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
         (b.images ?? []).every((i) => record(i) && okId(i.id) && typeof i.asset === "string" && Object.hasOwn(p.assets, i.asset) && text(i.caption ?? "", 300) && number(i.x, 0, 95) && number(i.y, 0, 95));
       if (!ok) delete s.board;
     }
+    // Stager choices (all optional; a malformed value is dropped, the project still opens).
+    if (s.settingLocked !== undefined && typeof s.settingLocked !== "boolean") delete s.settingLocked;
     // AI artwork drawn for panels in the Writing view: panel key → asset. Bad entries are dropped.
     if (s.mangaArt !== undefined) {
       if (!record(s.mangaArt)) delete s.mangaArt;

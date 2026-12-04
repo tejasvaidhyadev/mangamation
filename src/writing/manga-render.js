@@ -28,25 +28,62 @@ const RE = {
 };
 const SFX = [[/ambush/i, "ZAK!"], [/attack|strik|lung|charg/i, "SHHK!"], [/draws? (a|his|her|their) (blade|sword)/i, "SHING"], [/fall|collaps/i, "THUD"], [/gate|door/i, ""]];
 
-function settingFor(scene, text) {
-  const t = `${text} ${scene.notes || ""}`.toLowerCase();
-  if (/\broad|path|trail\b/.test(t)) return "road";
-  if (/\bgate|village|arch\b/.test(t)) return "gate";
-  if (/\bforest|woods|trees\b/.test(t)) return "forest";
-  if (/\b(room|inside|house|tower|hall)\b/.test(t)) return "interior";
-  return { village: "gate", forest: "forest", blank: "plain" }[scene.background] || `scenery:${scene.background}`;
+// Words in a panel's sentence or the scene's Visual note that pick its backdrop,
+// in order. (The patterns are kept exactly as they were, word boundaries
+// included, so saved stories keep their panels.)
+const SETTING_WORDS = [[/\broad|path|trail\b/, "road"], [/\bgate|village|arch\b/, "gate"], [/\bforest|woods|trees\b/, "forest"], [/\b(room|inside|house|tower|hall)\b/, "interior"]];
+const baseSetting = (scene) => ({ village: "gate", forest: "forest", blank: "plain" }[scene.background] || `scenery:${scene.background}`);
+/**
+ * The backdrop a panel of `scene` uses for `text`, and why: { setting, word,
+ * from: "text" | "Visual note" | "setting" }. "Always use this setting"
+ * (scene.settingLocked) makes the Setting card win over words.
+ */
+export function settingReason(scene, text = "") {
+  if (scene.settingLocked === true) return { setting: baseSetting(scene), word: null, from: "setting" };
+  const head = `${text} `;
+  const t = `${head}${scene.notes || ""}`.toLowerCase();
+  for (const [re, setting] of SETTING_WORDS) {
+    const m = re.exec(t);
+    if (!m) continue;
+    // the whole word around the match, so "path" inside "sympathy" is shown as it is
+    let a = m.index, z = m.index + m[0].length;
+    while (a > 0 && /[\p{L}\p{N}]/u.test(t[a - 1])) a--;
+    while (z < t.length && /[\p{L}\p{N}]/u.test(t[z])) z++;
+    return { setting, word: m[0], context: t.slice(a, z), from: m.index >= head.length ? "Visual note" : "text" };
+  }
+  return { setting: baseSetting(scene), word: null, from: "setting" };
 }
-function parseShots(notes) {
+export const settingFor = (scene, text) => settingReason(scene, text).setting;
+
+// ------------------------------------------------------------------ the Visual note
+// The Visual note is cut at "then", commas, periods and semicolons; each piece
+// may name a shot. explainShots is the one parser: the beat builder uses it, and
+// the stager shows its result under the Visual note.
+export const SHOT_LABELS = { hands: "Hands", close: "Close-up", two: "Two-shot", wide: "Wide / establishing", ots: "Over-the-shoulder" };
+function shotKind(x) {
+  // Over-the-shoulder is checked last so that a piece read before keeps its meaning.
+  return /close[- ]?up of (the )?hands|hands/.test(x) ? "hands" : /close[- ]?up|close shot/.test(x) ? "close" : /two[- ]?shot/.test(x) ? "two" : /wide|establish|long shot|overhead/.test(x) ? "wide" : /over[- ]the[- ]shoulder|\bots\b/.test(x) ? "ots" : null;
+}
+/**
+ * Every piece of a Visual note, as the renderer reads it: { text (as typed),
+ * kind (a shot or null), shadow, who (persona ids named in it; needs `project`),
+ * understood }. A piece with neither a shot nor a shadow is not understood.
+ */
+export function explainShots(notes, project = null) {
   return (notes || "")
     .split(/\bthen\b|[;,.]\s*/i)
-    .map((x) => x.trim().toLowerCase())
+    .map((x) => x.trim())
     .filter(Boolean)
-    .map((x) => ({
-      text: x,
-      kind: /close[- ]?up of (the )?hands|hands/.test(x) ? "hands" : /close[- ]?up|close shot/.test(x) ? "close" : /two[- ]?shot/.test(x) ? "two" : /wide|establish|long shot|overhead/.test(x) ? "wide" : null,
-      shadow: /shadow|silhouett|dark/.test(x),
-    }))
-    .filter((x) => x.kind || x.shadow);
+    .map((raw) => {
+      const x = raw.toLowerCase();
+      const kind = shotKind(x);
+      const shadow = /shadow|silhouett|dark/.test(x);
+      const who = project ? mentionedIn(project, x.replace(/\b\w/g, (c) => c.toUpperCase())).filter((id) => project.personas.some((p) => p.id === id)) : [];
+      return { text: raw, kind, shadow, who, understood: !!(kind || shadow) };
+    });
+}
+export function parseShots(notes) {
+  return explainShots(notes).filter((x) => x.understood).map((x) => ({ text: x.text.toLowerCase(), kind: x.kind, shadow: x.shadow }));
 }
 function parseDialogue(dialogue, project) {
   return (dialogue || "")
@@ -222,6 +259,11 @@ export function chapterBeats(project) {
         else if (shot?.kind === "wide" || (RE.away.test(text) && !RE.tense.test(text))) kind = RE.away.test(text) ? "away" : "establish";
         else if (first && i === 0 && beats.length === 0) kind = "establish";
         else if (first && i === 0 && RE.arrive.test(text)) kind = "establish";
+        else if (shot?.kind === "ots") {
+          // over the shoulder needs two people: fill from the stage, else a two-shot
+          ids = [...new Set([...ids, ...order])].slice(0, 2);
+          kind = ids.length === 2 ? "ots" : "two";
+        }
         else if (shot?.kind === "close" || ids.length === 1) kind = "close";
         else if (ids.length >= 2 || shot?.kind === "two") kind = "two";
         else kind = "setting";
@@ -251,19 +293,25 @@ export function chapterBeats(project) {
     for (const shot of free) {
       if (sceneBeats.some((b) => b.kind === (shot.kind === "wide" ? "establish" : shot.kind)) && !(shot.kind === "two" && lines.length)) continue;
       const who = shot.who.length ? shot.who : order;
-      sceneBeats.push({ sceneId: scene.id, kind: shot.kind === "hands" ? "hands" : shot.kind === "wide" ? "establish" : shot.kind, text: "", cast: shot.kind === "close" ? who.slice(0, 1) : [...new Set([...who, ...order])].slice(0, 2), setting: settingFor(scene, ""), emotions: {}, shadow: shot.shadow, sfx: "", dialogue: [] });
+      const pair = [...new Set([...who, ...order])].slice(0, 2);
+      // a shot named in the note that fewer than two people can fill becomes a two-shot
+      const kind = shot.kind === "hands" ? "hands" : shot.kind === "wide" ? "establish" : shot.kind === "ots" && pair.length < 2 ? "two" : shot.kind;
+      sceneBeats.push({ sceneId: scene.id, kind, text: "", cast: shot.kind === "close" ? who.slice(0, 1) : pair, setting: settingFor(scene, ""), emotions: {}, shadow: shot.shadow, sfx: "", dialogue: [], ...(shot.kind === "ots" ? { noted: true } : {}) });
     }
     // dialogue: into talking panels of this scene, else new panels
     for (const [lineIndex, line] of lines.entries()) {
       if (usedLines.has(lineIndex)) continue; // already said in the draft
       const speaker = line.speakerId && project.personas.some((p) => p.id === line.speakerId) ? line.speakerId : order[0];
-      let host = [...sceneBeats].reverse().find((b) => ["two", "close"].includes(b.kind) && b.cast.includes(speaker) && b.dialogue.length < 2 && !b.text);
-      host ||= [...sceneBeats].reverse().find((b) => ["two", "close"].includes(b.kind) && b.cast.includes(speaker) && b.dialogue.length < 1);
+      // (an over-the-shoulder panel from the Visual note can carry lines too)
+      const talks = (b) => ["two", "close"].includes(b.kind) || (b.kind === "ots" && b.noted);
+      let host = [...sceneBeats].reverse().find((b) => talks(b) && b.cast.includes(speaker) && b.dialogue.length < 2 && !b.text);
+      host ||= [...sceneBeats].reverse().find((b) => talks(b) && b.cast.includes(speaker) && b.dialogue.length < 1);
       if (!host) {
         const other = order.find((id) => id !== speaker);
         host = { sceneId: scene.id, kind: other ? "two" : "close", text: "", cast: other ? order.filter((id) => [speaker, other].includes(id)) : [speaker], setting: settingFor(scene, ""), emotions: {}, shadow: false, sfx: "", dialogue: [] };
         sceneBeats.push(host);
       }
+      if (host.kind === "ots" && host.cast[1] === speaker && !host.dialogue.length) host.cast.reverse(); // the speaker faces the camera
       host.dialogue.push({ speakerId: speaker, text: line.text, lineIndex });
       const said = emotionsFor(project, line.text, host.cast, { villains });
       if (said[speaker] !== "neutral" || !host.emotions[speaker]) host.emotions[speaker] = said[speaker] === "neutral" && villains.has(speaker) ? "menace" : said[speaker];

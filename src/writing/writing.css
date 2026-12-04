@@ -2066,3 +2066,22 @@ body.w-resizing-y * {
   .writing-root[data-pane="graph"] .w-main > .w-right,
   .writing-root[data-pane="writing"] .w-main > .w-left { display: none; }
 }
+
+/* ------------------------------------------------------------ stager: what the panels understood */
+.w-shots { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px; }
+.w-shots:empty { display: none; }
+.w-shot {
+  padding: 1px 7px;
+  border: 1px solid var(--w-accent-ink);
+  border-radius: 4px;
+  background: var(--w-accent);
+  color: #0f3f39;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.w-shot.off { border: 1px dashed #b9bac0; background: #f4f4f6; color: var(--w-muted); font-style: italic; }
+.w-shot-chips { margin-top: 4px; }
+.w-shot-chips .w-chip { background: var(--w-paper); cursor: pointer; }
+.w-shot-chips .w-chip:hover { background: var(--w-accent); }
+.w-setting-use { margin: 6px 0 2px; }
+.w-small-check { font-size: 12px; padding: 2px 0 0; }

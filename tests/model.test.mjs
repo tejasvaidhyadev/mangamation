@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   exampleProject,
+  figureOneProject,
   newProject,
   copy,
   activeNet,
@@ -275,4 +276,13 @@ test("a net interval groups scenes by their start, including overlapping scenes 
     ),
     { start: 4, end: null, sceneIds: [p.scenes[1].id, p.scenes[2].id] },
   );
+});
+
+test("stager fields are optional; malformed ones are dropped and the project still opens", () => {
+  const p = figureOneProject();
+  p.scenes[0].settingLocked = true;
+  p.scenes[1].settingLocked = "yes";
+  const v = validateProject(JSON.parse(JSON.stringify(p)));
+  assert.equal(v.scenes[0].settingLocked, true, "kept through export and import");
+  assert.equal("settingLocked" in v.scenes[1], false);
 });

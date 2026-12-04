@@ -1,0 +1,26 @@
+{
+  "example": {
+    "beats": "dcc923cfc971ba2b",
+    "pages": "610e15513c406660",
+    "strip": "7ee0a0b4f41de9b7",
+    "prompts": "834b4c2271162bc1"
+  },
+  "figureOne": {
+    "beats": "6717936bf2598386",
+    "pages": "ea4ce5922c1a17b9",
+    "strip": "673c12cf080342d4",
+    "prompts": "cc39a6f2daf8e58c"
+  },
+  "figureOneAfterFlow": {
+    "beats": "9aee215016df9f25",
+    "pages": "28f39fe363683fb3",
+    "strip": "e113e1dd73e013a6",
+    "prompts": "22aacf0f23af49e3"
+  },
+  "variety": {
+    "beats": "51efa3bb3e35e746",
+    "pages": "9184ae910455bb47",
+    "strip": "05c71cd8cda18bf3",
+    "prompts": "dbd17c7751833aaa"
+  }
+}

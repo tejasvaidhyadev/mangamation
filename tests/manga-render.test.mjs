@@ -153,3 +153,59 @@ test("AI artwork: panel keys, prompts that keep designs, art stored per scene an
   removeUnusedArtwork(ex);
   assert.ok(ex.assets["asset-ai1"], "AI art is not removed as unused");
 });
+
+// ------------------------------------------------------------------ stager (feature/stager)
+import { readFileSync } from "node:fs";
+import { OLD_PROJECTS, renderDigest } from "./render-fixtures.mjs";
+import { explainShots, parseShots, settingFor, settingReason } from "../src/writing/manga-render.js";
+
+test("projects saved before the stager changes render exactly as before", () => {
+  const before = JSON.parse(readFileSync(new URL("./fixtures/render-before.json", import.meta.url), "utf8"));
+  for (const [name, make] of Object.entries(OLD_PROJECTS)) assert.deepEqual(renderDigest(make()), before[name], name);
+});
+
+test("the Visual note reads over-the-shoulder in all its spellings", () => {
+  for (const t of ["over the shoulder", "Over-the-shoulder of B", "OTS on A"]) assert.equal(parseShots(t)[0].kind, "ots", t);
+  // a piece read before keeps its meaning
+  assert.equal(parseShots("over the shoulder close-up")[0].kind, "close");
+});
+
+test("explainShots marks what the panels ignore, and names the people in a shot", () => {
+  const p = figureOneProject();
+  const parts = explainShots("Low angle, close-up of B, then a two-shot in shadow; D in shadow", p);
+  assert.deepEqual(parts.map((x) => [x.text, x.kind, x.shadow, x.understood]), [
+    ["Low angle", null, false, false],
+    ["close-up of B", "close", false, true],
+    ["a two-shot in shadow", "two", true, true],
+    ["D in shadow", null, true, true],
+  ]);
+  assert.deepEqual(parts[1].who, ["pb"]);
+  // parseShots is explainShots without what was not understood
+  assert.deepEqual(parseShots("Low angle, close-up of B").map((x) => x.kind), ["close"]);
+});
+
+test("an over-the-shoulder shot in the note becomes an over-the-shoulder panel, else a two-shot", () => {
+  const p = figureOneProject();
+  const s = p.scenes.find((x) => x.id === "departure");
+  s.notes = "Over the shoulder of A";
+  s.dialogue = "B: Where to?";
+  const ots = chapterBeats(p).filter((b) => b.sceneId === "departure" && b.kind === "ots");
+  assert.equal(ots.length, 1);
+  assert.deepEqual(ots[0].cast, ["pb", "pa"], "the speaker faces the camera, A's shoulder in front");
+  assert.equal(ots[0].dialogue[0].text, "Where to?");
+  s.cast = ["pa"]; s.placements = [{ id: "pa", x: 50, y: 45, scale: 1 }]; s.dialogue = "";
+  const alone = chapterBeats(p).filter((b) => b.sceneId === "departure");
+  assert.ok(!alone.some((b) => b.kind === "ots"), "one person cannot be shot over a shoulder");
+});
+
+test("words pick the setting unless the scene locks it, and the reason is reported", () => {
+  const p = figureOneProject();
+  const s = p.scenes.find((x) => x.id === "departure"); // forest; its note says "road … village"
+  assert.equal(settingFor(s, ""), "road");
+  assert.deepEqual(settingReason(s, ""), { setting: "road", word: "road", context: "road", from: "Visual note" });
+  assert.equal(settingReason(s, "They cross the trees.").from, "Visual note", "the road pattern is checked first");
+  assert.equal(settingReason({ ...s, notes: "" }, "A feels sympathy.").context, "sympathy", "a quirk of the old pattern is shown, not hidden");
+  s.settingLocked = true;
+  assert.equal(settingFor(s, "on the road"), "forest");
+  assert.ok(chapterBeats(p).filter((b) => b.sceneId === "departure").every((b) => b.setting === "forest"));
+});
