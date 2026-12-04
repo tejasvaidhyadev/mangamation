@@ -10,7 +10,7 @@ import { activeNet, EXPRESSIONS } from "../model.js";
 import { scenery } from "../art.js";
 import { readArtwork, addArtwork } from "../media.js";
 import { lookOf, palette, toneDefs, bust, setting as drawSetting } from "./manga-art.js";
-import { explainShots, SHOT_LABELS, settingReason, chapterBeats } from "./manga-render.js";
+import { explainShots, SHOT_LABELS, settingReason, chapterBeats, nearer } from "./manga-render.js";
 import {
   isMutual, netName, round1, sceneEnd, ensureBoard, addBoardNote, addBoardImage, writeActionIntoDraft,
   NOTE_COLORS, nodeLabel, pruneWriting, BOARD_CARDS, cardPos, dialogueRows, setDialogueRow,
@@ -154,14 +154,22 @@ export function createBoard(w) {
   }
   function stageBody(s) {
     const p = api.project;
-    const box = el("div", { class: "w-stage mini", "aria-label": "Stage. Drag personas to place them." }, el("span", { class: "w-stage-hint" }, "drag to place"));
+    const box = el("div", { class: "w-stage mini", "aria-label": "Stage. Drag personas to place them: left and right is their order in panels, lower down is nearer the camera." },
+      el("div", { class: "w-stage-art", "aria-hidden": "true", html: settingArtHTML(s) }),
+      el("span", { class: "w-stage-depth back", "aria-hidden": "true" }, "back ↑"),
+      el("span", { class: "w-stage-depth front", "aria-hidden": "true" }, "front ↓"),
+      s.cast.length ? null : el("span", { class: "w-stage-hint" }, "drag to place"));
+    const [a, b] = s.cast;
+    const ahead = nearer(s, a, b);
     s.cast.forEach((id, i) => {
       const q = p.personas.find((x) => x.id === id);
       if (!q) return;
       const pl = s.placements.find((v) => v.id === id) || { x: ((i + 1) * 100) / (s.cast.length + 1), y: 50 };
       const face = s.expressions?.[id];
-      const tok = el("div", { class: "w-token" + (face ? " faced" : ""), "data-token": id, role: "button", tabindex: "0", "aria-haspopup": "dialog", "aria-label": `${q.name} on stage${face ? `, ${FACE_NAMES[face].toLowerCase()}` : ""}. Enter for face and lines; arrows move.`, style: { left: pl.x + "%", top: pl.y + "%", borderColor: q.color, background: q.color + "26" } }, q.name.slice(0, 2));
-      if (face) tok.insertAdjacentHTML("afterbegin", faceHTML(q, id, face));
+      const where = ahead ? (ahead === id ? ", in front" : ", further back") : "";
+      const tok = el("div", { class: "w-token faced" + (ahead === id ? " ahead" : ""), "data-token": id, role: "button", tabindex: "0", "aria-haspopup": "dialog", "aria-label": `${q.name} on stage${where}${face ? `, ${FACE_NAMES[face].toLowerCase()}` : ""}. Enter for face and lines; arrows move.`, style: { left: pl.x + "%", top: pl.y + "%", borderColor: q.color, background: q.color + "26" } },
+        el("span", { class: "w-token-name" }, q.name.slice(0, 8)));
+      tok.insertAdjacentHTML("afterbegin", faceHTML(q, id, face || "neutral"));
       const place = (pos) => inScene((sc) => {
         const v = sc.placements.find((x) => x.id === id);
         if (v) { v.x = pos.x; v.y = pos.y; } else sc.placements.push({ id, x: pos.x, y: pos.y, scale: 1 });
@@ -236,10 +244,13 @@ export function createBoard(w) {
       el("button", { type: "button", class: "w-btn w-small", onclick: () => { closePopover(); w.addDialogueLine(id); } }, `Add a line for ${q.name}`)));
     (pop.querySelector('[aria-pressed="true"]') || pop.querySelector("button"))?.focus();
   }
-  function settingBody(s) {
+  function settingArtHTML(s) {
     const f = palette("bg" + s.id.replace(/\W/g, "").slice(-8));
     const kind = { village: "gate", forest: "forest", blank: "plain" }[s.background];
     const art = kind === "plain" ? `<rect width="200" height="110" fill="#fff"/>` : kind ? drawSetting(kind, 200, 110, f, s.id) : `<svg width="200" height="110" viewBox="0 0 800 480" preserveAspectRatio="xMidYMid slice"><g filter="url(#${f.id}-gray)">${scenery(s.background)}</g></svg>`;
+    return `<svg viewBox="0 0 200 110" preserveAspectRatio="xMidYMid slice"><defs>${toneDefs(f.id)}</defs>${art}</svg>`;
+  }
+  function settingBody(s) {
     const sel = el("select", { "aria-label": "Setting" }, ...BACKGROUNDS.map((b) => el("option", { value: b, selected: b === s.background }, b)));
     sel.addEventListener("change", () => inScene((sc) => (sc.background = sel.value), "Change setting"));
     const lock = el("input", { type: "checkbox", checked: s.settingLocked === true });
@@ -249,7 +260,7 @@ export function createBoard(w) {
       inScene((sc) => { if (lock.checked) sc.settingLocked = true; else delete sc.settingLocked; }, lock.checked ? "Always use this setting" : "Let words pick the setting");
       if (scene()) use.textContent = settingUse(scene());
     });
-    return [el("div", { class: "w-setting-art", html: `<svg viewBox="0 0 200 110" preserveAspectRatio="xMidYMid slice"><defs>${toneDefs(f.id)}</defs>${art}</svg>` }), sel, use,
+    return [el("div", { class: "w-setting-art", html: settingArtHTML(s) }), sel, use,
       el("label", { class: "w-check w-small-check" }, lock, " Always use this setting")];
   }
   /** What this scene's panels will really use as backdrop, and why (from the renderer). */
@@ -410,7 +421,7 @@ export function createBoard(w) {
     const p = api.project;
     const k = spec.key;
     if (k === "cast") return JSON.stringify([s.cast, net.id, net.personaIds, net.relations.map((r) => [r.from, r.to, r.label]), s.cast.map((id) => { const q = p.personas.find((x) => x.id === id); return q && [q.name, q.hair, q.color, q.description]; })]);
-    if (k === "stage") return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name), s.expressions || null]);
+    if (k === "stage") return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name), s.expressions || null, s.background]);
     if (k === "background") return JSON.stringify([s.background, s.settingLocked === true, s.notes, s.draft]);
     if (k === "notes") return JSON.stringify([s.notes || "", p.personas.map((q) => q.name)]);
     if (k === "dialogue") return JSON.stringify([s.dialogue || "", !!st.dialogueAsText, st.newDialogue?.sceneId === s.id, s.cast, p.personas.map((q) => [q.id, q.name])]);

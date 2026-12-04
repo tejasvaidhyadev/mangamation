@@ -1572,7 +1572,7 @@ body.w-resizing-y * {
   margin-bottom: 18px;
 }
 .w-stage.mini {
-  height: 112px;
+  height: 132px;
 }
 .w-setting-art {
   border: 1.5px solid var(--w-line);
@@ -2105,16 +2105,13 @@ body.w-resizing-y * {
 .w-board-banner .w-row { gap: 6px; flex-wrap: wrap; }
 .w-board-banner select { max-width: 200px; font-size: 12.5px; }
 /* Stager D: faces chosen on the stage */
-.w-token.faced {
-  overflow: hidden;
-  color: transparent;
-}
 .w-token .w-mood {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   border-radius: 50%;
+  clip-path: circle(50%);
   background: #fff;
   pointer-events: none;
 }
@@ -2154,4 +2151,55 @@ body.w-resizing-y * {
 .w-face-btn:focus-visible {
   outline: 2px solid #3b82f6;
   outline-offset: 1px;
+}
+/* Stager E1: the stage shows the setting, the people's heads, and depth */
+.w-stage {
+  overflow: hidden;
+}
+.w-stage-art {
+  position: absolute;
+  inset: 0;
+  opacity: 0.22;
+  pointer-events: none;
+}
+.w-stage-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.w-stage-depth {
+  position: absolute;
+  left: 5px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.8);
+  font-size: 11px;
+  color: var(--w-muted);
+  pointer-events: none;
+}
+.w-stage-depth.back {
+  top: 4px;
+}
+.w-stage-depth.front {
+  bottom: 4px;
+}
+.w-token.ahead {
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+  z-index: 1;
+}
+.w-token-name {
+  position: absolute;
+  left: 50%;
+  bottom: -2px;
+  transform: translate(-50%, 100%);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--w-ink);
+  background: rgba(255, 255, 255, 0.85);
+  padding: 1px 3px;
+  border-radius: 3px;
+  white-space: nowrap;
+  pointer-events: none;
 }

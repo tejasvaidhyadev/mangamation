@@ -322,6 +322,11 @@ export function chapterBeats(project) {
     for (const b of sceneBeats) for (const id of b.cast) b.emotions[id] ??= "neutral";
     // a face chosen on the stage wins over the one read from the words
     for (const b of sceneBeats) for (const id of b.cast) if (scene.expressions?.[id]) b.emotions[id] = scene.expressions[id];
+    // depth: of two people, the one placed clearly lower on the stage stands nearer the camera
+    for (const b of sceneBeats) {
+      const front = nearer(scene, b.cast[0], b.cast[1]);
+      if (front) b.front = front;
+    }
     beats.push(...sceneBeats);
   }
   // a wide two-shot only when the panel before it wasn't already a wide view of the place;
@@ -614,6 +619,21 @@ function moodBackground(beat, w, h, f, seed) {
   return `<rect width="${w}" height="${h}" fill="#fff"/><rect y="${h * 0.62}" width="${w}" height="${h * 0.38}" fill="url(#${f.id}-dots-light)"/>`;
 }
 
+/** How far apart (in stage %) two people must stand, up and down, before one counts as in front. */
+export const DEPTH_STEP = 15;
+/** Who of a and b is nearer the camera on this scene's stage (lower down = nearer), or null when it's not clear. */
+export function nearer(scene, a, b) {
+  if (!a || !b) return null;
+  const ya = scene.placements?.find((v) => v.id === a)?.y, yb = scene.placements?.find((v) => v.id === b)?.y;
+  if (typeof ya !== "number" || typeof yb !== "number" || Math.abs(ya - yb) <= DEPTH_STEP) return null;
+  return ya > yb ? a : b;
+}
+/** Of an over-the-shoulder pair, [the one facing us, the one whose shoulder we look over]. */
+const shoulderPair = (beat, [a, b], speaker) => {
+  if (beat.front && [a, b].includes(beat.front)) return [beat.front === a ? b : a, beat.front];
+  return [a, b].includes(speaker) && speaker !== a ? [speaker, a] : [a, b];
+};
+
 /**
  * The drawing of one panel. W × H is the whole panel (bleed included); S is the
  * part of it on the page, where people are placed. Returns the art and where each
@@ -686,12 +706,13 @@ function panelArt(ctx, f, beat, W, H, S, seed) {
   } else if (beat.kind === "ots") {
     // over the shoulder: the listener's back large in front, the speaker facing them
     out.push(moodBackground(beat, W, H, f, seed));
-    const [sp, ls] = beat.cast;
+    const [sp, ls] = beat.front ? shoulderPair(beat, beat.cast, null) : beat.cast;
     const sb = Math.min((S.h * 1.3) / 300, (S.w * 0.8) / 240);
     const ss = sb * 0.6;
     const sx = S.x + S.w * 0.96 - 240 * ss, sy = S.y + S.h * 0.2;
     out.push(bustAt(ctx, f, sp, sx, sy, ss, { emotion: em(sp), facing: -1 }));
     heads[sp] = { x: sx + 120 * ss, y: sy + 70 * ss };
+    if (beat.front) heads[ls] = { x: S.x + S.w * 0.16, y: S.y + S.h * 0.62 };
     const look = ctx.looks.get(ls);
     if (look) out.push(`<g transform="translate(${(S.x - 240 * sb * 0.28).toFixed(1)} ${(S.y + S.h - 300 * sb * 0.78).toFixed(1)}) scale(${sb.toFixed(3)})">${backBust(look, f)}</g>`);
   } else if (beat.kind === "two" || beat.kind === "action") {
@@ -700,16 +721,17 @@ function panelArt(ctx, f, beat, W, H, S, seed) {
     const v = beat.kind === "two" ? beat.variant || 0 : 0;
     if (ids.length === 2 && v === 2 && asp >= 0.95) {
       // over the shoulder of the second person
-      const [sp, ls] = ids.includes(speaker) ? [speaker, ids.find((x) => x !== speaker)] : ids;
+      const [sp, ls] = beat.front ? shoulderPair(beat, ids, speaker) : ids.includes(speaker) ? [speaker, ids.find((x) => x !== speaker)] : ids;
       const sb = Math.min((S.h * 1.3) / 300, (S.w * 0.8) / 240), ss = sb * 0.6;
       const sx = S.x + S.w * 0.96 - 240 * ss, sy = S.y + S.h * 0.2;
       out.push(bustAt(ctx, f, sp, sx, sy, ss, { emotion: em(sp), facing: -1 }));
       heads[sp] = { x: sx + 120 * ss, y: sy + 70 * ss };
+      if (beat.front) heads[ls] = { x: S.x + S.w * 0.16, y: S.y + S.h * 0.62 };
       const look = ctx.looks.get(ls);
       if (look) out.push(`<g transform="translate(${(S.x - 240 * sb * 0.28).toFixed(1)} ${(S.y + S.h - 300 * sb * 0.78).toFixed(1)}) scale(${sb.toFixed(3)})">${backBust(look, f)}</g>`);
     } else if (ids.length === 2 && (asp < 0.95 || v === 1)) {
       // depth: one person large in front, the other further back; both run off the bottom edge
-      const front = ids.includes(speaker) ? speaker : ids[0];
+      const front = beat.front && ids.includes(beat.front) ? beat.front : ids.includes(speaker) ? speaker : ids[0];
       const back = ids.find((id) => id !== front);
       const tallP = asp < 0.95;
       const s1 = tallP ? Math.min((S.w * 0.92) / 240, (S.h * 0.66) / 300) : Math.min((S.h * 1.2) / 300, (S.w * 0.6) / 240);
@@ -999,8 +1021,10 @@ export function artPlan(project, { rtl = true } = {}) {
         away: `Wide shot from behind: ${list || "two travellers"} walking away along ${place}.`,
         hands: `Close-up of two hands reaching for each other${list ? ` (${list})` : ""}, sleeves visible, focus lines behind.`,
         close: `Close-up of ${names[0] || "the character"}: face and shoulders, ${feel(b.cast[0])}${b.shadow ? ", face in deep shadow" : ""}.`,
-        two: `Medium shot of ${list} facing each other${b.cast[1] ? `; ${names[0]} with ${feel(b.cast[0])}, ${names[1]} with ${feel(b.cast[1])}` : ""}.`,
-        ots: `Over-the-shoulder shot from behind ${names[1] || "the listener"}, looking at ${names[0] || "the speaker"}, who has ${feel(b.cast[0])}.`,
+        two: `Medium shot of ${list} facing each other${b.cast[1] ? `; ${names[0]} with ${feel(b.cast[0])}, ${names[1]} with ${feel(b.cast[1])}` : ""}${b.front ? `; ${name(b.front)} nearer the camera, ${name(b.cast.slice(0, 2).find((id) => id !== b.front))} further back` : ""}.`,
+        ots: b.front
+          ? (([fc, sh]) => `Over-the-shoulder shot from behind ${name(sh)}, looking at ${name(fc)}, who has ${feel(fc)}.`)(shoulderPair(b, b.cast, null))
+          : `Over-the-shoulder shot from behind ${names[1] || "the listener"}, looking at ${names[0] || "the speaker"}, who has ${feel(b.cast[0])}.`,
         action: `Dynamic action shot of ${list}, strong diagonals and speed lines, tilted camera.`,
         reveal: `Dramatic reveal: ${b.newcomer ? name(b.newcomer) : "a stranger"} appears ${b.shadow ? "as a dark silhouette with glinting eyes" : "with a menacing look"}, focus lines; ${b.cast.filter((id) => id !== b.newcomer).map(name).join(" and ") || "the others"} react in shock in the foreground.`,
       }[b.kind] || `Panel showing ${list || place}.`;

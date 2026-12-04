@@ -230,3 +230,31 @@ test("a face chosen on the stage overrides the one read from the words, in panel
   assert.deepEqual(renderDigest(p), renderDigest(figureOneProjectWithLine()), "Auto (no choice) renders as before");
   function figureOneProjectWithLine() { const q = figureOneProject(); q.scenes.find((x) => x.id === "departure").dialogue = "B: Fine, thanks!"; return q; }
 });
+
+test("lower on the stage is nearer the camera: it picks who is in front and whose shoulder we look over", async () => {
+  const { artPlan, nearer, DEPTH_STEP } = await import("../src/writing/manga-render.js");
+  const p = figureOneProject();
+  const s = p.scenes.find((x) => x.id === "departure");
+  const place = (ya, yb) => { s.placements = [{ id: "pa", x: 60, y: ya, scale: 1 }, { id: "pb", x: 30, y: yb, scale: 1 }]; };
+  place(50, 50 + DEPTH_STEP);
+  assert.equal(nearer(s, "pa", "pb"), null, "a small difference doesn't count");
+  assert.ok(chapterBeats(p).every((b) => !("front" in b)));
+  place(30, 75);
+  assert.equal(nearer(s, "pa", "pb"), "pb");
+  const two = chapterBeats(p).filter((b) => b.sceneId === "departure" && b.cast.length === 2);
+  assert.ok(two.length && two.every((b) => b.front === "pb"));
+  assert.deepEqual(two[0].cast.slice().sort(), ["pa", "pb"], "left and right order is unchanged by depth");
+  // over the shoulder: the nearer person's shoulder, whoever speaks
+  s.notes = "Over the shoulder";
+  s.dialogue = "A: Where to?";
+  const ots = chapterBeats(p).find((b) => b.sceneId === "departure" && b.kind === "ots");
+  assert.equal(ots.front, "pb");
+  const prompt = artPlan(p).find((x) => x.key === ots.key || (x.sceneId === "departure" && /Over-the-shoulder/.test(x.prompt))).prompt;
+  assert.match(prompt, /from behind B, looking at A/);
+  place(75, 30);
+  const flipped = artPlan(p).find((x) => x.sceneId === "departure" && /Over-the-shoulder/.test(x.prompt)).prompt;
+  assert.match(flipped, /from behind A, looking at B/);
+  // and the drawing changes with it
+  place(30, 75); const near = renderDigest(p).pages;
+  place(75, 30); assert.notEqual(renderDigest(p).pages, near);
+});
