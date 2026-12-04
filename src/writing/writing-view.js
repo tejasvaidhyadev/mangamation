@@ -74,7 +74,11 @@ export function mountWriting(root, api) {
     el("div", { class: "w-sync-group", role: "group", "aria-label": "Sync graph and writing" },
       syncBtn, syncStatus),
     el("div", { class: "w-workspace-options", role: "group", "aria-label": "Writing assistance" }, aiChip, menuBtn));
-  const gutter = el("div", { class: "w-gutter" });
+  // The arrows between the panes carry the selected scene across (as in 6.6):
+  // → shows the left scene in the draft or manga, ← shows the right scene on the stager.
+  const gutter = el("div", { class: "w-gutter" },
+    el("button", { type: "button", class: "w-gutter-btn", title: "Show the scene selected on the left in the draft or manga", "aria-label": "Show the left scene on the right", onclick: () => act.showRight() }, icon(ICONS.right, 16)),
+    el("button", { type: "button", class: "w-gutter-btn", title: "Show the scene selected on the right on the stager", "aria-label": "Show the right scene on the left", onclick: () => act.showLeft() }, icon(ICONS.left, 16)));
   const hsplit = el("div", { class: "w-hsplit" }, el("span", { class: "w-grip" }));
   const leftCol = el("div", { class: "w-left" }, netView.el, board.el, hsplit, timeline.el);
   const main = el("div", { class: "w-main" }, leftCol, gutter, el("div", { class: "w-right" }, draft.el));

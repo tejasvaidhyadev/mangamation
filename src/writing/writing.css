@@ -140,6 +140,28 @@
 .w-gutter.dragging::before {
   background: var(--w-accent-mid);
 }
+/* Scene arrows between the panes; they sit on top of the resize line. */
+.w-gutter-btn {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 30px;
+  padding: 0;
+  border: 1.5px solid var(--w-accent-ink);
+  border-radius: 4px;
+  color: var(--w-accent-ink);
+  background: var(--w-paper);
+  cursor: pointer;
+}
+.w-gutter-btn:hover {
+  background: var(--w-accent);
+}
+.w-gutter-btn:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+}
 .w-hsplit,
 .w-nsplit {
   display: grid;
