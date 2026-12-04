@@ -1,5 +1,8 @@
-Open the built dist/index.html directly in a browser, or keep using the static
-preview at http://127.0.0.1:4178/.
+Start with the step-by-step run instructions in README.md.
+If you have a finished Mangamation.html, open it in your browser. If you downloaded
+the source, run npm ci and npm run build in the project folder first, then open
+dist/index.html. To use http://127.0.0.1:4178/ instead, run npm start after building
+and keep that terminal open. Ctrl+C stops the local preview.
 Choose the story title and Open relationship example for a separate sample story.
 
 1. Edit a connection or a paragraph, then press Sync. Review the combined changes.
