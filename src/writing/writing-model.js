@@ -7,7 +7,7 @@
 //     scene that reads from it
 // Pending suggestions and the current proposal live in project.writing.
 
-import { activeNet, copy, uid, netAt, setRelation, reconcileScenes, makeScene, clamp } from "../model.js";
+import { activeNet, copy, uid, netAt, setRelation, reconcileScenes, makeScene, clamp, NOTE_KINDS, okUrl } from "../model.js";
 import { initializeSync } from "../sync.js";
 import { sentenceForChange, inferFromText, normLabel, mentionsName, escapeRe } from "./writing-rules.js";
 
@@ -642,13 +642,35 @@ export function freeSlot(p, t, length = 1) {
   for (const s of scenesByTime(p).filter((x) => x.track === 0)) if (s.start < start + length && sceneEnd(s) > start) start = round1(sceneEnd(s));
   return { start, end: round1(start + length) };
 }
-export function addBoardNote(scene, { x = 30, y = 40, text = "", color = "yellow" } = {}) {
+export const BOARD_NOTES_MAX = 60, BOARD_IMAGES_MAX = 20, LIBRARY_MAX = 200;
+export function addBoardNote(scene, { x = 30, y = 40, text = "", color = "yellow", kind = "note", url, fromLibrary = false } = {}) {
   const b = ensureBoard(scene);
-  if (b.notes.length >= 60) throw new Error("A scene board holds up to 60 notes.");
-  const n = { id: uid("note"), text: text.slice(0, 2000), x: clamp(x, 0, 95), y: clamp(y, 0, 95), color: NOTE_COLORS.includes(color) ? color : "yellow", link: null };
+  if (b.notes.length >= BOARD_NOTES_MAX) throw new Error(`A scene board holds up to ${BOARD_NOTES_MAX} notes.`);
+  const n = { id: uid("note"), text: String(text).slice(0, 2000), x: clamp(x, 0, 95), y: clamp(y, 0, 95), color: NOTE_COLORS.includes(color) ? color : "yellow", link: null };
+  // older notes have no kind; only the new kinds store one, so old boards stay byte-for-byte the same
+  if (kind !== "note" && NOTE_KINDS.includes(kind)) n.kind = kind;
+  if (kind === "link" && okUrl(url)) n.url = url;
+  if (fromLibrary) n.fromLibrary = true;
   b.notes.push(n);
   return n;
 }
+/** Keep a copy of a sticky card in the project's library. Returns the library item. */
+export function saveToLibrary(p, note) {
+  p.library ??= [];
+  if (p.library.length >= LIBRARY_MAX) throw new Error(`The library holds up to ${LIBRARY_MAX} items. Remove one first.`);
+  const kind = note.kind || "note";
+  const item = { id: uid("lib"), kind, text: String(note.text || "").slice(0, 2000), color: NOTE_COLORS.includes(note.color) ? note.color : "yellow" };
+  if (kind === "link" && okUrl(note.url)) item.url = note.url;
+  p.library.push(item);
+  return item;
+}
+/** A copy of a library item on a scene's board, marked as coming from the library. */
+export function addFromLibrary(p, scene, itemId, spot = {}) {
+  const item = (p.library || []).find((x) => x.id === itemId);
+  if (!item) throw new Error("That library item is gone.");
+  return addBoardNote(scene, { ...spot, kind: item.kind, text: item.text, color: item.color, url: item.url, fromLibrary: true });
+}
+
 export function addBoardImage(scene, asset, { x = 30, y = 40, caption = "" } = {}) {
   const b = ensureBoard(scene);
   if (b.images.length >= 20) throw new Error("A scene board holds up to 20 images.");

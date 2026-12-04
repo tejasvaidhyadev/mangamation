@@ -322,6 +322,9 @@ export function chapterBeats(project) {
     for (const b of sceneBeats) for (const id of b.cast) b.emotions[id] ??= "neutral";
     // a face chosen on the stage wins over the one read from the words
     for (const b of sceneBeats) for (const id of b.cast) if (scene.expressions?.[id]) b.emotions[id] = scene.expressions[id];
+    // Sound effect cards on the board letter this scene's action panels (in turn), instead of the guess
+    const sounds = boardCards(scene, "sfx").map((n) => n.text.trim().replace(/\s+/g, " ").slice(0, 24)).filter(Boolean);
+    if (sounds.length) sceneBeats.filter((b) => b.kind === "action").forEach((b, i) => { b.sfx = sounds[i % sounds.length]; });
     // depth: of two people, the one placed clearly lower on the stage stands nearer the camera
     for (const b of sceneBeats) {
       const front = nearer(scene, b.cast[0], b.cast[1]);
@@ -939,13 +942,30 @@ export function renderPages(project, { rtl = true, layout = "pages", art = true 
   Object.defineProperty(out, "scenes", { value: pages.map((pg) => [...new Set(pg.cells.map((c) => c.beat.sceneId))]) });
   return out;
 }
-/** The notes (their words) and images on a scene's board that are pinned to one persona. */
+/** The sticky cards of one kind on a scene's board ("note" includes older notes without a kind). */
+export function boardCards(scene, kind) {
+  const notes = Array.isArray(scene?.board?.notes) ? scene.board.notes : [];
+  return notes.filter((n) => (n?.kind || "note") === kind && typeof n.text === "string");
+}
+/** What each kind of sticky card does for the panels. */
+export const CARD_USE = { note: "persona", prop: "persona", outfit: "persona", place: "setting", sfx: "sfx", mood: "private", quote: "private", link: "private" };
+const CARD_PREFIX = { note: "", prop: "Prop: ", outfit: "Outfit: " };
+/**
+ * The notes (their words, with Prop/Outfit marked) and images on a scene's board
+ * that are pinned to one persona. Mood, quote, link, place and sound cards never count.
+ */
 export function pinnedTo(scene, personaId) {
   const mine = (xs) => (Array.isArray(xs) ? xs : []).filter((x) => x?.link?.kind === "persona" && x.link.id === personaId);
   return {
-    notes: mine(scene?.board?.notes).map((n) => String(n.text || "").trim()).filter(Boolean),
+    notes: mine(scene?.board?.notes).filter((n) => CARD_USE[n.kind || "note"] === "persona")
+      .map((n) => { const t = String(n.text || "").trim(); return t && CARD_PREFIX[n.kind || "note"] + t; }).filter(Boolean),
     images: mine(scene?.board?.images),
   };
+}
+/** Place details for the scene's setting: place cards left unpinned or pinned to the Setting card. */
+export function placeDetails(scene) {
+  return boardCards(scene, "place").filter((n) => !n.link || (n.link.kind === "card" && n.link.id === "background"))
+    .map((n) => n.text.trim()).filter(Boolean);
 }
 /**
  * The picture sent along with an AI panel so its main character keeps their design:
@@ -1087,7 +1107,7 @@ export function artPlan(project, { rtl = true } = {}) {
         "Draw no text at all: no letters, no speech balloons, no captions, no sound effects, no signature, no panel border; the art fills the whole image edge to edge.",
         `Shot: ${shot}`,
         moment ? `Moment: ${moment}` : "",
-        `Setting: ${place}.`,
+        `Setting: ${place}.${(() => { const d = placeDetails(scene); return d.length ? ` Details: ${d.join(" ").replace(/\s+/g, " ")}` : ""; })()}`,
         people.length ? `Characters (keep these designs exactly the same in every panel):\n${people.join("\n")}` : "",
         `Leave calm space near the top ${rtl ? "right" : "left"} for lettering.`,
       ].filter(Boolean).join("\n");

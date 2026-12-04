@@ -2,6 +2,11 @@ import { scopeSchema, matchesSchema } from "./story-schema.js";
 // Version-two story model. All views refer to the same personas and time-anchored nets.
 /** Faces a persona can be given on the stage (scene.expressions); the manga art draws each. */
 export const EXPRESSIONS = ["neutral", "smile", "grin", "determined", "sad", "shock", "angry", "menace"];
+/** Kinds of sticky card on a stager board (note.kind; a note without one is a plain "note"). */
+export const NOTE_KINDS = ["note", "prop", "place", "outfit", "sfx", "mood", "quote", "link"];
+/** A link card's address: http(s) only, at most 2000 characters. */
+export const okUrl = (v) => typeof v === "string" && v.length <= 2000 && /^https?:\/\/[^\s]+$/i.test(v);
+const LIBRARY_MAX = 200;
 
 export const copy = (value) => structuredClone(value);
 export const uid = (prefix) =>
@@ -850,6 +855,14 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
       // an image's pin (optional) is dropped on its own when malformed
       if (record(b) && Array.isArray(b.images))
         for (const i of b.images) if (record(i) && i.link !== undefined && i.link !== null && !link(i.link)) delete i.link;
+      // a sticky card's kind, link address and library mark (all optional) are dropped on their own when malformed
+      if (record(b) && Array.isArray(b.notes))
+        for (const n of b.notes) {
+          if (!record(n)) continue;
+          if (n.kind !== undefined && !NOTE_KINDS.includes(n.kind)) delete n.kind;
+          if (n.url !== undefined && (n.kind !== "link" || !okUrl(n.url))) delete n.url;
+          if (n.fromLibrary !== undefined && n.fromLibrary !== true) delete n.fromLibrary;
+        }
       const ok =
         record(b) &&
         (b.pos === undefined || (record(b.pos) && Object.entries(b.pos).every(([k, v]) => ["cast", "stage", "background", "action", "dialogue", "notes"].includes(k) && pos(v)))) &&
@@ -1010,5 +1023,19 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
   };
   if (p.writing !== undefined && (!restoreSuggestions || !writingOk(p.writing)))
     p.writing = { suggestions: [], proposal: null };
+  // The stager's library of saved cards (optional): malformed items are dropped.
+  if (p.library !== undefined) {
+    if (!Array.isArray(p.library)) delete p.library;
+    else {
+      const seen = new Set();
+      p.library = p.library.filter((x) => {
+        const ok = record(x) && typeof x.id === "string" && /^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(x.id) && !seen.has(x.id) &&
+          NOTE_KINDS.includes(x.kind) && text(x.text, 2000) && ["yellow", "pink", "blue", "green"].includes(x.color) &&
+          (x.url === undefined || (x.kind === "link" && okUrl(x.url)));
+        if (ok) seen.add(x.id);
+        return ok;
+      }).slice(0, LIBRARY_MAX);
+    }
+  }
   return p;
 }

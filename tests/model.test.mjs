@@ -308,3 +308,44 @@ test("faces chosen on the stage are kept; unknown people or faces are dropped", 
   assert.deepEqual(v.scenes[0].expressions, { pa: "smile" }, "kept through export and import");
   assert.equal("expressions" in v.scenes[1], false);
 });
+
+test("typed board cards and the library: optional, validated, kept through export and import", async () => {
+  const { saveToLibrary, addFromLibrary, addBoardNote } = await import("../src/writing/writing-model.js");
+  const p = figureOneProject();
+  const s = p.scenes[0];
+  s.board = { pos: {}, images: [], notes: [
+    { id: "n1", text: "a red umbrella", x: 5, y: 5, color: "blue", link: null, kind: "prop" },
+    { id: "n2", text: "", x: 5, y: 5, color: "blue", link: null, kind: "link", url: "https://example.org/ref" },
+    { id: "n3", text: "x", x: 5, y: 5, color: "yellow", link: null, kind: "spell", url: "javascript:alert(1)", fromLibrary: "yes" },
+    { id: "n4", text: "y", x: 5, y: 5, color: "yellow", link: null, kind: "note", url: "https://example.org" },
+  ] };
+  p.library = [
+    { id: "lib1", kind: "outfit", text: "a torn blazer", color: "pink" },
+    { id: "lib2", kind: "link", text: "", color: "blue", url: "ftp://nope" },
+    { id: "lib1", kind: "note", text: "duplicate id", color: "yellow" },
+    "junk",
+  ];
+  const v = validateProject(JSON.parse(JSON.stringify(p)));
+  const notes = v.scenes[0].board.notes;
+  assert.equal(notes.length, 4, "the board and every card are kept");
+  assert.equal(notes[0].kind, "prop");
+  assert.equal(notes[1].url, "https://example.org/ref");
+  assert.ok(!("kind" in notes[2]) && !("url" in notes[2]) && !("fromLibrary" in notes[2]), "malformed kind, url and mark are dropped");
+  assert.ok(!("url" in notes[3]), "only a link card has an address");
+  assert.deepEqual(v.library, [{ id: "lib1", kind: "outfit", text: "a torn blazer", color: "pink" }]);
+  const w = validateProject(JSON.parse(JSON.stringify({ ...p, library: "nope" })));
+  assert.equal("library" in w, false);
+  // a plain note is stored exactly as before (no kind field)
+  const fresh = figureOneProject();
+  const plain = addBoardNote(fresh.scenes[0], { text: "hi" });
+  assert.deepEqual(Object.keys(plain).sort(), ["color", "id", "link", "text", "x", "y"]);
+  // library: a copy, marked, and edits don't spread
+  const item = saveToLibrary(fresh, { kind: "prop", text: "a lantern", color: "blue" });
+  const a = addFromLibrary(fresh, fresh.scenes[0], item.id, { x: 10, y: 10 });
+  const b = addFromLibrary(fresh, fresh.scenes[1], item.id);
+  assert.equal(a.kind, "prop"); assert.equal(a.fromLibrary, true); assert.notEqual(a.id, b.id);
+  a.text = "a broken lantern";
+  assert.equal(b.text, "a lantern"); assert.equal(fresh.library[0].text, "a lantern");
+  fresh.library = Array.from({ length: 200 }, (_, i) => ({ id: "l" + i, kind: "note", text: "", color: "yellow" }));
+  assert.throws(() => saveToLibrary(fresh, { text: "one too many" }), /200/);
+});

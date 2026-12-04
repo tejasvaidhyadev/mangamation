@@ -313,3 +313,54 @@ test("board images and notes pinned to a persona reach that persona's AI panels 
   assert.deepEqual(pinnedTo(gate, main).notes, ["Wears a torn sleeve after the fall."]);
   assert.deepEqual(pinnedTo(undefined, main), { notes: [], images: [] });
 });
+
+// ---------------------------------------------------------------- typed board cards (stager space 2)
+const fightProject = () => {
+  const p = figureOneProject();
+  const s = p.scenes.find((x) => x.id === "departure");
+  s.draft = "A and B clash on the road.\n\nThey stop.\n\nA lunges at B.";
+  return p;
+};
+const cardOn = (s, fields) => { s.board ??= { pos: {}, notes: [], images: [] }; s.board.notes ??= []; s.board.notes.push({ id: "n" + s.board.notes.length, text: "", x: 10, y: 10, color: "yellow", link: null, ...fields }); };
+
+test("a Sound effect card letters the scene's action panels instead of the guess; without one nothing changes", () => {
+  const p = fightProject();
+  const s = p.scenes.find((x) => x.id === "departure");
+  const action = () => chapterBeats(p).filter((b) => b.sceneId === "departure" && b.kind === "action");
+  const guessed = action().map((b) => b.sfx);
+  assert.ok(guessed.length >= 2 && guessed.includes("SHHK!"), "the words give an action panel a guessed sound");
+  const before = renderDigest(p);
+  cardOn(s, { kind: "mood", text: "tense" });
+  assert.deepEqual(renderDigest(p), before, "other cards change nothing");
+  cardOn(s, { kind: "sfx", text: "KRAK!" });
+  assert.deepEqual(action().map((b) => b.sfx), guessed.map(() => "KRAK!"));
+  assert.ok(chapterBeats(p).filter((b) => b.kind !== "action" || b.sceneId !== "departure").every((b) => b.sfx !== "KRAK!"), "only this scene's action panels");
+  cardOn(s, { kind: "sfx", text: "  BAM  " });
+  assert.deepEqual(action().map((b) => b.sfx).slice(0, 2), ["KRAK!", "BAM"], "several sound cards take turns");
+  assert.match(renderPages(p).join(""), /KRAK!/);
+});
+
+test("Prop and Outfit pinned to a persona and Place details reach the AI prompts; private kinds never do", async () => {
+  const { artPlan, pinnedTo, placeDetails } = await import("../src/writing/manga-render.js");
+  const p = figureOneProject();
+  const s = p.scenes.find((x) => x.id === "departure");
+  cardOn(s, { kind: "prop", text: "a red umbrella", link: { kind: "persona", id: "pb" } });
+  cardOn(s, { kind: "outfit", text: "a torn blazer", link: { kind: "persona", id: "pa" } });
+  cardOn(s, { kind: "prop", text: "UNPINNED-PROP" });
+  cardOn(s, { kind: "place", text: "paper lanterns over the road" });
+  cardOn(s, { kind: "place", text: "lit windows", link: { kind: "card", id: "background" } });
+  cardOn(s, { kind: "place", text: "PLACE-ON-A-PERSON", link: { kind: "persona", id: "pa" } });
+  for (const k of ["mood", "quote", "link"]) cardOn(s, { kind: k, text: `SECRET-${k}`, link: { kind: "persona", id: "pb" } });
+  cardOn(s, { kind: "sfx", text: "SFX-NOT-A-PROMPT" });
+  assert.deepEqual(pinnedTo(s, "pb").notes, ["Prop: a red umbrella"]);
+  assert.deepEqual(placeDetails(s), ["paper lanterns over the road", "lit windows"]);
+  const plan = artPlan(p);
+  const here = plan.filter((x) => x.sceneId === "departure");
+  assert.ok(here.length);
+  assert.ok(here.filter((x) => x.cast.includes("pb")).every((x) => /- B[^\n]*In this scene: Prop: a red umbrella/.test(x.prompt)));
+  assert.ok(here.filter((x) => x.cast.includes("pa")).every((x) => /- A[^\n]*In this scene: Outfit: a torn blazer/.test(x.prompt)));
+  assert.ok(here.every((x) => /Setting: [^\n]*Details: paper lanterns over the road lit windows/.test(x.prompt)));
+  const all = plan.map((x) => x.prompt).join("\n");
+  for (const secret of ["SECRET-mood", "SECRET-quote", "SECRET-link", "UNPINNED-PROP", "PLACE-ON-A-PERSON", "SFX-NOT-A-PROMPT"]) assert.ok(!all.includes(secret), `${secret} stays out of the prompts`);
+  assert.ok(plan.filter((x) => x.sceneId !== "departure").every((x) => !/lanterns|umbrella|blazer/.test(x.prompt)), "other scenes are untouched");
+});
