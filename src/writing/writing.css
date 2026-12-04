@@ -2096,3 +2096,11 @@ body.w-resizing-y * {
 .w-dlg-flag::before { content: "⚠ "; }
 .w-dlg-foot { justify-content: space-between; align-items: center; margin-top: 6px; }
 .w-dlg-toggle { font-size: 12px; }
+
+/* ------------------------------------------------------------ stager: pinning by dragging */
+.w-pin { touch-action: none; cursor: grab; }
+.w-board.pin-pulling, .w-board.pin-pulling * { cursor: crosshair !important; }
+.w-board.pin-pulling .w-card:hover, .w-board.pin-pulling .w-pchip:hover { box-shadow: 0 0 0 3px var(--w-accent-mid); }
+.w-string.pulling { stroke-dasharray: 5 4; }
+.w-board-banner .w-row { gap: 6px; flex-wrap: wrap; }
+.w-board-banner select { max-width: 200px; font-size: 12.5px; }

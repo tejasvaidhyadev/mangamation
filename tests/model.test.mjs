@@ -286,3 +286,16 @@ test("stager fields are optional; malformed ones are dropped and the project sti
   assert.equal(v.scenes[0].settingLocked, true, "kept through export and import");
   assert.equal("settingLocked" in v.scenes[1], false);
 });
+
+test("an image on the stager can be pinned; a malformed pin is dropped, the board kept", () => {
+  const p = figureOneProject();
+  p.assets = { "asset-img1": { name: "ref.png", data: "data:image/png;base64,iVBORw0KGgo=" } };
+  p.scenes[0].board = { pos: {}, notes: [], images: [
+    { id: "i1", asset: "asset-img1", caption: "B's coat", x: 10, y: 10, link: { kind: "persona", id: "pb" } },
+    { id: "i2", asset: "asset-img1", caption: "", x: 20, y: 20, link: { kind: "nowhere", id: 7 } },
+  ] };
+  const v = validateProject(JSON.parse(JSON.stringify(p)));
+  assert.deepEqual(v.scenes[0].board.images[0].link, { kind: "persona", id: "pb" });
+  assert.equal("link" in v.scenes[0].board.images[1], false);
+  assert.equal(v.scenes[0].board.images.length, 2);
+});

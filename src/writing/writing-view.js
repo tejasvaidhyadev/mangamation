@@ -642,7 +642,8 @@ export function mountWriting(root, api) {
     ensureWriting(p);
     if (st.sceneId && !p.scenes.some((s) => s.id === st.sceneId)) st.sceneId = null;
     if (st.rightSceneId && !p.scenes.some((s) => s.id === st.rightSceneId)) st.rightSceneId = null;
-    if (st.linkFrom && !w.currentScene()?.board?.notes.some((n) => n.id === st.linkFrom)) st.linkFrom = null;
+    const b = w.currentScene()?.board;
+    if (st.linkFrom && ![...(b?.notes || []).map((n) => "note:" + n.id), ...(b?.images || []).map((n) => "img:" + n.id)].includes(st.linkFrom)) st.linkFrom = null;
     if (st.selection) {
       const n = w.viewedNet();
       if (!n || (st.selection.kind === "node" ? !n.personaIds.includes(st.selection.id) : !n.relations.some((r) => r.id === st.selection.id))) st.selection = null;

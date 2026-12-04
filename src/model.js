@@ -844,6 +844,9 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
       const pos = (v) => Array.isArray(v) && v.length === 2 && v.every((n) => number(n, 0, 95));
       const okId = (v) => typeof v === "string" && /^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(v);
       const link = (l) => l === null || l === undefined || (record(l) && ["persona", "card", "note"].includes(l.kind) && text(l.id, 80));
+      // an image's pin (optional) is dropped on its own when malformed
+      if (record(b) && Array.isArray(b.images))
+        for (const i of b.images) if (record(i) && i.link !== undefined && i.link !== null && !link(i.link)) delete i.link;
       const ok =
         record(b) &&
         (b.pos === undefined || (record(b.pos) && Object.entries(b.pos).every(([k, v]) => ["cast", "stage", "background", "action", "dialogue", "notes"].includes(k) && pos(v)))) &&

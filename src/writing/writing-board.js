@@ -330,16 +330,18 @@ export function createBoard(w) {
       const n = s.board.notes.find((x) => "note:" + x.id === key);
       return [
         el("button", { type: "button", class: "w-note-color", title: "Colour", "aria-label": "Change colour", style: { background: NOTE_FILL[NOTE_COLORS[(NOTE_COLORS.indexOf(n.color) + 1) % NOTE_COLORS.length]] }, onclick: () => inScene((sc) => { const x = sc.board.notes.find((q) => q.id === n.id); x.color = NOTE_COLORS[(NOTE_COLORS.indexOf(x.color) + 1) % NOTE_COLORS.length]; }, "Recolour note") }),
-        el("button", { type: "button", class: "w-icon-btn w-pin" + (n.link ? " on" : ""), title: n.link ? "Unpin" : "Pin to a persona or card", "aria-label": n.link ? "Unpin note" : "Pin note", onclick: () => {
-          if (n.link) inScene((sc) => { sc.board.notes.find((q) => q.id === n.id).link = null; }, "Unpin note");
-          else { st.linkFrom = n.id; render(); }
-        } }, "📌"),
-        el("button", { type: "button", class: "w-x", "aria-label": "Delete note", onclick: () => inScene((sc) => { sc.board.notes = sc.board.notes.filter((q) => q.id !== n.id); for (const q of sc.board.notes) if (q.link?.kind === "note" && q.link.id === n.id) q.link = null; }, "Delete note") }, "×"),
+        pinButton(key, n.link),
+        el("button", { type: "button", class: "w-x", "aria-label": "Delete note", onclick: () => inScene((sc) => { sc.board.notes = sc.board.notes.filter((q) => q.id !== n.id); for (const q of [...sc.board.notes, ...sc.board.images]) if (q.link?.kind === "note" && q.link.id === n.id) q.link = null; }, "Delete note") }, "×"),
       ];
     }
     if (key.startsWith("img:")) {
       const id = key.slice(4);
-      return [el("button", { type: "button", class: "w-x", "aria-label": "Remove image", onclick: () => inScene((sc) => { sc.board.images = sc.board.images.filter((q) => q.id !== id); }, "Remove image") }, "×")];
+      const img = s.board.images.find((x) => x.id === id);
+      return [pinButton(key, img?.link),
+        el("button", { type: "button", class: "w-x", "aria-label": "Remove image", onclick: () => inScene((sc) => {
+          sc.board.images = sc.board.images.filter((q) => q.id !== id);
+          for (const q of [...sc.board.notes, ...sc.board.images]) if (q.link?.kind === "card" && q.link.id === key) q.link = null;
+        }, "Remove image") }, "×")];
     }
     return [];
   }
@@ -364,7 +366,7 @@ export function createBoard(w) {
     if (k === "dialogue") return JSON.stringify([s.dialogue || "", !!st.dialogueAsText, st.newDialogue?.sceneId === s.id, s.cast, p.personas.map((q) => [q.id, q.name])]);
     if (k === "action") return s[k] || "";
     if (k.startsWith("note:")) return JSON.stringify([spec.item.text, spec.item.color, spec.item.link]);
-    return JSON.stringify([spec.item.asset, spec.item.caption, !!p.assets?.[spec.item.asset]]);
+    return JSON.stringify([spec.item.asset, spec.item.caption, !!p.assets?.[spec.item.asset], spec.item.link || null]);
   }
   function buildCard(spec, s, net) {
     const k = spec.key;
@@ -402,8 +404,9 @@ export function createBoard(w) {
     sketchBtn.setAttribute("aria-pressed", String(!!st.sketching));
     clearBtn.disabled = !s.strokes.length;
     clearBtn.hidden = !st.sketching;
+    if (st.linkFrom && !itemOf(s, st.linkFrom)) st.linkFrom = null;
     banner.hidden = !st.linkFrom;
-    if (st.linkFrom) banner.replaceChildren(el("span", {}, "Tap a persona or a card to pin this note to it."), el("button", { type: "button", class: "w-btn w-small", onclick: () => { st.linkFrom = null; render(); } }, "Cancel"));
+    if (st.linkFrom) banner.replaceChildren(...linkBanner(s));
     // board size: at least a sheet the six cards fit on; scroll for the rest
     const W = Math.max(560, scroll.clientWidth);
     const H = Math.max(760, scroll.clientHeight);
@@ -427,7 +430,7 @@ export function createBoard(w) {
         cards.set(spec.key, c);
       }
       Object.assign(c.style, { left: spec.pos[0] + "%", top: spec.pos[1] + "%", width: (spec.key.startsWith("img:") ? cw * 0.95 : cw) + "px" });
-      c.classList.toggle("link-source", st.linkFrom && spec.key === "note:" + st.linkFrom);
+      c.classList.toggle("link-source", !!st.linkFrom && spec.key === st.linkFrom);
     }
     board.prepend(links);
     board.appendChild(sketch);
@@ -451,9 +454,9 @@ export function createBoard(w) {
     if (!s?.board) return;
     links.setAttribute("width", board.clientWidth);
     links.setAttribute("height", board.clientHeight);
-    for (const n of s.board.notes) {
+    for (const [key, n] of [...s.board.notes.map((x) => ["note:" + x.id, x]), ...s.board.images.map((x) => ["img:" + x.id, x])]) {
       if (!n.link) continue;
-      const from = cards.get("note:" + n.id);
+      const from = cards.get(key);
       const to = n.link.kind === "persona" ? board.querySelector(`[data-persona="${CSS.escape(n.link.id)}"]`) : cards.get((n.link.kind === "note" ? "note:" : "") + n.link.id);
       if (!from || !to) continue;
       const a = centerOf(from), b = centerOf(to);
@@ -463,6 +466,97 @@ export function createBoard(w) {
         svg("circle", { cx: a.x, cy: a.y, r: 5, class: "w-pinhead" }),
         svg("circle", { cx: b.x, cy: b.y, r: 5, class: "w-pinhead" }));
     }
+    if (pinDrag?.moved) {
+      // the string being pulled from a 📌 to the pointer
+      const a = centerOf(pinDrag.card), b = pinDrag.at;
+      links.append(svg("path", { d: `M${a.x} ${a.y}Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 + 20} ${b.x} ${b.y}`, class: "w-string pulling" }),
+        svg("circle", { cx: a.x, cy: a.y, r: 5, class: "w-pinhead" }), svg("circle", { cx: b.x, cy: b.y, r: 6, class: "w-pinhead" }));
+    }
+  }
+
+  // ---------------------------------------------------------------- pinning without a mode
+  // Drag from 📌 to a persona or card and let go to pin there; let go anywhere
+  // else and nothing happens. A tap on 📌 (or Enter) starts tap-then-tap pinning,
+  // with a list of targets for the keyboard; Escape or a tap elsewhere cancels.
+  const itemOf = (s, key) => key.startsWith("note:") ? s.board?.notes.find((q) => "note:" + q.id === key) : s.board?.images.find((q) => "img:" + q.id === key);
+  const targetLink = (fromKey, node) => {
+    const persona = node?.closest?.("[data-persona]");
+    if (persona) return { kind: "persona", id: persona.dataset.persona };
+    const k = node?.closest?.("[data-ckey]")?.dataset.ckey;
+    if (!k || k === fromKey) return null;
+    return k.startsWith("note:") ? { kind: "note", id: k.slice(5) } : { kind: "card", id: k };
+  };
+  function pin(fromKey, link) {
+    inScene((sc) => { const x = itemOf(sc, fromKey); if (x) x.link = link; }, fromKey.startsWith("img:") ? "Pin image" : "Pin note");
+  }
+  function cancelPin() {
+    if (!st.linkFrom) return;
+    st.linkFrom = null;
+    render();
+    api.notify("Pin cancelled.");
+  }
+  let pinDrag = null, pinDragged = false;
+  function pinButton(key, linked) {
+    const what = key.startsWith("img:") ? "image" : "note";
+    const b = el("button", { type: "button", class: "w-icon-btn w-pin" + (linked ? " on" : ""), "data-pin": key,
+      title: linked ? "Unpin" : "Drag to a persona or card to pin it there, or tap, then tap the target",
+      "aria-label": linked ? `Unpin ${what}` : `Pin ${what}` }, "📌");
+    b.addEventListener("click", () => {
+      if (pinDragged) { pinDragged = false; return; }
+      if (linked) { inScene((sc) => { const x = itemOf(sc, key); if (x) x.link = null; }, `Unpin ${what}`); return; }
+      st.linkFrom = st.linkFrom === key ? null : key;
+      render();
+      if (st.linkFrom) requestAnimationFrame(() => banner.querySelector("select")?.focus());
+    });
+    if (linked) return b;
+    b.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      b.setPointerCapture(e.pointerId);
+      pinDrag = { key, card: b.closest("[data-ckey]"), sx: e.clientX, sy: e.clientY, moved: false, at: null };
+    });
+    b.addEventListener("pointermove", (e) => {
+      if (!pinDrag) return;
+      if (!pinDrag.moved && Math.hypot(e.clientX - pinDrag.sx, e.clientY - pinDrag.sy) < 6) return;
+      pinDrag.moved = true;
+      const r = board.getBoundingClientRect();
+      pinDrag.at = { x: e.clientX - r.left, y: e.clientY - r.top };
+      board.classList.add("pin-pulling");
+      drawLinks();
+    });
+    const end = (e) => {
+      const d = pinDrag;
+      pinDrag = null;
+      board.classList.remove("pin-pulling");
+      if (!d?.moved) return;
+      pinDragged = true; // the click that follows is not a tap
+      setTimeout(() => { pinDragged = false; }, 0);
+      const link = e.type === "pointerup" ? targetLink(d.key, document.elementFromPoint(e.clientX, e.clientY)) : null;
+      if (link) pin(d.key, link); else drawLinks();
+    };
+    b.addEventListener("pointerup", end);
+    b.addEventListener("pointercancel", end);
+    return b;
+  }
+  function linkBanner(s) {
+    const p = api.project;
+    const from = st.linkFrom;
+    const options = [
+      ...s.cast.map((id) => [`persona:${id}`, `Persona: ${p.personas.find((x) => x.id === id)?.name || "?"}`]),
+      ...BOARD_CARDS.map((k) => [`card:${k}`, `Card: ${TITLES[k]}`]),
+      ...(s.board?.notes || []).filter((n) => "note:" + n.id !== from).map((n, i) => [`note:${n.id}`, `Note ${i + 1}: ${n.text.slice(0, 24) || "(empty)"}`]),
+      ...(s.board?.images || []).filter((n) => "img:" + n.id !== from).map((n, i) => [`card:img:${n.id}`, `Image ${i + 1}: ${n.caption.slice(0, 24) || "(no caption)"}`]),
+    ];
+    const sel = el("select", { "aria-label": "Pin to" }, ...options.map(([v, t]) => el("option", { value: v }, t)));
+    const go = () => {
+      const [kind, ...rest] = sel.value.split(":");
+      st.linkFrom = null;
+      pin(from, { kind, id: rest.join(":") });
+    };
+    sel.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } if (e.key === "Escape") cancelPin(); });
+    return [el("span", {}, `Tap a persona or a card to pin this ${from.startsWith("img:") ? "image" : "note"} to it, or choose:`),
+      el("span", { class: "w-row" }, sel,
+        el("button", { type: "button", class: "w-btn w-small w-primary", onclick: go }, "Pin"),
+        el("button", { type: "button", class: "w-btn w-small", onclick: cancelPin }, "Cancel"))];
   }
 
   // ---------------------------------------------------------------- sketch
@@ -470,14 +564,14 @@ export function createBoard(w) {
     sketch.replaceChildren(...s.strokes.map((st2) => svg("polyline", { points: st2.map((pt) => pt.join(",")).join(" "), class: "w-stroke" })));
   }
   let stroke = null;
-  sketch.addEventListener("pointerdown", (e) => {
-    if (!st.sketching) return;
+  function startStroke(e) {
     e.preventDefault();
     sketch.setPointerCapture(e.pointerId);
     stroke = { pts: [], el: svg("polyline", { class: "w-stroke" }) };
     sketch.appendChild(stroke.el);
     addPoint(e);
-  });
+  }
+  sketch.addEventListener("pointerdown", (e) => { if (st.sketching) startStroke(e); });
   function addPoint(e) {
     const r = board.getBoundingClientRect();
     const pt = [round1(Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100))), round1(Math.min(100, Math.max(0, ((e.clientY - r.top) / r.height) * 100)))];
@@ -486,6 +580,7 @@ export function createBoard(w) {
     stroke.el.setAttribute("points", stroke.pts.map((q) => q.join(",")).join(" "));
   }
   sketch.addEventListener("pointermove", (e) => { if (stroke && stroke.pts.length < 3000) addPoint(e); });
+  sketch.addEventListener("pointercancel", () => { stroke?.el.remove(); stroke = null; });
   sketch.addEventListener("pointerup", () => {
     if (!stroke) return;
     const pts = stroke.pts;
@@ -498,20 +593,16 @@ export function createBoard(w) {
   board.addEventListener("pointerdown", (e) => {
     if (st.sketching) return;
     if (st.linkFrom) {
-      const persona = e.target.closest("[data-persona]");
-      const card = e.target.closest("[data-ckey]");
+      if (e.target.closest(`[data-pin="${CSS.escape(st.linkFrom)}"]`)) return; // its own 📌 toggles
       const from = st.linkFrom;
-      st.linkFrom = null;
-      if (persona) { e.preventDefault(); inScene((s) => { s.board.notes.find((q) => q.id === from).link = { kind: "persona", id: persona.dataset.persona }; }, "Pin note"); return; }
-      if (card && card.dataset.ckey !== "note:" + from) {
-        e.preventDefault();
-        const k = card.dataset.ckey;
-        inScene((s) => { s.board.notes.find((q) => q.id === from).link = k.startsWith("note:") ? { kind: "note", id: k.slice(5) } : { kind: "card", id: k }; }, "Pin note");
-        return;
-      }
-      render();
+      const link = targetLink(from, e.target);
+      e.preventDefault();
+      if (link) { st.linkFrom = null; pin(from, link); } else cancelPin();
       return;
     }
+    // A stylus draws on empty board without switching to Sketch; fingers and the
+    // mouse keep scrolling and dragging. Never on a card, button or field.
+    if (e.pointerType === "pen" && !e.target.closest("[data-ckey],button,input,select,textarea,a")) { startStroke(e); return; }
     const handle = e.target.closest("[data-handle]");
     if (!handle || e.target.closest("button,input,select,textarea")) return;
     const card = handle.closest("[data-ckey]");
@@ -560,11 +651,13 @@ export function createBoard(w) {
       s.cast = s.cast.filter((x) => x !== id);
       s.placements = s.placements.filter((v) => v.id !== id);
       for (const panel of s.panels) { if (panel.cast) panel.cast = panel.cast.filter((x) => x !== id); if (panel.focus === id) panel.focus = s.cast[0] || ""; }
-      for (const n of s.board?.notes || []) if (n.link?.kind === "persona" && n.link.id === id) n.link = null;
+      for (const n of [...(s.board?.notes || []), ...(s.board?.images || [])]) if (n.link?.kind === "persona" && n.link.id === id) n.link = null;
     }, "Remove persona from scene");
   }
 
   const resize = new ResizeObserver(() => { if (st.leftMode === "stager" && !root.contains(document.activeElement)) render(); });
   resize.observe(scroll);
-  return { el: root, render, destroy: () => resize.disconnect() };
+  const onEscape = (e) => { if (e.key === "Escape" && st.linkFrom && root.isConnected) cancelPin(); };
+  document.addEventListener("keydown", onEscape);
+  return { el: root, render, destroy: () => { resize.disconnect(); document.removeEventListener("keydown", onEscape); } };
 }
