@@ -285,3 +285,27 @@ test("renaming a persona updates Name: prefixes in dialogue in the same step", (
   assert.match(s.dialogue, /^Rin: Thank you/);
   assert.equal(dialogueRows(p, s)[0].speakerId, "pb");
 });
+
+test("onion skin: the previous scene's shared people, and carrying their positions over", async () => {
+  const { previousStage, carryOverPositions, stagePlace } = await import("../src/writing/writing-model.js");
+  const { figureOneProject } = await import("../src/model.js");
+  const p = figureOneProject();
+  const [first, second] = [...p.scenes].sort((a, b) => a.start - b.start);
+  assert.equal(previousStage(p, first.id), null, "the first scene has none");
+  const prev = previousStage(p, second.id);
+  assert.equal(prev.scene.id, first.id);
+  assert.deepEqual(prev.shared, second.cast.filter((id) => first.cast.includes(id)));
+  assert.ok(prev.shared.length >= 1);
+  const id = prev.shared[0];
+  first.placements = first.placements.filter((v) => v.id !== id);
+  const i = first.cast.indexOf(id);
+  assert.deepEqual(previousStage(p, second.id).places.find((v) => v.id === id), { id, x: ((i + 1) * 100) / (first.cast.length + 1), y: 50 }, "someone never dragged stands in their default spot");
+  first.placements.push({ id, x: 12, y: 80, scale: 1 });
+  const before = JSON.stringify(p.scenes.filter((s) => s.id !== second.id));
+  const n = carryOverPositions(p, second.id);
+  assert.ok(n >= 1);
+  assert.deepEqual(stagePlace(second, id), { x: 12, y: 80 });
+  for (const s of prev.shared) assert.deepEqual(stagePlace(second, s), stagePlace(first, s));
+  assert.equal(JSON.stringify(p.scenes.filter((s) => s.id !== second.id)), before, "only this scene changes");
+  assert.equal(carryOverPositions(p, second.id), 0, "a second time moves nobody");
+});

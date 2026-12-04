@@ -582,6 +582,39 @@ export function setSceneTitle(p, sceneId, title) {
   return true;
 }
 
+// ------------------------------------------------------------------ onion skin
+/** Where a persona stands on a scene's stage: their placement, or the default spot for their place in the cast. */
+export function stagePlace(scene, id) {
+  const v = scene.placements.find((x) => x.id === id);
+  if (v) return { x: v.x, y: v.y };
+  const i = Math.max(0, scene.cast.indexOf(id));
+  return { x: ((i + 1) * 100) / (scene.cast.length + 1), y: 50 };
+}
+/** The scene just before this one in story time, the people both share, and where they stood there. */
+export function previousStage(p, sceneId) {
+  const order = scenesByTime(p);
+  const i = order.findIndex((s) => s.id === sceneId);
+  if (i <= 0) return null;
+  const here = order[i], prev = order[i - 1];
+  const shared = here.cast.filter((id) => prev.cast.includes(id));
+  return { scene: prev, shared, places: shared.map((id) => ({ id, ...stagePlace(prev, id) })) };
+}
+/** Stand the people this scene shares with the one before where they stood there. Returns how many moved. */
+export function carryOverPositions(p, sceneId) {
+  const s = p.scenes.find((x) => x.id === sceneId);
+  const prev = s && previousStage(p, sceneId);
+  if (!prev) return 0;
+  let n = 0;
+  for (const v of prev.places) {
+    const now = stagePlace(s, v.id);
+    if (now.x === v.x && now.y === v.y) continue;
+    const mine = s.placements.find((x) => x.id === v.id);
+    if (mine) { mine.x = v.x; mine.y = v.y; } else s.placements.push({ id: v.id, x: v.x, y: v.y, scale: 1 });
+    n++;
+  }
+  return n;
+}
+
 // ------------------------------------------------------------------ stager board
 // The stager is a collage board per scene, kept in scene.board: where its cards
 // sit (percent of the board), sticky notes, reference images and the pins that
@@ -590,7 +623,7 @@ export function setSceneTitle(p, sceneId, title) {
 // so the stager, the draft and the manga read the same thing.
 export const NOTE_COLORS = ["yellow", "pink", "blue", "green"];
 export const BOARD_CARDS = ["cast", "stage", "background", "action", "dialogue", "notes"];
-export const BOARD_LAYOUT = { cast: [2, 2], stage: [35, 2], background: [68, 2], action: [2, 38], dialogue: [35, 38], notes: [68, 38] };
+export const BOARD_LAYOUT = { cast: [2, 2], stage: [35, 2], background: [68, 2], action: [2, 46], dialogue: [35, 46], notes: [68, 46] };
 export function ensureBoard(scene) {
   if (!scene.board || typeof scene.board !== "object") scene.board = {};
   scene.board.notes ??= [];

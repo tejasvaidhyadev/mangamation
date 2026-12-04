@@ -13,7 +13,7 @@ import { lookOf, palette, toneDefs, bust, setting as drawSetting } from "./manga
 import { explainShots, SHOT_LABELS, settingReason, chapterBeats, nearer, renderScenePanels } from "./manga-render.js";
 import {
   isMutual, netName, round1, sceneEnd, ensureBoard, addBoardNote, addBoardImage, writeActionIntoDraft,
-  NOTE_COLORS, nodeLabel, pruneWriting, BOARD_CARDS, cardPos, dialogueRows, setDialogueRow,
+  NOTE_COLORS, nodeLabel, pruneWriting, BOARD_CARDS, cardPos, dialogueRows, setDialogueRow, stagePlace, previousStage, carryOverPositions,
 } from "./writing-model.js";
 
 const NOTE_FILL = { yellow: "#fff3a6", pink: "#ffd9e3", blue: "#d8ecff", green: "#dcf5d3" };
@@ -167,7 +167,7 @@ export function createBoard(w) {
     s.cast.forEach((id, i) => {
       const q = p.personas.find((x) => x.id === id);
       if (!q) return;
-      const pl = s.placements.find((v) => v.id === id) || { x: ((i + 1) * 100) / (s.cast.length + 1), y: 50 };
+      const pl = stagePlace(s, id);
       const face = s.expressions?.[id];
       const where = ahead ? (ahead === id ? ", in front" : ", further back") : "";
       const tok = el("div", { class: "w-token faced" + (ahead === id ? " ahead" : ""), "data-token": id, role: "button", tabindex: "0", "aria-haspopup": "dialog", "aria-label": `${q.name} on stage${where}${face ? `, ${FACE_NAMES[face].toLowerCase()}` : ""}. Enter for face and lines; arrows move.`, style: { left: pl.x + "%", top: pl.y + "%", borderColor: q.color, background: q.color + "26" } },
@@ -213,7 +213,25 @@ export function createBoard(w) {
       box.appendChild(tok);
     });
     if (!s.cast.length) box.appendChild(el("span", { class: "w-stage-label" }, "Add personas to stage them"));
-    return [box];
+    // onion skin: where the people this scene shares with the one before stood there
+    const prev = previousStage(api.project, s.id);
+    if (!prev?.shared.length) return [box];
+    const nm = (id) => api.project.personas.find((q) => q.id === id)?.name || "?";
+    if (st.showPrevious) {
+      for (const v of prev.places) {
+        const ghost = el("div", { class: "w-token ghost", "aria-hidden": "true", style: { left: v.x + "%", top: v.y + "%" } }, nm(v.id).slice(0, 2));
+        box.insertBefore(ghost, box.querySelector(".w-token"));
+      }
+    }
+    const moves = prev.places.filter((v) => { const now = stagePlace(s, v.id); return now.x !== v.x || now.y !== v.y; }).length;
+    const show = el("button", { type: "button", class: "w-btn w-small", "aria-pressed": String(!!st.showPrevious), onclick: () => { st.showPrevious = !st.showPrevious; cards.get("stage")?.removeAttribute("data-sig"); render(); } }, "Show previous scene");
+    const carry = el("button", { type: "button", class: "w-btn w-small", disabled: !moves, title: moves ? "" : "They already stand where they did", onclick: () => {
+      let n = 0;
+      inScene((sc, p) => { n = carryOverPositions(p, sc.id); }, "Carry over positions");
+      api.notify(n ? `${n === 1 ? "1 person stands" : `${n} people stand`} where they did in “${prev.scene.title}”. Undo puts them back.` : "They already stand where they did.");
+    } }, "Carry over positions");
+    return [box, el("div", { class: "w-row w-stage-prev" }, show, carry),
+      st.showPrevious ? el("p", { class: "w-hint" }, `Dashed: where ${prev.shared.map(nm).join(" and ")} stood in “${prev.scene.title}”.`) : null];
   }
   function faceHTML(persona, id, emotion) {
     const pid = "fc" + id.replace(/\W/g, "").slice(-10) + emotion;
@@ -439,7 +457,7 @@ export function createBoard(w) {
     const p = api.project;
     const k = spec.key;
     if (k === "cast") return JSON.stringify([s.cast, net.id, net.personaIds, net.relations.map((r) => [r.from, r.to, r.label]), s.cast.map((id) => { const q = p.personas.find((x) => x.id === id); return q && [q.name, q.hair, q.color, q.description]; })]);
-    if (k === "stage") return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name), s.expressions || null, s.background]);
+    if (k === "stage") { const prev = previousStage(p, s.id); return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name), s.expressions || null, s.background, !!st.showPrevious, prev && [prev.scene.title, prev.places]]); }
     if (k === "background") return JSON.stringify([s.background, s.settingLocked === true, s.notes, s.draft]);
     if (k === "notes") return JSON.stringify([s.notes || "", p.personas.map((q) => q.name)]);
     if (k === "dialogue") return JSON.stringify([s.dialogue || "", !!st.dialogueAsText, st.newDialogue?.sceneId === s.id, s.cast, p.personas.map((q) => [q.id, q.name])]);

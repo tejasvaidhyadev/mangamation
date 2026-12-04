@@ -2244,3 +2244,17 @@ body.w-resizing-y * {
   margin: 4px 0 0;
   font-size: 11px;
 }
+/* Stager G: onion skin of the previous scene */
+.w-token.ghost {
+  border: 2px dashed var(--w-muted);
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--w-muted);
+  opacity: 0.8;
+  pointer-events: none;
+  cursor: default;
+}
+.w-stage-prev {
+  margin-top: 6px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
