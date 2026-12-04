@@ -278,3 +278,38 @@ test("the stager's panel strip draws just this scene's panels, as the manga does
   assert.ok(renderScenePanels(p, gate.id).length >= n);
   assert.deepEqual(renderScenePanels(p, "no-such-scene"), []);
 });
+
+test("board images and notes pinned to a persona reach that persona's AI panels in the scene; unpinned ones don't", async () => {
+  const { artPlan, referenceFor, pinnedTo } = await import("../src/writing/manga-render.js");
+  const p = exampleProject();
+  initializeSync(p);
+  const plan0 = artPlan(p);
+  // a panel whose main character was already in an earlier panel
+  const item = plan0.find((x, i) => x.main && plan0.slice(0, i).some((y) => y.cast.includes(x.main)));
+  const gate = p.scenes.find((s) => s.id === item.sceneId);
+  const main = item.main, name = p.personas.find((x) => x.id === main).name;
+  p.assets ??= {};
+  p.assets["asset-earlier"] = { name: "AI.webp", data: "data:image/webp;base64,EARLIER" };
+  p.assets["asset-pinned"] = { name: "ref.png", data: "data:image/png;base64,PINNED" };
+  // an earlier AI panel of the same person is the reference …
+  const earlier = plan0.find((x) => x.key !== item.key && x.cast.includes(main) && plan0.indexOf(x) < plan0.indexOf(item));
+  p.scenes.find((s) => s.id === earlier.sceneId).mangaArt = { [earlier.key]: "asset-earlier" };
+  assert.equal(referenceFor(p, artPlan(p), item), "data:image/webp;base64,EARLIER");
+  // … unless an image is pinned to them on this scene's board
+  gate.board = { pos: {}, notes: [], images: [{ id: "i1", asset: "asset-pinned", caption: "", x: 10, y: 10, link: { kind: "persona", id: main } }] };
+  assert.equal(referenceFor(p, artPlan(p), item), "data:image/png;base64,PINNED");
+  gate.board.images[0].link = { kind: "card", id: "action" };
+  assert.equal(referenceFor(p, artPlan(p), item), "data:image/webp;base64,EARLIER", "pinned to a card: not used");
+  // notes: a pinned note joins the persona's description in this scene's prompts only
+  gate.board.notes = [
+    { id: "n1", text: "Wears a torn sleeve after the fall.", x: 5, y: 5, color: "yellow", link: { kind: "persona", id: main } },
+    { id: "n2", text: "SECRET private idea", x: 5, y: 5, color: "pink", link: null },
+  ];
+  const plan = artPlan(p);
+  const here = plan.filter((x) => x.sceneId === gate.id && x.cast.includes(main));
+  assert.ok(here.length && here.every((x) => x.prompt.includes(`- ${name}`) && x.prompt.includes("In this scene: Wears a torn sleeve after the fall.")));
+  assert.ok(plan.filter((x) => x.sceneId !== gate.id).every((x) => !x.prompt.includes("torn sleeve")), "other scenes don't get it");
+  assert.ok(plan.every((x) => !x.prompt.includes("SECRET")), "an unpinned note stays private");
+  assert.deepEqual(pinnedTo(gate, main).notes, ["Wears a torn sleeve after the fall."]);
+  assert.deepEqual(pinnedTo(undefined, main), { notes: [], images: [] });
+});

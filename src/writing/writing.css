@@ -2239,3 +2239,8 @@ body.w-resizing-y * {
   width: auto;
   border: 1px solid var(--w-soft-line);
 }
+/* Stager F: what a pinned note or image does for the panels */
+.w-pin-use {
+  margin: 4px 0 0;
+  font-size: 11px;
+}

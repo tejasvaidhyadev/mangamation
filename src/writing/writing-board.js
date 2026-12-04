@@ -376,17 +376,32 @@ export function createBoard(w) {
     const add = el("button", { type: "button", class: "w-btn w-small", onclick: () => w.addDialogueLine(s.cast[0] || "") }, "+ Line");
     return [list, el("div", { class: "w-row w-dlg-foot" }, add, dialogueToggle())];
   }
-  function noteBody(n) {
+  // What a note or image does for the manga: only one pinned to a persona reaches the
+  // panels (the AI prompts and reference picture); say so on the card.
+  let beatsMemo = null;
+  const sceneBeats = (s) => (beatsMemo ??= chapterBeats(api.project)).filter((b) => b.sceneId === s.id);
+  function pinUse(s, item, isImage) {
+    const link = item?.link;
+    if (!link) return "Private, not used in panels";
+    if (link.kind !== "persona") return "Pinned to a card, not used in panels";
+    const who = api.project.personas.find((q) => q.id === link.id)?.name || "?";
+    if (!isImage && !String(item.text || "").trim()) return `Pinned to ${who}; write something to use it in panels`;
+    const n = sceneBeats(s).filter((b) => (isImage ? b.cast[0] === link.id : b.cast.includes(link.id))).length;
+    const what = isImage ? `as ${who}'s reference picture` : `with ${who}'s description`;
+    return n ? `Used in ${n} panel${n === 1 ? "" : "s"}, ${what} when drawn with AI` : `Pinned to ${who}, who is in no panel of this scene yet`;
+  }
+  const useLine = (s, item, isImage) => el("p", { class: "w-hint w-pin-use" }, pinUse(s, item, isImage));
+  function noteBody(n, s) {
     const ta = el("textarea", { class: "w-card-text", rows: 3, maxlength: 2000, placeholder: "A detail that belongs to this scene…" });
     ta.value = n.text;
     ta.addEventListener("change", () => inScene((s) => { const x = s.board?.notes.find((q) => q.id === n.id); if (x) x.text = ta.value.slice(0, 2000); }, "Edit note"));
-    return [ta];
+    return [ta, useLine(s, n, false)];
   }
-  function imageBody(img) {
+  function imageBody(img, s) {
     const asset = api.project.assets?.[img.asset];
     const cap = el("input", { class: "w-card-caption", value: img.caption || "", maxlength: 300, placeholder: "Caption", "aria-label": "Image caption" });
     cap.addEventListener("change", () => inScene((s) => { const x = s.board?.images.find((q) => q.id === img.id); if (x) x.caption = cap.value.slice(0, 300); }, "Edit caption"));
-    return [asset ? el("img", { src: asset.data, alt: img.caption || "Reference image", draggable: "false" }) : el("p", { class: "w-hint" }, "Image missing"), cap];
+    return [asset ? el("img", { src: asset.data, alt: img.caption || "Reference image", draggable: "false" }) : el("p", { class: "w-hint" }, "Image missing"), cap, useLine(s, img, true)];
   }
 
   function headActions(key, s) {
@@ -429,8 +444,8 @@ export function createBoard(w) {
     if (k === "notes") return JSON.stringify([s.notes || "", p.personas.map((q) => q.name)]);
     if (k === "dialogue") return JSON.stringify([s.dialogue || "", !!st.dialogueAsText, st.newDialogue?.sceneId === s.id, s.cast, p.personas.map((q) => [q.id, q.name])]);
     if (k === "action") return s[k] || "";
-    if (k.startsWith("note:")) return JSON.stringify([spec.item.text, spec.item.color, spec.item.link]);
-    return JSON.stringify([spec.item.asset, spec.item.caption, !!p.assets?.[spec.item.asset], spec.item.link || null]);
+    if (k.startsWith("note:")) return JSON.stringify([spec.item.text, spec.item.color, spec.item.link, pinUse(s, spec.item, false)]);
+    return JSON.stringify([spec.item.asset, spec.item.caption, !!p.assets?.[spec.item.asset], spec.item.link || null, pinUse(s, spec.item, true)]);
   }
   function buildCard(spec, s, net) {
     const k = spec.key;
@@ -445,14 +460,15 @@ export function createBoard(w) {
     else if (k === "action") body = textBody("action", s, "What happens in this scene?", 4);
     else if (k === "dialogue") body = st.dialogueAsText ? [...textBody("dialogue", s, "One line per balloon, e.g. B: Let’s go.", 3), dialogueToggle()] : dialogueBody(s);
     else if (k === "notes") body = textBody("notes", s, "A shot or a detail for the panels, e.g. close-up of hands", 2);
-    else if (kind === "note") body = noteBody(spec.item);
-    else body = imageBody(spec.item);
+    else if (kind === "note") body = noteBody(spec.item, s);
+    else body = imageBody(spec.item, s);
     const card = el("div", { class: `w-card k-${kind}`, "data-ckey": k }, head, el("div", { class: "w-card-body" }, ...body));
     if (kind === "note") { card.style.background = NOTE_FILL[spec.item.color] || NOTE_FILL.yellow; card.style.transform = `rotate(${tilt(spec.item.id)}deg)`; }
     if (kind === "image") card.style.transform = `rotate(${tilt(spec.item.id) * 1.5}deg)`;
     return card;
   }
   function render() {
+    beatsMemo = null;
     const p = api.project;
     const s = scene();
     empty.hidden = !!s;

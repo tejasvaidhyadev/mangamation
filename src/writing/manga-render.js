@@ -939,6 +939,32 @@ export function renderPages(project, { rtl = true, layout = "pages", art = true 
   Object.defineProperty(out, "scenes", { value: pages.map((pg) => [...new Set(pg.cells.map((c) => c.beat.sceneId))]) });
   return out;
 }
+/** The notes (their words) and images on a scene's board that are pinned to one persona. */
+export function pinnedTo(scene, personaId) {
+  const mine = (xs) => (Array.isArray(xs) ? xs : []).filter((x) => x?.link?.kind === "persona" && x.link.id === personaId);
+  return {
+    notes: mine(scene?.board?.notes).map((n) => String(n.text || "").trim()).filter(Boolean),
+    images: mine(scene?.board?.images),
+  };
+}
+/**
+ * The picture sent along with an AI panel so its main character keeps their design:
+ * an image pinned to that persona on this scene's board first, else the last AI
+ * panel before it that shows them. Returns an image data URL, or null.
+ */
+export function referenceFor(project, plan, item) {
+  if (!item?.main) return null;
+  const scene = project.scenes.find((s) => s.id === item.sceneId);
+  const pinned = pinnedTo(scene, item.main).images.find((i) => project.assets?.[i.asset]);
+  if (pinned) return project.assets[pinned.asset].data;
+  for (const x of plan) {
+    if (x.key === item.key) break;
+    const asset = project.scenes.find((s) => s.id === x.sceneId)?.mangaArt?.[x.key];
+    if (asset && x.cast.includes(item.main) && project.assets?.[asset]) return project.assets[asset].data;
+  }
+  return null;
+}
+
 /** What each kind of panel is called, for labels. */
 export const PANEL_NAMES = { ...SHOT_LABELS, establish: "Establishing", setting: "Setting", away: "Walking away", action: "Action", reveal: "Reveal", caption: "Caption" };
 /**
@@ -1047,10 +1073,13 @@ export function artPlan(project, { rtl = true } = {}) {
         action: `Dynamic action shot of ${list}, strong diagonals and speed lines, tilted camera.`,
         reveal: `Dramatic reveal: ${b.newcomer ? name(b.newcomer) : "a stranger"} appears ${b.shadow ? "as a dark silhouette with glinting eyes" : "with a menacing look"}, focus lines; ${b.cast.filter((id) => id !== b.newcomer).map(name).join(" and ") || "the others"} react in shock in the foreground.`,
       }[b.kind] || `Panel showing ${list || place}.`;
+      const scene = project.scenes.find((x) => x.id === b.sceneId);
       const people = b.cast.map((id) => {
         const p = project.personas.find((x) => x.id === id);
         const lk = looks.get(id);
-        return p ? `- ${p.name}${p.role ? ` (${p.role})` : ""}: ${(p.description || "").trim()} Look: ${HAIR[lk.hair]}, ${TONE[lk.hairTone]} hair${lk.scarf ? ", a scarf" : ""}${lk.coat ? ", a coat" : ""}${lk.glasses ? ", glasses" : ""}.`.replace(/\s+/g, " ") : "";
+        // notes pinned to this persona on the scene's board go along with their definition
+        const pinned = pinnedTo(scene, id).notes;
+        return p ? `- ${p.name}${p.role ? ` (${p.role})` : ""}: ${(p.description || "").trim()} Look: ${HAIR[lk.hair]}, ${TONE[lk.hairTone]} hair${lk.scarf ? ", a scarf" : ""}${lk.coat ? ", a coat" : ""}${lk.glasses ? ", glasses" : ""}.${pinned.length ? ` In this scene: ${pinned.join(" ")}` : ""}`.replace(/\s+/g, " ") : "";
       }).filter(Boolean);
       const moment = [b.text || "", ...b.dialogue.map((d) => `${name(d.speakerId)} says “${d.text}” (do not draw any words).`)].filter(Boolean).join(" ");
       const prompt = [

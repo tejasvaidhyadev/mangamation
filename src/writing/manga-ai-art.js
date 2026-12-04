@@ -1,12 +1,13 @@
 // AI artwork for the Writing view's manga: the panels are drawn by the image model
 // directly in the browser (your own OpenAI key), one at a
 // time. Each prompt carries the panel's shot, moment and setting and every
-// character's definition; an earlier AI panel of the same character goes along as a
-// reference so faces, hair and clothes stay the same. Lettering stays editable on top.
+// character's definition (with notes pinned to them on the scene's board); an image
+// pinned to the main character on the board, or else an earlier AI panel of them,
+// goes along as a reference so faces, hair and clothes stay the same. Lettering stays editable on top.
 
 import { el, modal, popover, closePopover } from "./writing-dom.js";
 import { readArtwork, addArtwork } from "../media.js";
-import { artPlan } from "./manga-render.js";
+import { artPlan, referenceFor } from "./manga-render.js";
 
 import { connectKey, imageStatus, generateImage } from "./writing-ai.js";
 
@@ -124,7 +125,7 @@ export function createArtTools(w) {
       paint();
       w.refresh();
       const request = { prompt: item.prompt, model: st.artModel || status?.models?.[0]?.id, size: item.size, quality: st.artQuality };
-      const ref = referenceFor(item);
+      const ref = referenceFor(api.project, plan(), item);
       if (ref) request.reference = ref;
       try {
         const result = await generateImage(request, abort.signal);
@@ -157,16 +158,6 @@ export function createArtTools(w) {
   }
   function stop() { run?.abort.abort(); }
   /** An earlier AI panel showing this panel's main character, to keep the design. */
-  function referenceFor(item) {
-    if (!item.main) return null;
-    const p = api.project;
-    for (const x of plan()) {
-      if (x.key === item.key) break;
-      const asset = p.scenes.find((s) => s.id === x.sceneId)?.mangaArt?.[x.key];
-      if (asset && x.cast.includes(item.main) && p.assets?.[asset]) return p.assets[asset].data;
-    }
-    return null;
-  }
 
   /** A tap on a panel in the book: redraw it, or go back to the built-in drawing. */
   function panelMenu(key, x, y) {
