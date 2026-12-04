@@ -143,3 +143,53 @@ events, on the built-in Figure 1 story in a fresh profile; console errors: none)
 Not tested: a real touch screen or pen tablet (pen input was simulated with
 DevTools pointer events), a screen reader, the 390px phone layout, and live AI
 drawing with a pinned reference (no paid request was made).
+
+STAGER SPACE — 2026-12-04 (branch feature/stager-space, from feature/stager)
+- 117 tests pass (4 new). npm run check passes after every commit; npm run build
+  passes (one self-contained index.html, about 715 KiB). The old-project render
+  fixtures still match.
+- Validation: kind, url (Link only, http/https) and fromLibrary on board notes
+  are kept or dropped one by one, without dropping the board; a malformed library
+  item (bad kind, bad address, repeated id, not an object) is dropped and a
+  non-list library removed; the library is capped at 200. A plain note is stored
+  with exactly the fields it had before.
+- Sound effect: replaces the guessed sound in this scene's action panels only;
+  several cards take turns; other cards change no render digest.
+- Prompts: a Prop pinned to B and an Outfit pinned to A join their lines; Place
+  details (unpinned or on Setting) join the setting line; Mood, Quote and Link
+  (even pinned), an unpinned Prop, a Place detail pinned to a person and the
+  sound text never appear; other scenes are untouched.
+- Library: a copy is marked From library; editing it changes neither the other
+  copy nor the library item.
+- Paste and drop: a lone http(s) address is a link, a sentence with one in it is
+  a note, javascript: and www. addresses are notes, text is cut at 2000; two
+  images and a link added in one go; with 19 images and 59 cards, dropping 3
+  images and 3 texts adds 2 and counts 4 skipped; blank text adds nothing.
+- No test calls OpenAI.
+
+Browser checks (headless Chrome driving the built file through DevTools input
+events, on the built-in Figure 1 story, the one "Open relationship example"
+opens; console errors: none):
+- Focus mode: the stager fills the view, the draft, arrows and timeline hide, and
+  a scene row appears and switches scenes with focus kept; Esc and the button
+  restore the exact pane sizes; the saved layout in localStorage is unchanged,
+  Undo stays disabled (no undo step), card percentages are the same, no cards
+  overlap, and a pin's string stays on persona B in and out of focus. Double-
+  clicking the Stager tab enters focus mode.
+- Drawer: + Add opens it (aria-expanded) with focus on the first kind; nine kinds;
+  tap adds a Prop with its placeholder focused; a mouse drag drops a Sound effect
+  at the release point; a touch drag (DevTools touch events) drops a Mood; Enter
+  adds a Place detail; Escape closes and returns focus to + Add. Labels read:
+  Prop pinned to B "Used in 1 panel, with B's description…", Place detail "Used
+  in 1 panel, with the setting…", Mood "Private, not used in panels", Sound
+  effect "No action panel in this scene yet" (Departure has none). Save to
+  library from ⋯, then a copy from the drawer's Library shows From library.
+- Paste and drop: with the board focused, pasting an image, a URL and a sentence
+  makes an image, a Link and a Note; pasting into a text box is not taken;
+  dropping two PNGs at once places the first at the drop point and one Undo
+  removes both; a dropped PDF says "Only images and text can be added"; a
+  dropped link and dropped text make a Link and a Note.
+Not tested: npm run dev (the built file was used instead; same code), a real
+tablet or pen, a screen reader, the phone layout, the system clipboard (paste
+was dispatched as a paste event), and files dragged from the desktop (drops
+were dispatched as drop events with real image files).

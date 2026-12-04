@@ -92,8 +92,32 @@ Fig. 1c          src/writing/writing-board.js: the stager is a collage board for
                                  shot the renderer knows. Over-the-shoulder is read
                                  in all its spellings (over the shoulder,
                                  over-the-shoulder, OTS).
-                   + Note        sticky notes in four colours
-                   + Image       reference images (PNG/JPEG/WebP, kept in the project)
+                   + Add         opens a drawer beside the board. Tap (or Enter) on
+                                 a kind adds one where there is room in view; drag
+                                 it onto the board (mouse, touch or pen) to drop it
+                                 where you let go. Escape closes the drawer.
+                                   Note          a sticky note
+                                   Image         a reference picture (PNG/JPEG/
+                                                 WebP, kept in the project)
+                                   Prop, Outfit  pinned to a persona: join their
+                                                 description in the scene's AI
+                                                 prompts ("Prop: …", "Outfit: …")
+                                   Place detail  unpinned or pinned to Setting:
+                                                 joins the setting line of the
+                                                 scene's AI prompts ("Details: …")
+                                   Sound effect  lettered as the sound in the
+                                                 scene's action panels, instead of
+                                                 the guessed one (several take
+                                                 turns); no card, no change
+                                   Mood, Quote,  private, never in a panel or
+                                   Link          prompt (Link has a web address)
+                                 Every kind is a sticky note with an optional kind
+                                 (and url), so dragging, pins, undo and the 60-card
+                                 limit are shared. A card's ⋯ menu changes its
+                                 colour and saves a copy to the library
+                                 (project.library, up to 200). The drawer's Library
+                                 adds a copy to any scene, marked "From library";
+                                 copies are independent.
                    📌 Pin        drag the pin onto a persona or card to pin a note or
                                  image there (a string shows the tie). Or tap the pin
                                  and choose from the banner (keyboard: Enter, choose,
@@ -111,6 +135,22 @@ Fig. 1c          src/writing/writing-board.js: the stager is a collage board for
                    ✎ Sketch      draw over the board. A pen draws on the empty board
                                  directly; mouse and touch use the Sketch toggle
                                  (also shown in the Studio)
+                   ⤢ Focus       the stager fills the Writing view: the draft and
+                                 arrows step aside and the timeline becomes a row of
+                                 scene buttons. Double-clicking the Stager tab does
+                                 the same; Esc or the button goes back. View state
+                                 only: no undo step, the saved pane sizes are not
+                                 written, cards keep their places (percent), and it
+                                 stays on across scenes.
+                   Paste, drop   tap the board's empty space, then Ctrl/Cmd+V: an
+                                 image becomes an image card, a lone http(s) address
+                                 a Link card, other text a Note (first 2000
+                                 characters). Files or text dropped on the board
+                                 land where they are let go; only PNG, JPEG and WebP
+                                 images and text are taken. Never while typing in a
+                                 field. One paste or drop is one undo step; at a
+                                 limit it adds what fits and says how many were
+                                 skipped.
                    Panels        a strip under the board draws this scene's panels as
                                  the manga will, redrawn 300 ms after a change. If a
                                  drawing ever takes more than 50 ms, the strip waits
@@ -121,7 +161,8 @@ Fig. 1c          src/writing/writing-board.js: the stager is a collage board for
                  Card places, notes, images and pins are stored in scene.board; what the
                  cards hold stays on the scene, so the Studio, draft and manga agree.
                  New optional scene fields: settingLocked (true), expressions
-                 ({personaId: face}) and board.images[].link. Malformed values are
+                 ({personaId: face}), board.images[].link, and on board notes kind,
+                 url (Link only) and fromLibrary (true); on the project, library. Malformed values are
                  dropped when a project opens; the project still opens. Projects
                  without them render exactly as before (tests/fixtures/
                  render-before.json), except that new boards place the second row
@@ -287,6 +328,19 @@ F  Pinned items reach the AI. A pin looked meaningful but changed nothing in the
 G  Onion skin. As on an animator's light table, the previous scene's positions show
    faintly under the current one. Continuity can be checked by eye and carried
    over in one step.
+Focus mode instead of a pop-up. A modal window would hide the timeline, net and
+   draft and add a mode to escape from. Focus mode enlarges the same board in
+   place: cards keep their places, so spatial memory still works, the scene row
+   stays reachable, and one key or tap returns exactly to the previous layout.
+Typed items and the library. Turning kinds of material (a prop, an outfit, a
+   sound) into objects on the board, each with a known effect, is reification;
+   keeping them in a library to place again in any scene is reuse (Beaudouin-Lafon
+   & Mackay, 2000). The kind is what makes the effect predictable, and the card
+   says it.
+Paste and drop. Material found elsewhere (a picture, a link, a line) used to take
+   a detour: + Image, a file dialog, or typing. Pasting or dropping it straight onto
+   the board shortens that articulatory distance between finding something and
+   putting it where it belongs.
 
 KNOWN LIMITS AND OPEN DESIGN QUESTIONS
 - Stager: the setting words are matched by the old patterns, unchanged, so
@@ -297,6 +351,8 @@ KNOWN LIMITS AND OPEN DESIGN QUESTIONS
   so it can be spotted.
 - Stager: depth uses only the first two people of a panel. Faces apply to the
   whole scene, not one panel.
+- Stager: images can't go in the library (their picture could be cleaned up as
+  unused). Sound effect cards apply to action panels, not reveal panels.
 - Offline rules read explicit names and a small set of relationship verbs; they
   will miss or misread natural prose. Use the model for the study.
 - A net that starts inside a scene changes the graph from that point, but the scene's
