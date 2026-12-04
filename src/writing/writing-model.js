@@ -1,8 +1,7 @@
 // Writing view model: the chapter draft, graph → text suggestions and
 // text → graph proposals, expressed on the existing version-2 project.
 //
-// Sync baselines (scene.sync) are shared with the Studio's Sync action, so
-// both surfaces agree on what is "already in the text" and "already in the graph".
+// Saved sync baselines identify text and graph changes, including in older projects.
 //   - a paragraph is unsynced (yellow) when it is not in its scene's baseline draft
 //   - a graph change is pending when a net differs from the baseline of the first
 //     scene that reads from it
@@ -62,6 +61,7 @@ export const pairKey = (a, b) => [a, b].sort().join(":");
 export function ensureWriting(p) {
   if (!p.writing || typeof p.writing !== "object") p.writing = {};
   if (!Array.isArray(p.writing.suggestions)) p.writing.suggestions = [];
+  if (!Array.isArray(p.writing.linkedText)) p.writing.linkedText = [];
   if (p.writing.proposal === undefined) p.writing.proposal = null;
   if (!p.writing.netBase || typeof p.writing.netBase !== "object") p.writing.netBase = {};
   return p.writing;
@@ -115,7 +115,7 @@ export function markParagraphsSynced(p, sceneId, texts) {
 // ------------------------------------------------------------------ graph → text
 function diffAgainst(net, base) {
   const changes = [];
-  const baseIds = new Set(base?.personaIds || []);
+  const baseIds = new Set(base?.personaIds || (base?.relations || []).flatMap(r => [r.from, r.to]));
   for (const id of net.personaIds) if (!baseIds.has(id)) changes.push({ type: "persona_added", personaId: id });
   for (const id of baseIds) if (!net.personaIds.includes(id)) changes.push({ type: "persona_removed", personaId: id });
   const before = new Map((base?.relations || []).map((r) => [pairKey(r.from, r.to), r]));
@@ -222,6 +222,8 @@ export function regenerateText(p, suggestion, variant) {
 
 /** After the author decides on a change, record it in the baselines of every scene reading that net. */
 function applyChange(b, net, change) {
+  // Version-2 imports can predate the explicit cast list in sync snapshots.
+  b.personaIds ??= [...new Set((b.relations || []).flatMap(r => [r.from, r.to]))];
   if (change.type === "persona_added" && !b.personaIds.includes(change.personaId)) b.personaIds.push(change.personaId);
   if (change.type === "persona_removed") b.personaIds = b.personaIds.filter((id) => id !== change.personaId);
   if (change.type.startsWith("relation_")) {
@@ -233,7 +235,7 @@ function applyChange(b, net, change) {
     }
   }
 }
-function settleChange(p, netId, change) {
+export function settleChange(p, netId, change) {
   const net = p.nets.find((n) => n.id === netId);
   if (!net) return;
   const w = ensureWriting(p);
@@ -247,7 +249,7 @@ function settleChange(p, netId, change) {
     const b = scene.sync;
     if (!b) continue;
     applyChange(b, net, change);
-    // Once nothing differs, store the exact net so the Studio's Sync agrees.
+    // Once nothing differs, store the exact net as the new baseline.
     if (!diffAgainst(net, b).length) {
       b.relations = copy(net.relations);
       b.personaIds = [...net.personaIds];
@@ -283,6 +285,8 @@ export function rejectSuggestion(p, id) {
 /** Drop suggestions whose scene or net disappeared (after undo, delete or retiming). */
 export function pruneWriting(p) {
   const w = ensureWriting(p);
+  w.linkedText = w.linkedText.filter(link => p.nets.some(n => n.id === link.netId) &&
+    p.scenes.some(s => s.id === link.sceneId && s.draft.includes(link.text)));
   w.suggestions = w.suggestions.filter((s) => p.scenes.some((x) => x.id === s.sceneId) && p.nets.some((n) => n.id === s.netId));
   if (w.proposal && !p.nets.some((n) => n.id === w.proposal.baseNetId)) w.proposal = null;
   for (const id of Object.keys(w.netBase)) if (!p.nets.some((n) => n.id === id)) delete w.netBase[id];
@@ -330,7 +334,7 @@ export function buildProposal(p, { paras, time, inferred, source = "rules" }) {
       if (ex) items.push({ id: uid("witem"), kind: "remove", from: ex.from, to: ex.to, previous: ex.label, evidence: r.evidence || "", status: "pending" });
       continue;
     }
-    if (ex && normLabel(ex.label) === normLabel(r.label)) continue;
+    if (ex && normLabel(ex.label) === normLabel(r.label) && (isMutual(r.label) || ex.from === r.from)) continue;
     items.push({ id: uid("witem"), kind: "relation", from: r.from, to: r.to, label: r.label, previous: ex?.label || null, evidence: r.evidence || "", status: "pending" });
   }
   if (!items.length) return null;
@@ -530,7 +534,7 @@ export function setSceneTitle(p, sceneId, title) {
 // sit (percent of the board), sticky notes, reference images and the pins that
 // tie a note to a persona or another card. What the cards hold (cast, staging,
 // setting, What happens, dialogue, visual note, sketch) stays on the scene itself,
-// so the Studio, the draft and the manga read the same thing.
+// so the stager, the draft and the manga read the same thing.
 export const NOTE_COLORS = ["yellow", "pink", "blue", "green"];
 export const BOARD_CARDS = ["cast", "stage", "background", "action", "dialogue", "notes"];
 export const BOARD_LAYOUT = { cast: [2, 2], stage: [35, 2], background: [68, 2], action: [2, 30], dialogue: [35, 30], notes: [68, 30] };

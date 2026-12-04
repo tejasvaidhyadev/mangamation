@@ -1,7 +1,7 @@
 // The chapter draft (Figure 1, right): every scene's text in story order, with
 // suggested sentences (teal, Accept / Reject) and author text that is not yet in
 // the graph (yellow), Notes for the current scene, and Update graph from text.
-// The Manga preview tab lays out panels with the Studio's panel renderer.
+// The Manga preview renders the chapter draft as manga pages.
 
 import { el, icon, ICONS, caretOffset, setCaret } from "./writing-dom.js";
 import { activeNet } from "../model.js";
@@ -12,7 +12,7 @@ import { paragraphs, joinParagraphs, paragraphStatus, scenesByTime, sceneEnd, ne
 
 export function createDraft(w) {
   const { api, st, act } = w;
-  const tabs = el("div", { class: "w-tabs", role: "tablist" });
+  const tabs = el("div", { class: "w-tabs", role: "tablist", "aria-label": "Writing and manga" });
   const writingTab = el("button", { type: "button", role: "tab", class: "w-tab", onclick: () => act.setTab("writing") }, "Writing");
   const mangaTab = el("button", { type: "button", role: "tab", class: "w-tab", onclick: () => act.setTab("manga") }, "Manga preview");
   tabs.append(writingTab, mangaTab);
@@ -21,11 +21,12 @@ export function createDraft(w) {
   const notesHead = el("h3", { class: "w-notes-head" });
   const dialogue = el("textarea", { class: "w-note-input", rows: 1, maxlength: 4000, placeholder: "Who says what?", "aria-label": "Dialogue" });
   const visual = el("textarea", { class: "w-note-input", rows: 1, maxlength: 4000, placeholder: "Framing, a shot, a detail.", "aria-label": "Visual note" });
-  const notes = el("div", { class: "w-notes" }, notesHead,
+  const notes = el("div", { class: "w-notes" },
+    el("div", { class: "w-notes-heading" }, notesHead,
+      el("button", { type: "button", class: "w-scene-link", title: "Open the selected scene in the Stager", onclick: () => act.showLeft() }, "Open scene")),
     el("label", { class: "w-note" }, el("span", {}, "Dialogue:"), dialogue),
     el("label", { class: "w-note" }, el("span", {}, "Visual note:"), visual));
-  const updateBtn = el("button", { type: "button", class: "w-btn w-update", onclick: () => act.infer() }, "Update graph from text");
-  const foot = el("div", { class: "w-doc-foot" }, notes, el("div", { class: "w-doc-actions" }, updateBtn));
+  const foot = el("div", { class: "w-doc-foot" }, notes);
   const notesSplit = el("div", { class: "w-nsplit" }, el("span", { class: "w-grip" }));
   const scroller = el("div", { class: "w-doc-scroll" }, title, list);
   const writingPane = el("div", { class: "w-doc-pane" }, scroller, notesSplit, foot);
@@ -41,14 +42,13 @@ export function createDraft(w) {
       if (!s || s[key] === input.value) return;
       const id = s.id;
       api.commit(() => { const q = api.project.scenes.find((x) => x.id === id); if (q) q[key] = input.value.slice(0, 4000); }, null, label);
-      w.log("text_edit", { field: key });
     });
   }
 
   // ---------------------------------------------------------------- draft editing
   let gesture = null; // { before, sceneId }
   const sceneTexts = (sceneId) =>
-    [...list.querySelectorAll(`[data-w-scene-para="${sceneId}"] > .w-para-text`)].map((n) => n.textContent.replace(/\s*\n\s*/g, " ").trim());
+    [...list.querySelectorAll(`[data-w-scene-para="${sceneId}"] > .w-para-text`)].map((n) => n.textContent.trim());
   function syncFromDom(sceneId) {
     const s = api.project.scenes.find((x) => x.id === sceneId);
     if (!s) return;
@@ -64,7 +64,7 @@ export function createDraft(w) {
     w.refreshCounts();
   }
   list.addEventListener("focusin", (e) => {
-    // writing in a scene selects it on the right (→ / ← carry it across)
+    // Writing in a scene selects it for Notes and Open scene.
     const at = e.target.closest("[data-w-scene-para],[data-w-new]");
     if (at) w.setRightScene(at.dataset.wScenePara || at.dataset.wNew);
     const para = e.target.closest("[data-w-scene-para]");
@@ -79,8 +79,7 @@ export function createDraft(w) {
       if (list.contains(document.activeElement) && document.activeElement.closest("[data-w-scene-para]")?.dataset.wScenePara === g.sceneId) return;
       if (gesture !== g) return;
       gesture = null;
-      if (api.record(g.before, "Edit draft")) w.log("text_edit", { scene: g.sceneId });
-      else w.refresh();
+      if (!api.record(g.before, "Edit draft")) w.refresh();
     }, 0);
   });
   list.addEventListener("input", (e) => {
@@ -169,7 +168,7 @@ export function createDraft(w) {
   }
   function build(it) {
     if (it.type === "head") {
-      return el("button", { type: "button", class: "w-scene-mark", "data-key": it.key, title: "Select this scene (← shows it on the stager)", onclick: () => w.setRightScene(it.scene.id) });
+      return el("button", { type: "button", class: "w-scene-mark", "data-key": it.key, title: "Select this scene and its notes", onclick: () => w.setRightScene(it.scene.id) });
     }
     if (it.type === "new") {
       return el("div", { class: "w-para-new", "data-key": it.key, "data-w-new": it.scene.id, contenteditable: "true", spellcheck: "true", "data-placeholder": "Write here…", role: "textbox", "aria-label": `New paragraph in ${it.scene.title}` });
@@ -247,12 +246,6 @@ export function createDraft(w) {
       if (document.activeElement !== visual) visual.value = s.notes;
       requestAnimationFrame(() => { autosize(dialogue); autosize(visual); });
     }
-    const unsynced = w.unsyncedCount();
-    updateBtn.replaceChildren("Update graph from text");
-    if (unsynced) updateBtn.appendChild(el("span", { class: "w-count", title: `${unsynced} paragraph${unsynced > 1 ? "s" : ""} not yet in the graph` }, String(unsynced)));
-    updateBtn.classList.toggle("w-ready", !!unsynced);
-    updateBtn.disabled = !!st.busy.infer;
-    if (st.busy.infer) updateBtn.textContent = "Reading the draft…";
   }
 
   // ---------------------------------------------------------------- manga preview
@@ -324,7 +317,6 @@ export function createDraft(w) {
     reader.el.focus({ preventScroll: true });
     reader.onResize = () => { if (reader && !reader.isEditing()) reader.render(); };
     window.addEventListener("resize", reader.onResize);
-    w.log("manga_reader_opened");
   }
   function closeReader() {
     if (!reader) return;
@@ -351,8 +343,7 @@ export function createDraft(w) {
         seg("R → L", rtl, () => { st.mangaRtl = true; renderManga(); w.refreshReader(); }, "Manga reading order: right to left"),
         seg("L → R", !rtl, () => { st.mangaRtl = false; renderManga(); w.refreshReader(); }, "Western reading order")) : null,
       el("span", { class: "w-tab-spacer" }),
-      w.artButton ? w.artButton() : null,
-      el("button", { type: "button", class: "w-btn w-small", title: "Open this scene’s panels in the Studio to upload or edit artwork", onclick: () => api.openStudio({ sceneId: w.rightScene()?.id, preview: "manga" }) }, "Studio ↗"));
+      w.artButton ? w.artButton() : null);
     const data = mangaData();
     if (data.error || !data.pages.length) {
       paneBook?.destroy();
@@ -380,7 +371,8 @@ export function createDraft(w) {
       mangaPane.replaceChildren(head, strip);
     }
   }
-  new ResizeObserver(() => { if (st.tab === "manga" && paneBook && !paneBook.isEditing()) paneBook.render(); }).observe(mangaPane);
+  const resize = new ResizeObserver(() => { if (st.tab === "manga" && paneBook && !paneBook.isEditing()) paneBook.render(); });
+  resize.observe(mangaPane);
 
   function render() {
     writingTab.classList.toggle("active", st.tab === "writing");
@@ -420,5 +412,7 @@ export function createDraft(w) {
     return "in the manga";
   }
   w.isEditingDraft = () => !!gesture;
-  return { el: root, render, tabs, reveal, foot, notesSplit };
+  return { el: root, render, tabs, reveal, foot, notesSplit,
+    flushEdits() { if (gesture) { const before = gesture.before; gesture = null; api.record(before, "Edit draft"); } },
+    destroy() { gesture = null; resize.disconnect(); closeReader(); paneBook?.destroy(); } };
 }

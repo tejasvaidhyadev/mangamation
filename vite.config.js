@@ -1,14 +1,21 @@
 import { defineConfig } from "vite";
+import { viteSingleFile } from "vite-plugin-singlefile";
+import { readFileSync } from "node:fs";
 export default defineConfig({
+  publicDir: false,
+  plugins: [
+    {
+      name: "bundled-notices",
+      transformIndexHtml: (html) =>
+        html.replace(
+          "</head>",
+          `<!--\n${readFileSync(new URL("./public/THIRD-PARTY-LICENSES.txt", import.meta.url), "utf8").replaceAll("-->", "-- >")}\n-->\n</head>`,
+        ),
+    },
+    viteSingleFile({ removeViteModuleLoader: true }),
+  ],
   base: "./",
   server: { host: "127.0.0.1", port: 4178, strictPort: true },
   preview: { host: "127.0.0.1", port: 4178, strictPort: true },
-  build: {
-    outDir: "dist",
-    target: "es2022",
-    chunkSizeWarningLimit: 550,
-    // Writing view + Studio, the chat baseline (study comparison condition) and a
-    // static Writing view demo that needs no server.
-    rollupOptions: { input: { main: "index.html", baseline: "baseline.html", demo: "writing-demo.html" } },
-  },
+  build: { outDir: "dist", target: "es2022" },
 });

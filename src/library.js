@@ -5,13 +5,42 @@ import { uid, validateProject } from "./model.js";
 export class ProjectLibrary {
   constructor(store = createStore("mangamation-library", "projects")) {
     this.store = store;
+    this.memory = null;
+  }
+  get sessionOnly() {
+    return this.memory !== null;
+  }
+  useMemory() {
+    this.memory = new Map();
+  }
+  async read(key) {
+    return this.memory
+      ? structuredClone(this.memory.get(key))
+      : get(key, this.store);
+  }
+  async write(key, value) {
+    if (this.memory) this.memory.set(key, structuredClone(value));
+    else await set(key, value, this.store);
+  }
+  async change(key, updater) {
+    if (this.memory)
+      this.memory.set(
+        key,
+        structuredClone(updater(structuredClone(this.memory.get(key)))),
+      );
+    else await update(key, updater, this.store);
+  }
+  async all() {
+    return this.memory
+      ? structuredClone([...this.memory.entries()])
+      : entries(this.store);
   }
   async current() {
-    const id = await get("active", this.store);
+    const id = await this.read("active");
     return id ? this.open(id) : null;
   }
   async open(id) {
-    const record = await get(`project:${id}`, this.store);
+    const record = await this.read(`project:${id}`);
     if (!record || record.archived) return null;
     return {
       ...record,
@@ -19,7 +48,7 @@ export class ProjectLibrary {
     };
   }
   async activate(id) {
-    await set("active", id, this.store);
+    await this.write("active", id);
   }
   async create(project) {
     const id = uid("project");
@@ -30,28 +59,24 @@ export class ProjectLibrary {
   async save(id, project, expectedRevision) {
     const snapshot = validateProject(project, { restoreSuggestions: true });
     let saved;
-    await update(
-      `project:${id}`,
-      (previous) => {
-        if ((previous?.revision || 0) !== expectedRevision)
-          throw new Error(
-            "This story changed in another tab. Save a copy from the project library to keep your edits.",
-          );
-        saved = {
-          id,
-          revision: expectedRevision + 1,
-          updatedAt: new Date().toISOString(),
-          archived: false,
-          project: snapshot,
-        };
-        return saved;
-      },
-      this.store,
-    );
+    await this.change(`project:${id}`, (previous) => {
+      if ((previous?.revision || 0) !== expectedRevision)
+        throw new Error(
+          "This story changed in another tab. Save a copy from the project library to keep your edits.",
+        );
+      saved = {
+        id,
+        revision: expectedRevision + 1,
+        updatedAt: new Date().toISOString(),
+        archived: false,
+        project: snapshot,
+      };
+      return saved;
+    });
     return saved;
   }
   async list({ archived = false } = {}) {
-    return (await entries(this.store))
+    return (await this.all())
       .filter(
         ([key, value]) =>
           String(key).startsWith("project:") && !!value.archived === archived,
@@ -68,13 +93,9 @@ export class ProjectLibrary {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
   async archive(id, archived = true) {
-    await update(
-      `project:${id}`,
-      (r) => {
-        if (!r) throw new Error("Project not found.");
-        return { ...r, archived, revision: r.revision + 1 };
-      },
-      this.store,
-    );
+    await this.change(`project:${id}`, (r) => {
+      if (!r) throw new Error("Project not found.");
+      return { ...r, archived, revision: r.revision + 1 };
+    });
   }
 }

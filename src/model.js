@@ -968,6 +968,9 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
       b.relations.every((r) => record(r) && text(r.from, 80) && text(r.to, 80) && text(r.label, 120) && (r.id === undefined || text(r.id, 80)));
     return (
       record(w) &&
+      (w.linkedText === undefined || (array(w.linkedText, 500) && w.linkedText.every(link =>
+        record(link) && scenes.has(link.sceneId) && nets.has(link.netId) && text(link.text, 4000) &&
+        ["from", "to", "personaId", "label"].every(k => link[k] === undefined || link[k] === null || text(link[k], 120))))) &&
       (w.netBase === undefined ||
         (record(w.netBase) &&
           Object.keys(w.netBase).length <= 100 &&

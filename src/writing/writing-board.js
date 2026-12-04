@@ -11,8 +11,8 @@ import { scenery } from "../art.js";
 import { readArtwork, addArtwork } from "../media.js";
 import { lookOf, palette, toneDefs, bust, setting as drawSetting } from "./manga-art.js";
 import {
-  isMutual, netName, round1, sceneEnd, ensureBoard, addBoardNote, addBoardImage, writeActionIntoDraft, paragraphs,
-  paragraphTime, NOTE_COLORS, nodeLabel, pruneWriting, BOARD_CARDS, cardPos,
+  isMutual, netName, round1, sceneEnd, ensureBoard, addBoardNote, addBoardImage, writeActionIntoDraft,
+  NOTE_COLORS, nodeLabel, pruneWriting, BOARD_CARDS, cardPos,
 } from "./writing-model.js";
 
 const NOTE_FILL = { yellow: "#fff3a6", pink: "#ffd9e3", blue: "#d8ecff", green: "#dcf5d3" };
@@ -30,13 +30,11 @@ export function createBoard(w) {
   const fileIn = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true });
   const sketchBtn = el("button", { type: "button", class: "w-btn w-small", "aria-pressed": "false" }, "✎ Sketch");
   const clearBtn = el("button", { type: "button", class: "w-btn w-small" }, "Clear sketch");
-  const tools = el("div", { class: "w-board-tools" },
+  const tools = el("div", { class: "w-board-tools", role: "group", "aria-label": "Scene board tools" },
     el("button", { type: "button", class: "w-btn w-small", onclick: () => addNote() }, "+ Note"),
     el("button", { type: "button", class: "w-btn w-small", onclick: () => fileIn.click() }, "+ Image"),
     sketchBtn, clearBtn, fileIn,
-    el("span", { class: "w-tab-spacer" }),
-    el("button", { type: "button", class: "w-btn w-small", title: "Add the sentences of What happens to the draft", onclick: () => writeIntoDraft() }, "Write into draft ↘"),
-    el("button", { type: "button", class: "w-btn w-small w-primary", title: "Read this scene’s text and propose changes to the relation net", onclick: () => readIntoGraph() }, "Read into graph"));
+    el("button", { type: "button", class: "w-scene-link", title: "Find this scene in the writing or manga preview", onclick: () => act.showRight() }, "Show in writing"));
   const banner = el("div", { class: "w-board-banner", hidden: true });
   const board = el("div", { class: "w-board" });
   const links = svg("svg", { class: "w-board-links" });
@@ -61,7 +59,7 @@ export function createBoard(w) {
   // ---------------------------------------------------------------- header
   title.addEventListener("change", () => {
     const v = title.value.trim();
-    if (v) { inScene((s) => (s.title = v.slice(0, 160)), "Rename scene"); w.log("scene_edited", { field: "title" }); }
+    if (v) { inScene((s) => (s.title = v.slice(0, 160)), "Rename scene"); }
   });
   title.addEventListener("keydown", (e) => { if (e.key === "Enter") title.blur(); });
   badge.addEventListener("click", () => { const s = scene(); if (s) act.showNet(s.start); });
@@ -70,7 +68,6 @@ export function createBoard(w) {
     if (!s) return;
     popover(e.clientX, e.clientY, el("div", { class: "w-ghost-menu" },
       el("div", { class: "w-pop-title" }, s.title),
-      el("button", { type: "button", class: "w-btn w-small", onclick: () => { closePopover(); api.openStudio({ sceneId: s.id, mode: "stage" }); } }, "Open in Studio ↗"),
       el("button", { type: "button", class: "w-btn w-small w-danger", onclick: () => {
         closePopover();
         const id = s.id;
@@ -101,7 +98,6 @@ export function createBoard(w) {
     let id = null;
     const spot = visibleSpot();
     inScene((s) => { id = addBoardNote(s, { ...spot, color: NOTE_COLORS[(s.board?.notes.length || 0) % NOTE_COLORS.length] }).id; }, "Add note");
-    w.log("board_note_added");
     requestAnimationFrame(() => cards.get("note:" + id)?.querySelector("textarea")?.focus());
   }
   fileIn.addEventListener("change", async () => {
@@ -112,7 +108,6 @@ export function createBoard(w) {
       const asset = await readArtwork(file);
       const spot = visibleSpot(200);
       inScene((s, p) => addBoardImage(s, addArtwork(p, asset), { ...spot, caption: asset.name.replace(/\.\w+$/, "").slice(0, 300) }), "Add image");
-      w.log("board_image_added");
     } catch (err) { api.notify(err.message); }
   });
   sketchBtn.addEventListener("click", () => { st.sketching = !st.sketching; render(); });
@@ -120,15 +115,7 @@ export function createBoard(w) {
   function writeIntoDraft() {
     let n = 0;
     inScene((s) => { n = writeActionIntoDraft(s); }, "Write into draft");
-    api.notify(n ? `Added ${n} sentence${n > 1 ? "s" : ""} to the draft. ${n > 1 ? "They stay" : "It stays"} highlighted until Update graph from text.` : "Everything in What happens is already in the draft.");
-    if (n) w.log("text_edit", { source: "stager", sentences: n });
-  }
-  function readIntoGraph() {
-    const s = scene();
-    if (!s) return;
-    const list = paragraphs(s.draft).map((text, i) => ({ sceneId: s.id, index: i, text, time: paragraphTime(s, i) }));
-    if (!list.length) { api.notify("This scene has no text in the draft yet. Write into draft first."); return; }
-    act.infer({ paras: list, time: round1(sceneEnd(s)), source: "stager" });
+    api.notify(n ? `Added ${n} sentence${n > 1 ? "s" : ""} to the draft. ${n > 1 ? "They stay" : "It stays"} highlighted until you Sync.` : "Everything in What happens is already in the draft.");
   }
 
   // ---------------------------------------------------------------- card builders
@@ -208,7 +195,6 @@ export function createBoard(w) {
     ta.addEventListener("change", () => {
       const v = ta.value;
       inScene((sc) => (sc[key] = v.slice(0, 4000)), `Edit ${TITLES[key].toLowerCase()}`);
-      w.log("text_edit", { source: "stager", field: key });
     });
     const out = [ta];
     if (key === "action") out.push(el("button", { type: "button", class: "w-btn w-small w-card-btn", onclick: () => { ta.blur(); writeIntoDraft(); } }, "Write into draft ↘"));
@@ -301,6 +287,7 @@ export function createBoard(w) {
     sketchBtn.classList.toggle("w-primary", !!st.sketching);
     sketchBtn.setAttribute("aria-pressed", String(!!st.sketching));
     clearBtn.disabled = !s.strokes.length;
+    clearBtn.hidden = !st.sketching;
     banner.hidden = !st.linkFrom;
     if (st.linkFrom) banner.replaceChildren(el("span", {}, "Tap a persona or a card to pin this note to it."), el("button", { type: "button", class: "w-btn w-small", onclick: () => { st.linkFrom = null; render(); } }, "Cancel"));
     // board size: at least a sheet the six cards fit on; scroll for the rest
@@ -401,12 +388,11 @@ export function createBoard(w) {
       const card = e.target.closest("[data-ckey]");
       const from = st.linkFrom;
       st.linkFrom = null;
-      if (persona) { e.preventDefault(); inScene((s) => { s.board.notes.find((q) => q.id === from).link = { kind: "persona", id: persona.dataset.persona }; }, "Pin note"); w.log("board_note_pinned", { to: "persona" }); return; }
+      if (persona) { e.preventDefault(); inScene((s) => { s.board.notes.find((q) => q.id === from).link = { kind: "persona", id: persona.dataset.persona }; }, "Pin note"); return; }
       if (card && card.dataset.ckey !== "note:" + from) {
         e.preventDefault();
         const k = card.dataset.ckey;
         inScene((s) => { s.board.notes.find((q) => q.id === from).link = k.startsWith("note:") ? { kind: "note", id: k.slice(5) } : { kind: "card", id: k }; }, "Pin note");
-        w.log("board_note_pinned", { to: "card" });
         return;
       }
       render();
@@ -454,7 +440,6 @@ export function createBoard(w) {
       s.cast.push(id);
       if (!s.placements.some((v) => v.id === id)) s.placements.push({ id, x: Math.min(90, 20 + s.cast.length * 22), y: 50, scale: 1 });
     }, "Add persona to scene");
-    w.log("scene_edited", { field: "cast" });
   }
   function removePersona(id) {
     inScene((s) => {
@@ -463,9 +448,9 @@ export function createBoard(w) {
       for (const panel of s.panels) { if (panel.cast) panel.cast = panel.cast.filter((x) => x !== id); if (panel.focus === id) panel.focus = s.cast[0] || ""; }
       for (const n of s.board?.notes || []) if (n.link?.kind === "persona" && n.link.id === id) n.link = null;
     }, "Remove persona from scene");
-    w.log("scene_edited", { field: "cast" });
   }
 
-  new ResizeObserver(() => { if (st.leftMode === "stager" && !root.contains(document.activeElement)) render(); }).observe(scroll);
-  return { el: root, render };
+  const resize = new ResizeObserver(() => { if (st.leftMode === "stager" && !root.contains(document.activeElement)) render(); });
+  resize.observe(scroll);
+  return { el: root, render, destroy: () => resize.disconnect() };
 }

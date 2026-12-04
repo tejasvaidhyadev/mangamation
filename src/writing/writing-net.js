@@ -5,7 +5,7 @@
 import { el, svg, icon, ICONS, popover, closePopover } from "./writing-dom.js";
 import { isMutual, nodeLabel, netName, netEnd, pairKey, proposalSummary, round1 } from "./writing-model.js";
 
-const SX = 8, SY = 5; // same scale as the Studio's Cytoscape graph
+const SX = 8, SY = 5; // preserve the coordinates of existing saved projects
 const PRESETS = ["Allies", "Mentor", "Unknown", "Strangers", "Rivals", "Pursues", "Friends", "Family", "Protects", "Betrays", "Enemies", "Distrust"];
 const TOOLS = [
   ["select", "Select", ICONS.select, "V"],
@@ -25,7 +25,6 @@ export function createNetView(w) {
   const empty = el("div", { class: "w-net-empty", hidden: true });
   const canvasWrap = el("div", { class: "w-canvas" }, canvasSvg, inspector, empty);
   const badge = el("button", { class: "w-net-badge", type: "button", title: "Rename or retime this relation net" });
-  const suggestBtn = el("button", { class: "w-btn w-suggest", type: "button", onclick: () => act.suggest() }, "Suggest writing update");
   const propCaption = el("span", { class: "w-prop-caption" });
   const confirmBtn = el("button", { class: "w-btn w-primary", type: "button", onclick: () => act.confirmProposal() }, "Confirm all");
   const discardBtn = el("button", { class: "w-btn", type: "button", onclick: () => act.discardProposal() }, "Discard");
@@ -37,11 +36,11 @@ export function createNetView(w) {
         el("button", { type: "button", role: "tab", class: "w-ptab", "aria-selected": "false", title: "The selected scene’s collage board", onclick: () => act.openStager({ sceneId: w.currentScene()?.id }) }, "Stager")),
       badge),
     el("div", { class: "w-net-body" }, toolbar, canvasWrap),
-    el("div", { class: "w-net-foot" }, suggestBtn, propBox),
+    propBox,
   );
 
   for (const [id, label, d, key] of TOOLS)
-    toolbar.appendChild(el("button", { type: "button", class: "w-tool", "data-tool": id, title: `${label} (${key})`, "aria-pressed": "false", onclick: () => setTool(id) }, icon(d, 20), el("span", {}, label)));
+    toolbar.appendChild(el("button", { type: "button", class: "w-tool", "data-tool": id, title: `${label} (${key})`, "aria-label": `${label} (${key})`, "aria-pressed": "false", onclick: () => setTool(id) }, icon(d, 20), el("span", {}, label)));
   function setTool(t) { st.tool = t; st.connectFrom = null; render(); }
   w.setTool = setTool;
 
@@ -71,6 +70,9 @@ export function createNetView(w) {
     const v = view();
     return { x: (e.clientX - r.left - v.x) / v.k, y: (e.clientY - r.top - v.y) / v.k };
   };
+  const readableScale = () => Math.max(1, 0.85 / view().k);
+  const displayWidth = (label) => nodeW(label) * readableScale();
+  const displayHeight = () => NODE_H * readableScale();
   const posOf = (n, id) => ({ x: n.nodes[id][0] * SX, y: n.nodes[id][1] * SY });
 
   function boxEdge(c, w2, h2, toward) {
@@ -90,13 +92,6 @@ export function createNetView(w) {
       b.setAttribute("aria-pressed", String(on));
     }
     canvasWrap.dataset.tool = st.tool;
-    const changes = w.pendingChanges();
-    suggestBtn.textContent = "Suggest writing update";
-    if (changes) suggestBtn.appendChild(el("span", { class: "w-count", title: `${changes} graph edit${changes > 1 ? "s" : ""} not yet in the draft` }, String(changes)));
-    suggestBtn.classList.toggle("w-ready", !!changes);
-    suggestBtn.disabled = !!st.busy.suggest;
-    if (st.busy.suggest) suggestBtn.textContent = "Suggesting…";
-
     const prop = p.writing?.proposal;
     propBox.hidden = !prop;
     if (prop) propCaption.textContent = `Proposed from text: ${proposalSummary(prop)}`;
@@ -146,25 +141,25 @@ export function createNetView(w) {
       if (!persona || !n.nodes[id]) continue;
       const c = posOf(n, id);
       const label = nodeLabel(persona);
-      const wdt = nodeW(label);
+      const wdt = displayWidth(label);
       const sel = st.selection?.kind === "node" && st.selection.id === id;
       const pending = st.connectFrom === id;
-      g.appendChild(svg("g", { class: `w-node${sel ? " sel" : ""}${pending ? " connecting" : ""}`, "data-w-node": id, transform: `translate(${c.x - wdt / 2} ${c.y - NODE_H / 2})` },
-        svg("rect", { width: wdt, height: NODE_H, rx: 3 }),
-        svg("rect", { class: "w-node-color", width: 5, height: NODE_H - 10, x: 6, y: 5, rx: 2, fill: persona.color }),
-        svg("text", { x: wdt / 2 + 3, y: NODE_H / 2 + 5, "text-anchor": "middle" }, label),
-        ...[[wdt / 2, NODE_H], [0, NODE_H / 2], [wdt, NODE_H / 2]].map(([cx, cy]) => svg("circle", { class: "w-port", cx, cy, r: 4 })),
+      g.appendChild(svg("g", { class: `w-node${sel ? " sel" : ""}${pending ? " connecting" : ""}`, "data-w-node": id, transform: `translate(${c.x - wdt / 2} ${c.y - displayHeight() / 2})` },
+        svg("rect", { width: wdt, height: displayHeight(), rx: 3 }),
+        svg("rect", { class: "w-node-color", width: 5, height: displayHeight() - 10, x: 6, y: 5, rx: 2, fill: persona.color }),
+        svg("text", { x: wdt / 2 + 3, y: displayHeight() / 2 + 5, "text-anchor": "middle", style: `font-size:${16 * readableScale()}px` }, label),
+        ...[[wdt / 2, displayHeight()], [0, displayHeight() / 2], [wdt, displayHeight() / 2]].map(([cx, cy]) => svg("circle", { class: "w-port", cx, cy, r: 4 })),
       ));
     }
     // ghost nodes
     for (const it of ghosts) {
       if (it.kind !== "node" && it.kind !== "bring") continue;
       const label = it.kind === "node" ? nodeLabel({ name: it.name }) : nodeLabel(p.personas.find((x) => x.id === it.personaId));
-      const wdt = nodeW(label);
+      const wdt = displayWidth(label);
       const c = { x: it.x * SX, y: it.y * SY };
-      g.appendChild(svg("g", { class: `w-node ghost ${it.status}`, "data-w-ghost": it.id, transform: `translate(${c.x - wdt / 2} ${c.y - NODE_H / 2})` },
-        svg("rect", { width: wdt, height: NODE_H, rx: 3 }),
-        svg("text", { x: wdt / 2, y: NODE_H / 2 + 5, "text-anchor": "middle" }, label)));
+      g.appendChild(svg("g", { class: `w-node ghost ${it.status}`, "data-w-ghost": it.id, transform: `translate(${c.x - wdt / 2} ${c.y - displayHeight() / 2})` },
+        svg("rect", { width: wdt, height: displayHeight(), rx: 3 }),
+        svg("text", { x: wdt / 2, y: displayHeight() / 2 + 5, "text-anchor": "middle", style: `font-size:${16 * readableScale()}px` }, label)));
     }
     if (drag?.kind === "connect" && drag.to) {
       const a = posOf(n, drag.from);
@@ -189,32 +184,34 @@ export function createNetView(w) {
   function ghostPos(n, ghosts, id) {
     if (n.nodes[id] && n.personaIds.includes(id)) {
       const persona = api.project.personas.find((x) => x.id === id);
-      return { c: posOf(n, id), w: nodeW(nodeLabel(persona)) };
+      return { c: posOf(n, id), w: displayWidth(nodeLabel(persona)) };
     }
     const g = ghosts.find((i) => i.tempId === id || i.personaId === id);
     if (!g) return null;
     const label = g.kind === "node" ? nodeLabel({ name: g.name }) : nodeLabel(api.project.personas.find((x) => x.id === g.personaId));
-    return { c: { x: g.x * SX, y: g.y * SY }, w: nodeW(label) };
+    return { c: { x: g.x * SX, y: g.y * SY }, w: displayWidth(label) };
   }
   function edge(n, from, to, label, mutual, opts) {
     const pf = api.project.personas.find((x) => x.id === from), pt = api.project.personas.find((x) => x.id === to);
-    let a = { c: posOf(n, from), w: nodeW(nodeLabel(pf)) }, b = { c: posOf(n, to), w: nodeW(nodeLabel(pt)) };
+    let a = { c: posOf(n, from), w: displayWidth(nodeLabel(pf)) }, b = { c: posOf(n, to), w: displayWidth(nodeLabel(pt)) };
     if (opts.flipped) [a, b] = [b, a];
     return edgeBetween(a.c, a.w, b.c, b.w, label, mutual, opts);
   }
   function edgeBetween(ac, aw, bc, bw, label, mutual, { cls = "", data = {} } = {}) {
-    const p1 = boxEdge(ac, aw / 2 + 4, NODE_H / 2 + 4, bc);
-    const p2 = boxEdge(bc, bw / 2 + 4, NODE_H / 2 + 4, ac);
+    const p1 = boxEdge(ac, aw / 2 + 4, displayHeight() / 2 + 4, bc);
+    const p2 = boxEdge(bc, bw / 2 + 4, displayHeight() / 2 + 4, ac);
     const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
-    const lw = Math.max(54, label.length * 7.4 + 18);
+    const scale = readableScale();
+    const lw = Math.max(54, label.length * 9 + 18) * scale;
+    const labelY = Math.abs(p2.y - p1.y) < 30 * scale ? my - 26 * scale : my;
     const ghost = cls.includes("ghost") || cls.includes("relabel");
     const sel = cls.includes("sel");
     const m = ghost ? "w-arrow-ghost" : sel ? "w-arrow-sel" : "w-arrow";
     return svg("g", { class: "w-edge " + cls, ...data },
       svg("line", { class: "w-edge-hit", x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }),
       svg("line", { class: "w-edge-line", x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, "marker-end": `url(#${m})`, "marker-start": mutual ? `url(#${m})` : null }),
-      svg("rect", { class: "w-edge-label-bg", x: mx - lw / 2, y: my - 12, width: lw, height: 24, rx: 3 }),
-      svg("text", { class: "w-edge-label", x: mx, y: my + 4.5, "text-anchor": "middle" }, label),
+      svg("rect", { class: "w-edge-label-bg", x: mx - lw / 2, y: labelY - 12 * scale, width: lw, height: 24 * scale, rx: 3 }),
+      svg("text", { class: "w-edge-label", x: mx, y: labelY + 5 * scale, "text-anchor": "middle", style: `font-size:${16 * readableScale()}px` }, label),
     );
   }
 
@@ -432,5 +429,17 @@ export function createNetView(w) {
     if (rel) { st.selection = { kind: "edge", id: relId }; render(); edgeMenu(rel, x, y); }
   };
   w.refit = () => { const n = net(); if (n) st.pan[n.id] = fitView(n); };
-  return { el: root, render, datalist: el("datalist", { id: "w-rel-presets" }, ...PRESETS.map((l) => el("option", { value: l }))) };
+  // Preserve the chosen camera while editing; fit only when its actual viewport changes.
+  let lastSize = "";
+  const resize = new ResizeObserver(([entry]) => {
+    const { width, height } = entry.contentRect;
+    if (!width || !height) return;
+    const size = `${Math.round(width)}:${Math.round(height)}`;
+    if (size === lastSize) return;
+    lastSize = size;
+    w.refit();
+    render();
+  });
+  resize.observe(canvasWrap);
+  return { el: root, render, destroy: () => resize.disconnect(), datalist: el("datalist", { id: "w-rel-presets" }, ...PRESETS.map((l) => el("option", { value: l }))) };
 }

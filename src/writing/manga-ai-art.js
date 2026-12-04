@@ -1,5 +1,5 @@
 // AI artwork for the Writing view's manga: the panels are drawn by the image model
-// of the local server (your OpenAI key, the same service the Studio uses), one at a
+// directly in the browser (your own OpenAI key), one at a
 // time. Each prompt carries the panel's shot, moment and setting and every
 // character's definition; an earlier AI panel of the same character goes along as a
 // reference so faces, hair and clothes stay the same. Lettering stays editable on top.
@@ -8,25 +8,7 @@ import { el, modal, popover, closePopover } from "./writing-dom.js";
 import { readArtwork, addArtwork } from "../media.js";
 import { artPlan } from "./manga-render.js";
 
-async function call(path, body, signal) {
-  let res;
-  try {
-    res = await fetch(path, {
-      method: body === undefined ? "GET" : "POST",
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal,
-    });
-  } catch (error) {
-    if (error.name === "AbortError") throw error;
-    throw new Error("The local image service is offline. Start Mangamation with npm start.");
-  }
-  if (!res.headers.get("content-type")?.includes("application/json"))
-    throw new Error("AI artwork needs the local app (npm start): this page has no image service.");
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "The image request failed.");
-  return data;
-}
+import { connectKey, imageStatus, generateImage } from "./writing-ai.js";
 
 export function createArtTools(w) {
   const { api, st } = w;
@@ -35,7 +17,7 @@ export function createArtTools(w) {
   let status = null, statusError = "", run = null, dialog = null;
 
   const refresh = async () => {
-    try { status = await call("/api/image-models/status"); statusError = ""; } catch (e) { status = null; statusError = e.message; }
+    try { status = imageStatus(); statusError = ""; } catch (e) { status = null; statusError = e.message; }
   };
   const plan = () => artPlan(api.project, { rtl: st.mangaRtl ?? true });
   const sceneTitle = (id) => api.project.scenes.find((s) => s.id === id)?.title || "";
@@ -44,7 +26,7 @@ export function createArtTools(w) {
   function button() {
     return el("button", {
       type: "button", class: "w-btn w-small w-ai-art" + (run ? " busy" : ""),
-      title: "Draw the panels with an image model (your OpenAI key, through the local app)",
+      title: "Draw the panels with an image model (your OpenAI key, directly from this browser)",
       onclick: () => open(),
     }, run ? `✦ Drawing ${Math.min(run.done + 1, run.total)}/${run.total}…` : "✦ AI artwork");
   }
@@ -89,11 +71,11 @@ export function createArtTools(w) {
       const key = el("input", { type: "password", placeholder: "sk-…", autocomplete: "off", spellcheck: "false", "aria-label": "OpenAI API key", minlength: 16, maxlength: 512 });
       const err = el("p", { class: "w-error", hidden: true });
       box.replaceChildren(head,
-        el("p", {}, "Connect an OpenAI API key. It stays in the local server’s memory for this session, never in the browser or the project."),
+        el("p", {}, "Use your own OpenAI key. This page can access it, but keeps it only in this tab’s memory, never in saved projects. Reload or use Forget key in OpenAI settings to clear it. Requests go directly to OpenAI and are billed to your account."),
         el("div", { class: "w-row" }, key, el("button", { type: "button", class: "w-btn w-primary", onclick: async () => {
-          try { status = await call("/api/image-models/connect", { apiKey: key.value.trim() }); paint(); }
+          try { connectKey(key.value); key.value = ""; status = imageStatus(); w.refresh(); paint(); }
           catch (e) { err.hidden = false; err.textContent = e.message; }
-        } }, "Connect")), err, showRow,
+        } }, "Use key")), err, showRow,
         el("div", { class: "w-row w-end" }, el("button", { type: "button", class: "w-btn", onclick: () => dialog.close() }, "Close")));
       requestAnimationFrame(() => key.focus());
       return;
@@ -107,7 +89,7 @@ export function createArtTools(w) {
       choice("all", "Every panel again", all.length, false));
     const count = () => ({ missing: missing.length, scene: inScene.length, all: all.length })[scopes.querySelector("input:checked")?.value] || 0;
     const note = el("p", { class: "w-hint" });
-    const setNote = () => { note.textContent = `Sends each panel’s sentence, its characters’ definitions and, for consistent designs, an earlier panel of the same character to OpenAI. ${count()} image${count() === 1 ? "" : "s"} will be billed to your account; one takes about 20–60 s.`; };
+    const setNote = () => { note.textContent = `Sends each panel’s sentence, its characters’ definitions and, for consistent designs, an earlier panel of the same character to OpenAI. ${count()} image${count() === 1 ? "" : "s"} will be billed to your account; generation can take a few minutes.`; };
     scopes.addEventListener("change", setNote);
     setNote();
     box.replaceChildren(head,
@@ -129,7 +111,6 @@ export function createArtTools(w) {
     if (run) return;
     const abort = new AbortController();
     run = { total: keys.length, done: 0, label: "", abort, error: "" };
-    w.log("ai_art_started", { panels: keys.length, quality: st.artQuality });
     st.showArt = true;
     w.refresh();
     paint();
@@ -146,7 +127,7 @@ export function createArtTools(w) {
       const ref = referenceFor(item);
       if (ref) request.reference = ref;
       try {
-        const result = await call("/api/images/generate", request, abort.signal);
+        const result = await generateImage(request, abort.signal);
         const blob = await (await fetch(result.data)).blob();
         const asset = await readArtwork(new File([blob], `AI panel ${item.label}.webp`.slice(0, 180), { type: blob.type || "image/webp" }));
         if (abort.signal.aborted) break;
@@ -163,7 +144,7 @@ export function createArtTools(w) {
         run.error = e.message;
         paint();
         // a key or billing problem stops the run; a refused prompt only skips this panel
-        if (/key|billing|limit|unavailable|offline|local app/i.test(e.message)) break;
+        if (/key|billing|limit|unavailable|connection|offline/i.test(e.message)) break;
       }
       run.done++;
     }
@@ -173,7 +154,6 @@ export function createArtTools(w) {
     w.refresh();
     paint();
     api.notify(stopped ? `Stopped. ${made} panel${made === 1 ? "" : "s"} drawn; the provider may still bill a request in progress.` : error && !made ? error : `${made} panel${made === 1 ? "" : "s"} drawn with AI. Tap a panel to redraw it or go back to the built-in drawing.`);
-    w.log("ai_art_finished", { made, stopped, error: !!error });
   }
   function stop() { run?.abort.abort(); }
   /** An earlier AI panel showing this panel's main character, to keep the design. */
@@ -208,5 +188,5 @@ export function createArtTools(w) {
       el("p", { class: "w-hint" }, "Tap a caption or balloon to edit its words.")));
   }
 
-  return { button, open, panelMenu, isRunning: () => !!run };
+  return { button, open, panelMenu, isRunning: () => !!run, destroy() { stop(); dialog?.close(); } };
 }

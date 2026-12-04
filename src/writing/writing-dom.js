@@ -1,5 +1,4 @@
-// DOM helpers for the Writing view. Elements here never carry data-action,
-// data-node or data-timeline-scene, so the Studio's global handlers ignore them.
+// DOM, popover and dialog helpers for the Writing workspace.
 
 export function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);

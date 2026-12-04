@@ -54,7 +54,7 @@ test("pages read right to left by default, and the strip is one panel per row", 
   assert.equal(strip.length, 2, "one strip per scene");
 });
 
-test("renders without errors for the Studio example, an empty story and odd input", () => {
+test("renders without errors for an older saved-project example, an empty story and odd input", () => {
   const ex = exampleProject();
   initializeSync(ex);
   assert.ok(renderPages(ex).length >= 1);

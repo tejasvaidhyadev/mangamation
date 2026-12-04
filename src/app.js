@@ -1,0 +1,480 @@
+import {
+  copy,
+  newProject,
+  exampleProject,
+  figureOneProject,
+  validateProject,
+  orderedScenes,
+  exportDraft,
+} from "./model.js";
+import { initializeSync } from "./sync.js";
+import { esc } from "./art.js";
+import { renderHeader, button, field } from "./app-ui.js";
+import { ProjectLibrary } from "./library.js";
+import { mountWriting } from "./writing/writing-view.js";
+import { mangaHTML } from "./writing/manga-export.js";
+import morphdom from "morphdom";
+
+const library = new ProjectLibrary();
+const app = document.getElementById("app"),
+  modalRoot = document.getElementById("modal-root");
+// Read the original storage key only for migration. Existing library records stay intact.
+const KEY = "mangamation.studio.v2";
+let project,
+  projectId = null,
+  revision = 0,
+  dirty = false,
+  saveTimer = null,
+  savingPromise = null,
+  writingView = null,
+  renderedProjectId = null,
+  history = [],
+  future = [],
+  modalReturn = null;
+const u = { saving: false, saveError: false };
+function notify(message) {
+  const el = document.getElementById("toast");
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(notify.timer);
+  notify.timer = setTimeout(() => el.classList.remove("show"), 5000);
+}
+function updateSaveState() {
+  const el = document.querySelector(".save-state");
+  if (el) {
+    el.textContent = u.saveError
+      ? "Save failed — export a copy"
+      : library.sessionOnly
+        ? "Session only — export to keep"
+        : dirty || savingPromise
+          ? "Saving…"
+          : "Saved locally";
+    el.classList.toggle("error", u.saveError || library.sessionOnly);
+  }
+}
+function persist() {
+  dirty = true;
+  u.saving = true;
+  clearTimeout(saveTimer);
+  updateSaveState();
+  saveTimer = setTimeout(
+    () => flushSave().catch((error) => notify(error.message)),
+    250,
+  );
+}
+async function flushSave() {
+  clearTimeout(saveTimer);
+  if (savingPromise) {
+    await savingPromise;
+    return dirty ? flushSave() : undefined;
+  }
+  if (!dirty) return;
+  if (!projectId)
+    throw new Error(
+      "Local storage is unavailable. Export a project file to keep your work.",
+    );
+  const snapshot = copy(project);
+  dirty = false;
+  savingPromise = library
+    .save(projectId, snapshot, revision)
+    .then((record) => {
+      revision = record.revision;
+      u.saveError = false;
+    })
+    .catch((error) => {
+      dirty = true;
+      u.saveError = true;
+      throw error;
+    })
+    .finally(() => {
+      savingPromise = null;
+      u.saving = dirty;
+      updateSaveState();
+    });
+  updateSaveState();
+  await savingPromise;
+  if (dirty) await flushSave();
+}
+function useRecord(record) {
+  project = record.project;
+  initializeSync(project);
+  project.assets ??= {};
+  projectId = record.id;
+  revision = record.revision;
+  dirty = false;
+  history = [];
+  future = [];
+  Object.assign(u, { saveError: false, saving: false });
+  closeModal();
+  render();
+}
+async function createStory(incoming) {
+  await flushSave();
+  useRecord(await library.create(incoming));
+}
+function render() {
+  if (!project) return;
+  const header = renderHeader(project, {
+    ...u,
+    canUndo: !!history.length,
+    canRedo: !!future.length,
+  });
+  if (!writingView || renderedProjectId !== projectId) {
+    writingView?.destroy();
+    app.innerHTML =
+      header +
+      '<main id="writing-root" class="writing-root" aria-label="Story workspace"></main>';
+    renderedProjectId = projectId;
+    writingView = mountWriting(
+      document.getElementById("writing-root"),
+      writingApi,
+    );
+  } else {
+    morphdom(app.querySelector("header"), header);
+    writingView.update();
+  }
+  updateSaveState();
+}
+async function boot() {
+  app.innerHTML = '<p class="loading">Opening your story library…</p>';
+  try {
+    let record = await library.current();
+    if (!record) {
+      let old = null;
+      try {
+        old = localStorage.getItem(KEY);
+      } catch {
+        /* optional legacy migration */
+      }
+      const initial = old
+        ? validateProject(JSON.parse(old), { restoreSuggestions: true })
+        : figureOneProject();
+      record = await library.create(initial);
+    }
+    useRecord(record);
+  } catch (error) {
+    library.useMemory();
+    useRecord(await library.create(figureOneProject()));
+    notify(
+      "Browser saving is unavailable. Existing data has not been overwritten. You can keep working; Export your project before closing this tab.",
+    );
+  }
+}
+const sameStory = (a, b) => {
+  const strip = ({ assets, ...rest }) => rest;
+  return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
+};
+const writingApi = {
+  get project() {
+    return project;
+  },
+  snapshot: () => copy(project),
+  commit(fn, message) {
+    const before = copy(project);
+    try {
+      fn();
+    } catch (error) {
+      project = before;
+      notify(error.message);
+      render();
+      return false;
+    }
+    if (sameStory(before, project)) {
+      render();
+      return false;
+    }
+    record(before);
+    if (message) notify(message);
+    return true;
+  },
+  record(before) {
+    if (sameStory(before, project)) {
+      render();
+      return false;
+    }
+    record(before);
+    return true;
+  },
+  notify: (message) => notify(message),
+  render: () => render(),
+};
+function record(before) {
+  initializeSync(project);
+  history.push(before);
+  if (history.length > 30) history.shift();
+  if (project.readingOrder)
+    project.readingOrder = orderedScenes(project).map((s) => s.id);
+  future = [];
+  persist();
+  render();
+}
+function commit(fn, message) {
+  const before = copy(project);
+  try {
+    fn();
+  } catch (error) {
+    project = before;
+    notify(error.message);
+    render();
+    return;
+  }
+  record(before);
+  if (message) notify(message);
+}
+
+function openModal(
+  title,
+  body,
+  onSubmit = null,
+  { wide = false, submit = "Save changes" } = {},
+) {
+  if (!modalRoot.innerHTML) modalReturn = document.activeElement;
+  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><span class="eyebrow">MANGAMATION</span><h2 id="modal-title">${title}</h2></div>${button("close-modal", "", "close", "icon-button", 'aria-label="Close dialog"')}</div><form id="modal-form">${body}${onSubmit ? `<div class="form-error" role="alert"></div><footer>${button("close-modal", "Cancel", "", "secondary")}<button class="primary" type="submit">${submit}</button></footer>` : ""}</form></section></div>`;
+  modalRoot.querySelector("input,textarea,select,button")?.focus();
+  if (onSubmit)
+    document.getElementById("modal-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const submitButton = form.querySelector('button[type="submit"]');
+      submitButton.disabled = true;
+      try {
+        await onSubmit(new FormData(form));
+      } catch (error) {
+        form.querySelector(".form-error").textContent = error.message;
+      } finally {
+        submitButton.disabled = false;
+      }
+    };
+}
+function closeModal() {
+  modalRoot.innerHTML = "";
+  modalReturn?.focus();
+}
+function saveModal(fn, message) {
+  const before = copy(project);
+  try {
+    fn();
+  } catch (e) {
+    restoreInPlace(project, before);
+    throw e;
+  }
+  closeModal();
+  record(before);
+  if (message) notify(message);
+}
+function restoreInPlace(target, source) {
+  for (const k of Object.keys(target)) if (!(k in source)) delete target[k];
+  for (const [k, v] of Object.entries(source)) {
+    if (
+      v &&
+      typeof v === "object" &&
+      target[k] &&
+      typeof target[k] === "object" &&
+      Array.isArray(v) === Array.isArray(target[k])
+    )
+      restoreInPlace(target[k], v);
+    else target[k] = copy(v);
+  }
+  if (Array.isArray(source)) target.length = source.length;
+}
+function confirmModal(title, description, fn, submit = "Continue") {
+  openModal(
+    title,
+    `<p class="modal-intro">${description}</p>`,
+    () => {
+      closeModal();
+      fn();
+    },
+    { submit },
+  );
+}
+function exportModal() {
+  openModal(
+    "Export your story",
+    `<div class="export-options">${button("export-json", "<b>Project file</b><span>Editable backup including your artwork</span>", "download", "export-option")}${button("export-reader", "<b>Manga pages</b><span>Standalone HTML · open offline or print to PDF</span>", "book", "export-option")}${button("export-text", "<b>Written draft</b><span>Scenes, dialogue and visual notes</span>", "pen", "export-option")}</div><p class="form-help">Your stories save in this browser. Export a project file for a portable backup.</p>`,
+  );
+}
+function download(filename, content, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([content], { type }));
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  notify("Your download is ready.");
+}
+function projectModal() {
+  openModal(
+    "Your story",
+    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("example", "Open example", "book", "secondary")}${button("figure-example", "Open relationship example", "book", "secondary")}</div>`,
+    (f) =>
+      saveModal(() => {
+        project.title = f.get("title");
+        project.subtitle = f.get("subtitle");
+      }),
+  );
+}
+const actions = {
+  undo: () => {
+    if (!history.length) return;
+    future.push(copy(project));
+    project = history.pop();
+    persist();
+    render();
+  },
+  redo: () => {
+    if (!future.length) return;
+    history.push(copy(project));
+    project = future.pop();
+    persist();
+    render();
+  },
+  project: projectModal,
+  export: exportModal,
+
+  "close-modal": closeModal,
+  "export-json": () =>
+    download(
+      "mangamation-project.json",
+      JSON.stringify(project, null, 2),
+      "application/json",
+    ),
+  "export-reader": () => {
+    download("mangamation-story.html", mangaHTML(project), "text/html");
+  },
+  "export-text": () =>
+    download("mangamation-draft.txt", exportDraft(project), "text/plain"),
+  import: () => document.getElementById("import-file").click(),
+  new: () =>
+    openModal(
+      "Start a new story",
+      field("Story title", "title", "", "text", 'required maxlength="200"') +
+        field(
+          "Chapter / subtitle",
+          "subtitle",
+          "Chapter 1",
+          "text",
+          'maxlength="300"',
+        ),
+      async (f) => {
+        const p = newProject();
+        p.title = f.get("title").trim();
+        if (!p.title) throw new Error("Enter a title.");
+        p.subtitle = f.get("subtitle");
+        await createStory(p);
+      },
+      { submit: "Create story" },
+    ),
+  example: () => createStory(exampleProject()),
+  "figure-example": () => createStory(figureOneProject()),
+  "build-manga": () => writingView?.buildManga(),
+  library: () => libraryModal(),
+  archived: () => libraryModal(true),
+  "open-project": async (el) => {
+    await flushSave();
+    const r = await library.open(el.dataset.id);
+    if (!r) throw new Error("This story is no longer available.");
+    await library.activate(r.id);
+    useRecord(r);
+  },
+  "save-copy": async () => {
+    clearTimeout(saveTimer);
+    if (savingPromise) await savingPromise.catch(() => {});
+    const p = copy(project);
+    p.title = (p.title + " (copy)").slice(0, 200);
+    useRecord(await library.create(p));
+    notify("Saved as a separate story.");
+  },
+  "archive-project": async (el) => {
+    if (el.dataset.id === projectId) return;
+    await library.archive(el.dataset.id);
+    await libraryModal();
+  },
+  "restore-project": async (el) => {
+    await library.archive(el.dataset.id, false);
+    await libraryModal();
+  },
+};
+async function libraryModal(archived = false) {
+  const list = await library.list({ archived });
+  openModal(
+    archived ? "Archived stories" : "Your story library",
+    `<p class="modal-intro">${library.sessionOnly ? "Browser saving is unavailable. Stories last for this tab only." : "Each story saves separately in this browser and location."} Export a project file to keep a portable backup.</p><div class="library-toolbar">${button("new", "New story", "plus", "primary")}${button("import", "Import project", "upload", "secondary")}${button("save-copy", "Save current as a copy", "copy", "secondary")}</div><label class="field"><span>Find a story</span><input id="library-search" type="search" placeholder="Search titles"></label><div class="library-list">${list.map((r) => `<article class="library-item" data-library-title="${esc(r.title.toLowerCase())}"><button type="button" class="library-open" data-action="${archived ? "restore-project" : "open-project"}" data-id="${r.id}"><strong>${esc(r.title)} ${r.id === projectId ? "· Open" : ""}</strong><small>${r.scenes} scenes · ${r.panels} panels · ${new Date(r.updatedAt).toLocaleDateString()}</small></button>${archived ? button("restore-project", "Restore", "", "secondary small", `data-id="${r.id}"`) : button("archive-project", "Archive", "", "small", `data-id="${r.id}" ${r.id === projectId ? 'disabled title="Open another story before archiving this one"' : ""}`)}</article>`).join("") || '<p class="form-help">No stories here yet.</p>'}</div>${button(archived ? "library" : "archived", archived ? "← All stories" : "Archived stories", "", "small")}`,
+    null,
+    { wide: true },
+  );
+  document.getElementById("library-search").addEventListener("input", (e) => {
+    for (const item of modalRoot.querySelectorAll("[data-library-title]"))
+      item.hidden = !item.dataset.libraryTitle.includes(
+        e.target.value.toLowerCase(),
+      );
+  });
+}
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-action]");
+  if (el) {
+    e.preventDefault();
+    try {
+      Promise.resolve(actions[el.dataset.action]?.(el)).catch((error) =>
+        notify(error.message),
+      );
+    } catch (error) {
+      notify(error.message);
+    }
+  }
+});
+document.getElementById("import-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    if (file.size > 45_000_000)
+      throw new Error("Choose a project smaller than 45 MB.");
+    const incoming = validateProject(JSON.parse(await file.text()));
+    await createStory(incoming);
+    notify("Imported as a separate story.");
+  } catch (error) {
+    notify(error.message);
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented) return;
+  if (e.key === "Escape" && modalRoot.innerHTML) {
+    closeModal();
+    return;
+  }
+  if (modalRoot.innerHTML && e.key === "Tab") {
+    const focus = [
+      ...modalRoot.querySelectorAll(
+        "button:not([disabled]),input,textarea,select,a[href]",
+      ),
+    ].filter((el) => !el.hidden);
+    if (e.shiftKey && document.activeElement === focus[0]) {
+      e.preventDefault();
+      focus.at(-1)?.focus();
+    } else if (!e.shiftKey && document.activeElement === focus.at(-1)) {
+      e.preventDefault();
+      focus[0]?.focus();
+    }
+  }
+  if (
+    e.target.closest(
+      'input,textarea,select,[contenteditable], [role="dialog"]',
+    ) ||
+    modalRoot.innerHTML
+  )
+    return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    actions[e.shiftKey ? "redo" : "undo"]();
+  }
+});
+window.addEventListener("beforeunload", (e) => {
+  if (dirty || savingPromise || library.sessionOnly) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushSave().catch(() => {});
+});
+boot();

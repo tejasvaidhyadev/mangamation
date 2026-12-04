@@ -42,18 +42,21 @@ export function validateImageRequest(body) {
   return { prompt: prompt.trim(), model, size, quality, reference };
 }
 export function createImageService({
-  apiKey = "",
   clientFactory = (key) =>
-    new OpenAI({ apiKey: key, timeout: 180_000, maxRetries: 0 }),
+    new OpenAI({
+      apiKey: key,
+      dangerouslyAllowBrowser: true,
+      timeout: 180_000,
+      maxRetries: 0,
+    }),
 } = {}) {
   let sessionClient = null,
-    envClient = apiKey ? clientFactory(apiKey) : null,
     busy = false;
   return {
-    client: () => sessionClient || envClient,
+    client: () => sessionClient,
     status: () => ({
-      configured: !!(sessionClient || envClient),
-      source: sessionClient ? "session" : envClient ? "environment" : null,
+      configured: !!sessionClient,
+      source: sessionClient ? "tab" : null,
       models: IMAGE_MODELS,
       busy,
     }),
@@ -76,7 +79,7 @@ export function createImageService({
     },
     async generate(body, signal) {
       const request = validateImageRequest(body);
-      const client = sessionClient || envClient;
+      const client = sessionClient;
       if (!client)
         throw new ImageError(
           "Connect an OpenAI API key in Image model settings first.",
@@ -87,6 +90,8 @@ export function createImageService({
           "An image is already being generated. Please wait.",
           409,
         );
+      if (signal?.aborted)
+        throw new ImageError("Image request cancelled.", 499);
       busy = true;
       try {
         const { reference, ...params } = request;
@@ -96,7 +101,9 @@ export function createImageService({
               {
                 ...params,
                 image: await toFile(
-                  Buffer.from(reference.split(",")[1], "base64"),
+                  Uint8Array.from(atob(reference.split(",")[1]), (c) =>
+                    c.charCodeAt(0),
+                  ),
                   "reference." + reference.split(";")[0].split("/")[1],
                   { type: reference.split(";")[0].slice(5) },
                 ),

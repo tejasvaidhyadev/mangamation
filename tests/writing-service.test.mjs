@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createWritingService, WritingError } from "../server/writing-service.mjs";
+import { createWritingService, WritingError } from "../src/ai/writing-service.js";
 
 const personas = [
   { id: "pa", name: "A", role: "", description: "" },
@@ -62,14 +62,4 @@ test("infer refuses invented evidence and personas the text never names", async 
   await assert.rejects(invented.infer({ personas, net, passages: [passage] }), /lacks evidence/);
   const unnamed = createWritingService({ getClient: () => fake({ newPersonas: [{ name: "Kenji", description: "", evidence: "ambushed" }], relations: [] }) });
   await assert.rejects(unnamed.infer({ personas, net, passages: [passage] }), /does not name/);
-});
-
-test("chat requires a key and a final user message; errors are sanitized", async () => {
-  const none = createWritingService({ getClient: () => null });
-  await assert.rejects(none.chat({ messages: [{ role: "user", content: "Hi" }] }), (e) => e.status === 503);
-  const svc = createWritingService({ getClient: () => fake("Here is a scene.") });
-  await assert.rejects(svc.chat({ messages: [{ role: "assistant", content: "Hi" }] }), /Write a message first/);
-  assert.equal((await svc.chat({ messages: [{ role: "user", content: "Write scene one." }], draft: "" })).reply, "Here is a scene.");
-  const failing = createWritingService({ getClient: () => ({ responses: { create: async () => { const e = new Error("secret provider body"); e.status = 500; throw e; } } }) });
-  await assert.rejects(failing.chat({ messages: [{ role: "user", content: "x" }] }), (e) => !/secret/.test(e.message) && e.status === 502);
 });

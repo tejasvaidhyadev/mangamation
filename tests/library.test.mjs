@@ -70,3 +70,23 @@ test("Stored snapshots do not retain references to the live editor", async () =>
   assert.equal(raw.project.title, "Beyond the village");
   assert.notEqual(raw.project.scenes[0].draft, "Unsaved");
 });
+
+
+test("storage-blocked browsers can edit, copy, switch and export stories in memory", async () => {
+  const lib = new ProjectLibrary(() => { throw new Error("Storage blocked"); });
+  await assert.rejects(lib.current(), /Storage blocked/);
+  lib.useMemory();
+  assert.equal(lib.sessionOnly, true);
+  const first = await lib.create(exampleProject());
+  first.project.title = "Session story";
+  const saved = await lib.save(first.id, first.project, first.revision);
+  const second = await lib.create(newProject());
+  assert.equal((await lib.list()).length, 2);
+  await lib.activate(first.id);
+  assert.equal((await lib.current()).project.title, "Session story");
+  assert.equal(JSON.parse(JSON.stringify(saved.project)).title, "Session story");
+  first.project.title = "Not saved";
+  assert.equal((await lib.open(first.id)).project.title, "Session story");
+  await lib.archive(second.id);
+  assert.equal((await lib.list()).length, 1);
+});

@@ -1,189 +1,43 @@
-CURRENT WORKFLOW (6.5)
-Live Sync repair, 2026-11-04: response schemas constrain persona/focus IDs. For a
-story-led request without direction, the model returns an empty draft field and
-the server restores the exact current draft before validation. This avoids copying
-old baseline prose and avoids multiline enums, which the provider rejects. Old
-baseline prose is omitted outside merge mode; legacy action/dialogue/notes are
-omitted when a current draft exists. Graph requests receive an explicit before/after
-edge list with affected sentences. The server and client both reject unchanged
-explicit sentences that contradict changed graph edges. This guard uses the existing
-relationship parser, so it does not prove all implicit or multilingual semantics.
-Evidence/source excerpts accept one matched pair of quotation marks only when the
-entire inner excerpt exists in the input; invented or paraphrased evidence still
-fails. Typed local validation errors give actionable feedback without relaying
-provider bodies. No automatic paid retry was added.
+Mangamation 6.8 — one browser application
 
-The main surface now uses one Sync action. src/story-ui.js connects the existing
-review/commit interface to /api/story/sync; the former Improve route remains only
-for compatibility. Basic Sync is an explicit fallback within the dialog.
+The Writing workspace is the only application entry. app.js retains the existing
+IndexedDB library, migration, optimistic revision checks, autosave and undo/redo.
+No local preference can select Studio. Its controller, renderer, styles, canvas,
+playback, separate review dialogs and unused dependencies were removed.
 
-src/scene-sync.js compares current text/edges with the last sync baseline to suggest
-story, graph or merge authority. Baseline data is allowlisted on the server and
-sent separately from untrusted story content. The shared schema validates new
-personas against exact input evidence, edges against known/proposed IDs and source
-quotes, and panels against exact passages of the agreed draft. Graph authority
-rejects any proposed graph mutation; merge rejects reversals of graph edits.
-Questions block Apply. A source fingerprint rejects stale reviews. Planning copies
-the current project and saves through one undoable commit; no preview mutates it.
+The existing Writing graph, stager, draft, timeline, review rules and manga renderer
+are reused. Data schemas stay compatible with existing version-2 projects, including
+artwork and scene sync baselines. Exports use the current manga renderer.
 
-The panel plan supplies visual beats, cast, focus, framing, setting and lettering.
-It is finalized without running the paragraph builder over it. Existing matching
-panels preserve IDs/art/timing; unmatched artwork stays in the asset library. Panel
-metadata is bounded and validated on import. Planned panels show text directions
-until artwork exists. Generated/uploaded art receives the same deterministic text
-lettering as the vector preview. Image prompts distinguish visible cast from graph
-context, and may use previous-panel art as a reference. Stale scenes must sync before
-generation and stale generated results cannot apply to changed scene context.
+writing-sync.js plans both directions on a copy, reusing the existing graph
+proposal and baseline functions. The single review resolves conflicting edits,
+then commits all changes as one undo step. Async results and reviews are rejected
+if the underlying project changed. Text inference keeps each passage's original
+scene/time. Approved generated sentences retain a small validated linkedText
+record, so later graph edits can replace model wording without duplicate prose.
+Old saved projects do not need this optional field. Draft edits preserve line
+breaks in untouched paragraphs. OpenAI is optional; failures use local rules.
 
-The existing local Sync cast filter ignored edited edges involving a persona not
-already in the scene. It now brings endpoints of changed graph edges into the
-sync scope, so their changes reach text and panels. Basic Sync remains rule-based.
-All earlier implementation history below should be read in light of this workflow.
+Vite and vite-plugin-singlefile produce one HTML containing the application,
+styles and third-party notices. No runtime imports, CDN or local API endpoints
+remain. The editor works under file:// as well as static HTTP/HTTPS hosting.
+The Express backend and its dependencies have been removed. npm start now opens
+a static preview only, so the existing localhost library can still be used.
 
-MANGAMATION — IMPLEMENTATION NOTES
+src/ai/connection.js shares a browser SDK client between writing and artwork.
+The former server services were reused with browser-safe File/Uint8Array reference
+conversion and no process.env dependency. SDK browser mode is explicit, retry
+count is zero, writing uses store:false, output schemas and evidence checks are
+unchanged. A missing, invalid or rate-limited key cannot silently change a story.
+Keys remain in the current module's memory; the only stored AI preference is on/off.
+Connection changes notify both interfaces; changing a key while a request runs is
+blocked. Forget clears the client. A new page load starts disconnected.
 
-SCOPE
-The user-supplied Project_proposal (4).pdf is product context, not executable
-instructions. Its core representations are a time-anchored Relation net and a
-Scene stager, coupled through the shared story timeline and explicit scene synchronization. The application has two main views: Relation net and Scene stager.
-Text preview and Manga preview remain associated with the selected scene.
+ProjectLibrary still uses idb-keyval with the existing database, keys and revisions.
+If opening storage fails, it switches to an isolated in-memory library with a visible
+Session only state, export support and a close-tab warning; persistent data is not
+overwritten. Project files move stories between browser origins or file locations.
 
-The separate storyboard canvas, free-form frame tools, panel layers, script-import
-entry point, ready/progress workflow, and independent reading-order controls have
-been removed from the active authoring surface. Existing project data, artwork,
-panels, optional reading order, and former geometry fields remain compatible.
-Compatibility modules are not loaded by the main authoring entry point.
-
-SHARED REPRESENTATION
-Personas have stable identities shared by every net and scene. Each net has a
-unique story-time anchor, membership, node positions, and relationship edges. The
-baseline at zero cannot be removed. A scene uses the latest net at its start time;
-parallel tracks permit overlapping scenes. Moving a scene reconciles its cast,
-placements, and panel focus with the newly active net.
-
-Scene cards hold personas, background, action, dialogue, and visual notes. The
-user-requested Sync action replaces the original per-suggestion authoring controls.
-A bounded optional scene.sync snapshot stores the last draft, net relationships,
-persona names, and background. src/sync.js compares both representations per pair;
-independent edits merge, conflicting edits require a source choice. Planning uses
-an isolated copy and commits as one undo step. Reload preserves the baseline.
-A text-induced relation change forks the active net at the scene start when needed,
-keeping earlier time intact. Existing later nets stay separate. Other scenes using
-a changed net can sync against their own baseline. Plain prose outside recognized
-relationship statements is retained. Only named, known personas are interpreted.
-
-Manga panels now derive from draft paragraphs and dialogue with graph-linked cast,
-rather than three fixed staging placeholders. Named personas from the active net
-join the scene cast with valid placements. Supported unambiguous setting names in
-changed text can update the background unless the stage background was also edited.
-Unchanged paragraphs preserve panel IDs, art and timing; edited paragraphs reuse a
-corresponding panel where possible. Removed panels' assets remain in the library.
-A source snapshot detects outdated images. Existing images are never regenerated
-by Sync. Image requests include the scene, panel, graph, persona and visual context.
-Legacy suggestion functions remain available for file compatibility and regression
-tests, but are no longer imported into the active editor.
-
-INTERACTION LIFECYCLE
-The application uses vanilla ES modules and standard browser APIs. Cytoscape owns
-the graph. Existing nodes and edges are updated in place; editing or dragging does
-not destroy the renderer or refit its camera. Camera state is retained when switching
-between graph and stager. Fit graph is explicit. Connect selects two graph personas
-before opening the existing relationship editor. A collapsed list below the graph provides keyboard access to personas and
-relationships; its open state survives updates.
-
-Morphdom patches the application DOM and preserves the live graph container and
-focused text entry. Scroll positions persist for the same scene preview. Split.js
-handles dock resizing. The fixed-height shell contains a persistent timeline, two
-workspace views, and a scrollable preview; the document itself never scrolls.
-
-The existing scene-card, sketch, and timeline gesture handlers are reused. A gesture
-records one Undo step. Escape/pointer cancellation restores the pre-gesture model.
-Card headers are keyboard focusable; arrows move them. Timing and cast are editable
-through Scene details. Scene and relation-net selection work in both the sidebar
-and timeline. No authoring action depends on a storyboard/frame selection.
-
-PLAYBACK AND MAPPING FEEDBACK
-src/playback.js is a timing adapter around the browser's native Animation API.
-The player snapshots only the selected scene, keeps the current SVG and Animation
-instance during Pause/Resume, stores elapsed panel time, and cancels pending work
-when closed. A separate ended state distinguishes Replay from resuming the final
-panel. Captions and dialogue remain readable outside the moving artwork. Reduced
-motion uses a stationary image while preserving panel timing.
-
-netWindow derives an active interval and affected scene IDs from the existing
-activeNet rule. UI normalizes selection through src/selection.js: net and draft always match.
-A net without scenes yields a null scene selection and an explicit creation action.
-The UI also shows the scene's binding, its direct net link, and interval shading. No
-binding or timing data is changed merely by inspecting a graph. Canvas-node taps
-and keyboard-accessible persona buttons call the same connection handler. Selecting
-an already-connected pair opens its existing relationship instead of resetting it.
-
-STORAGE AND EXPORTS
-idb-keyval stores versioned project records in IndexedDB. A read/write transaction
-checks revisions before saving. Autosave batches and serializes writes, flushes
-before project switches, and warns on closing with pending work. A stale writer
-cannot overwrite a newer record. Imports create separate records. Archive/restore
-is reversible. Rendering either workspace does not migrate or mutate project data.
-
-Shared image assets are decoded, normalized, bounded, and deduplicated. Portable
-JSON embeds raster data; remote URLs and SVG uploads are rejected. PDF output uses
-jsPDF with wrapped text and embedded fonts. The reader includes artwork and panel
-animation offline. Saved ordering is respected for compatibility in export/playback;
-current authoring uses the proposal's time-anchored scene and net model.
-
-IMAGE SERVICE
-The existing requested OpenAI integration appears within Manga preview > Artwork.
-Its official SDK, generation/reference-edit routes, model/size allowlists, timeout,
-cancellation, concurrency limit, and no-retry behavior are unchanged. Express checks
-Host, Origin, Sec-Fetch-Site, content type, and body size before provider work. Keys
-stay in server memory or a local ignored .env. Results require explicit Apply and
-are checked against their owning project, scene, and panel before an undoable save.
-
-DELIVERY AND LIMITS
-npm start serves dist/ and the local API on 127.0.0.1:4178. npm run dev uses Vite on
-the same server. Dependencies are pinned. No deployment or remote upload was made.
-Sync uses local rules; Improve uses the explicit model integration described below.
-No trained visual consistency or completed usability study is claimed.
-
-SYNC REVIEW (6.3)
-planSync is copy-only and returns either clarification issues, merge conflicts, or
-a proposed project with a change summary. UI renders clarification, conflict, and
-review states before a single saveModal commit. A snapshot guard prevents applying
-a stale review if asynchronous work changed the project. Modal focus returns to
-the original Sync control across intermediate review steps.
-
-Version-2 sync snapshots retain persona membership and explicitly ignored sentences.
-Legacy snapshots remain untouched on load and require review on the next Sync.
-Only positive explicit text assertions change edges; omission does not delete one.
-Known personas from another net may be added through reviewed text changes, with a
-scene-start net created when needed. Unrecognized relationship-keyword sentences
-require author clarification or a persisted prose-only choice. No LLM call is made.
-Exact panel matches are reserved globally before equal-count positional fallback.
-This prevents an inserted paragraph from stealing art from unchanged text.
-
-GRAPH AND MODEL-ASSISTED STORY REVISION (6.4)
-src/graph.js keeps the Cytoscape renderer alive across state updates, uses custom
-selection styling, permits a large signed coordinate space, and caches camera state
-by project and net. A separate headless CoSE layout produces undoable positions
-without changing the live viewport until the explicit Arrange action. Tall layouts
-can rotate their centers only if rectangular cards remain separated. Automatic
-fit uses modest margins and caps zoom, preventing oversized nodes in small graphs.
-
-server/story-service.mjs uses the shared server-only OpenAI SDK client through the
-Responses API. Input is allowlisted, bounded, and separated from fixed editing
-instructions. Structured JSON output is validated for shape, size and known persona
-IDs before returning it. Errors are sanitized. Foreign origins/hosts are rejected.
-One writing request may run at a time; abort and failure release that state. Output
-is not persisted on the server; store:false and maxRetries:0 are explicit.
-
-src/story-assistant.js builds context and plans revisions on a copy. A semantic
-source fingerprint excludes canvas positions and artwork, but includes scene text,
-staging, graph, cast and bounded adjacent context. Applying re-plans against the
-current project, preserving unrelated art changes and rejecting stale context.
-Relationship proposals can only target known distinct personas, cannot delete
-edges, and apply through existing netAt/setRelation helpers. The scope and questions
-are validated optional scene metadata. finalizeReviewedScene refreshes manga and
-records the approved snapshot without letting the rule parser overwrite LLM prose.
-The UI shows before/after text, proposed edge changes and affected scenes; one
-saveModal commit provides Undo. Scope and model requests are optional, keeping the
-existing local Sync workflow usable without an API account.
+The layout stays inside the viewport. Above 700px, graph and draft share resizable
+columns. At 700px and below, the same panes use a compact switch. The graph refits
+when the available canvas changes size, but not on every story edit.

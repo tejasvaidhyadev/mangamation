@@ -1,16 +1,15 @@
 // The Writing view (proposal Figure 1): relation net and story timeline on the
-// left, the chapter draft and notes on the right, coupled in both directions:
-//   Suggest writing update  graph → text  (suggested sentences, Accept / Reject)
-//   Update graph from text  text → graph  (dashed proposals + a proposed net)
-// It works on the Studio's project, undo history and storage through `api`.
+// left, the chapter draft and notes on the right. One Sync action reviews both
+// directions together; legacy inline suggestions/proposals remain readable.
+// The app supplies its project, undo history and browser storage through `api`.
 
 import { el, icon, ICONS, popover, closePopover, modal } from "./writing-dom.js";
 import { activeNet, netAt, setRelation, reconcileScenes } from "../model.js";
 import { refreshPanels } from "../sync.js";
 import {
-  ensureWriting, graphChanges, addSuggestions, acceptSuggestion, rejectSuggestion, regenerateText,
-  unsyncedParagraphs, inferWithRules, buildProposal, proposalSummary, confirmProposal, discardProposal,
-  setItemStatus, markParagraphsSynced, newPersona, netName, netsByTime, sceneAt, scenesByTime, round1,
+  ensureWriting, graphChanges, acceptSuggestion, rejectSuggestion, regenerateText,
+  unsyncedParagraphs, paragraphs, isMutual, proposalSummary, confirmProposal, discardProposal,
+  setItemStatus, newPersona, netName, netsByTime, sceneAt, scenesByTime, round1,
   contextFor, pruneWriting, sceneEnd, setParagraph, setSentence, setDialogueLine, setSceneTitle, newSceneAt, freeSlot,
 } from "./writing-model.js";
 import { escapeRe } from "./writing-rules.js";
@@ -20,17 +19,19 @@ import { createDraft } from "./writing-draft.js";
 import { createBoard } from "./writing-board.js";
 import { loadLayout, saveLayout, makeSplitter } from "./writing-split.js";
 import { createArtTools } from "./manga-ai-art.js";
-import { ai, refreshAIStatus, useAI, setAIEnabled, connectKey, aiSuggest, aiInfer } from "./writing-ai.js";
-import { logEvent, studyLog, startSession, summary, exportLog } from "./study-log.js";
+import { ai, refreshAIStatus, useAI, setAIEnabled, connectKey, forgetKey, onAIChange, aiSuggest, aiInfer } from "./writing-ai.js";
+import { prepareSync, applySyncPlan, syncPending, syncFingerprint } from "./writing-sync.js";
 
 export function mountWriting(root, api) {
   const st = { playhead: 0, tab: "writing", tool: "select", selection: null, connectFrom: null, pan: {}, sceneId: null, busy: {}, focusKey: null, leftMode: "net", sketching: false, linkFrom: null, rightSceneId: null };
   const w = { api, st, act: {} };
   const act = w.act;
+  let destroyed = false;
+  let syncDialog = null;
   const p0 = api.project;
   st.sceneId = scenesByTime(p0)[0]?.id || null;
   st.playhead = scenesByTime(p0)[0]?.start ?? 0;
-  st.rightSceneId = st.sceneId; // each side has its own scene; the arrows carry it across
+  st.rightSceneId = st.sceneId; // each pane keeps its own selected scene
 
   // ---------------------------------------------------------------- helpers for components
   w.viewedNet = () => activeNet(api.project, st.playhead);
@@ -44,7 +45,7 @@ export function mountWriting(root, api) {
   };
   w.pendingChanges = () => graphChanges(api.project).length;
   w.unsyncedCount = () => (api.project.writing?.proposal ? 0 : unsyncedParagraphs(api.project).length);
-  w.log = (type, detail) => logEvent(type, detail);
+
   w.selectScene = (id, { keepPlayhead = false } = {}) => {
     const s = api.project.scenes.find((x) => x.id === id);
     if (!s) return;
@@ -61,20 +62,38 @@ export function mountWriting(root, api) {
   const board = createBoard(w);
   const timeline = createTimeline(w);
   const draft = createDraft(w);
-  const aiChip = el("button", { type: "button", class: "w-ai-chip", onclick: (e) => aiMenu(e.clientX, e.clientY) });
-  const menuBtn = el("button", { type: "button", class: "w-icon-btn", title: "Study session and help", "aria-label": "Study session and help", onclick: (e) => studyMenu(e.clientX, e.clientY) }, icon(ICONS.more, 18));
-  draft.tabs.append(el("div", { class: "w-tab-spacer" }), aiChip, menuBtn);
-  const gutter = el("div", { class: "w-gutter" },
-    el("button", { type: "button", class: "w-gutter-btn", title: "Show the scene selected on the left in the draft or manga", "aria-label": "Show the left scene on the right", onclick: () => act.showRight() }, icon(ICONS.right, 18)),
-    el("button", { type: "button", class: "w-gutter-btn", title: "Show the scene selected on the right on the stager", "aria-label": "Show the right scene on the left", onclick: () => act.showLeft() }, icon(ICONS.left, 18)));
+  const anchored = (event, open) => {
+    const r = event.currentTarget.getBoundingClientRect();
+    open(r.left + r.width / 2, r.bottom);
+  };
+  const aiChip = el("button", { type: "button", class: "w-ai-chip", title: "OpenAI settings · without a key, Sync uses offline rules", onclick: (e) => anchored(e, aiMenu) });
+  const menuBtn = el("button", { type: "button", class: "w-help-btn", onclick: (e) => anchored(e, helpMenu) }, "Help");
+  const syncBtn = el("button", { type: "button", class: "w-btn w-sync-btn", title: "Review changes in writing and relationships together", onclick: () => act.sync() });
+  const syncStatus = el("span", { class: "w-sync-status", role: "status", "aria-live": "polite" });
+  const syncBar = el("div", { class: "w-workspace-bar" },
+    el("div", { class: "w-sync-group", role: "group", "aria-label": "Sync graph and writing" },
+      syncBtn, syncStatus),
+    el("div", { class: "w-workspace-options", role: "group", "aria-label": "Writing assistance" }, aiChip, menuBtn));
+  const gutter = el("div", { class: "w-gutter" });
   const hsplit = el("div", { class: "w-hsplit" }, el("span", { class: "w-grip" }));
   const leftCol = el("div", { class: "w-left" }, netView.el, board.el, hsplit, timeline.el);
   const main = el("div", { class: "w-main" }, leftCol, gutter, el("div", { class: "w-right" }, draft.el));
-  root.replaceChildren(main, netView.datalist);
+  st.pane = "graph";
+  const paneNav = el("nav", { class: "w-pane-nav", "aria-label": "Workspace panes" });
+  const showPane = (pane) => {
+    st.pane = pane;
+    root.dataset.pane = pane;
+    for (const button of paneNav.children) button.setAttribute("aria-pressed", String(button.dataset.pane === pane));
+  };
+  for (const [pane, label] of [["graph", "Graph & scenes"], ["writing", "Writing & manga"]]) {
+    paneNav.append(el("button", { type: "button", "data-pane": pane, onclick: () => showPane(pane) }, label));
+  }
+  root.replaceChildren(syncBar, paneNav, main, netView.datalist);
+  showPane("graph");
 
   // ---------------------------------------------------------------- resizable panes
   const lay = loadLayout();
-  const stacked = () => window.matchMedia("(max-width: 980px)").matches;
+  const stacked = () => window.matchMedia("(max-width: 700px)").matches;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   function applyLayout() {
     main.classList.toggle("sized", !!lay.split);
@@ -95,18 +114,18 @@ export function mountWriting(root, api) {
       applyLayout();
     },
     reset: () => { delete lay.split; applyLayout(); },
-    done: () => { saveLayout(lay); w.log("layout_resized", { pane: "columns" }); },
+    done: () => { saveLayout(lay); },
   });
   makeSplitter(hsplit, {
     axis: "y", label: "Resize the relation net or stager and the timeline",
     get: () => topPane().getBoundingClientRect().height,
     set: (px) => {
-      const max = stacked() ? Math.max(260, window.innerHeight * 1.4) : leftCol.clientHeight - hsplit.offsetHeight - 120;
+      const max = leftCol.clientHeight - hsplit.offsetHeight - 120;
       lay.top = Math.round(clamp(px, 200, max));
       applyLayout();
     },
     reset: () => { delete lay.top; applyLayout(); },
-    done: () => { saveLayout(lay); w.log("layout_resized", { pane: "left" }); },
+    done: () => { saveLayout(lay); },
   });
   makeSplitter(draft.notesSplit, {
     axis: "y", sign: -1, label: "Resize the draft and its notes",
@@ -117,10 +136,21 @@ export function mountWriting(root, api) {
       applyLayout();
     },
     reset: () => { delete lay.notes; applyLayout(); },
-    done: () => { saveLayout(lay); w.log("layout_resized", { pane: "notes" }); },
+    done: () => { saveLayout(lay); },
   });
   applyLayout();
 
+  function refreshSync() {
+    const pending = syncPending(api.project);
+    const busy = !!st.busy.sync;
+    syncBtn.replaceChildren(icon(ICONS.regen, 16), busy ? "Syncing…" : "Sync");
+    syncBtn.classList.toggle("w-ready", !!pending.count);
+    syncBtn.disabled = busy;
+    syncBtn.setAttribute("aria-busy", String(busy));
+    syncStatus.textContent = busy ? "Checking writing and graph…" :
+      pending.graph && pending.writing ? "Writing and graph changed" :
+      pending.graph ? "Graph changed" : pending.writing ? "Writing changed" : "Up to date";
+  }
   function refresh() {
     const staging = st.leftMode === "stager";
     netView.el.hidden = staging;
@@ -128,18 +158,18 @@ export function mountWriting(root, api) {
     if (staging) board.render(); else netView.render();
     timeline.render();
     draft.render();
-    aiChip.textContent = useAI() ? `AI · ${ai.model}` : "Offline rules";
+    aiChip.textContent = useAI() ? "OpenAI" : ai.configured ? "OpenAI paused" : "Add OpenAI key";
     aiChip.classList.toggle("on", useAI());
+    refreshSync();
   }
   w.refresh = refresh;
-  w.refreshCounts = () => { if (st.leftMode === "net") netView.render(); draft.render(); };
+  w.refreshCounts = () => { if (st.leftMode === "net") netView.render(); draft.render(); refreshSync(); };
 
   // ---------------------------------------------------------------- graph → text
   const personasPayload = (p) => p.personas.map(({ id, name, role, description }) => ({ id, name, role, description: description.slice(0, 600) }));
   const netPayload = (n) => ({ label: n.label, time: n.time, personaIds: [...n.personaIds], relations: n.relations.map(({ from, to, label }) => ({ from, to, label })) });
   const changePayload = (c) => ({ type: c.type, from: c.from ?? null, to: c.to ?? null, personaId: c.personaId ?? null, label: c.label ?? null, previous: c.previous ?? null });
-  async function modelSentences(changes, avoid = []) {
-    const p = api.project;
+  async function modelSentences(changes, avoid = [], p = api.project) {
     const groups = new Map();
     changes.forEach((c, i) => { const k = c.netId + "|" + c.sceneId; groups.set(k, [...(groups.get(k) || []), i]); });
     const texts = new Array(changes.length);
@@ -158,42 +188,16 @@ export function mountWriting(root, api) {
     if (texts.some((t) => !t)) throw new Error("The model skipped a change.");
     return texts;
   }
-  act.suggest = async () => {
-    const changes = graphChanges(api.project);
-    if (!changes.length) {
-      api.notify(api.project.writing?.suggestions?.length ? "Review the suggestions in the draft first." : "The draft already reflects the graph. Edit a persona or relation first.");
-      return;
-    }
-    w.log("suggest_requested", { changes: changes.length, ai: useAI() });
-    st.busy.suggest = true;
-    st.tab = "writing";
-    refresh();
-    let texts = null;
-    if (useAI()) {
-      try { texts = await modelSentences(changes); } catch (err) { api.notify(`${err.message} Offline rules wrote the suggestions instead.`); }
-    }
-    st.busy.suggest = false;
-    const still = new Set(graphChanges(api.project).map((c) => c.netId + c.key));
-    const keep = changes.map((c, i) => [c, texts?.[i]]).filter(([c]) => still.has(c.netId + c.key));
-    let made = [];
-    api.commit(() => { made = addSuggestions(api.project, keep.map(([c]) => c), texts ? keep.map(([, t]) => t) : null, texts ? "model" : "rules"); }, null, "Suggest writing update");
-    if (made[0]) {
-      st.sceneId = made[0].sceneId;
-      st.rightSceneId = made[0].sceneId;
-      refresh();
-      requestAnimationFrame(() => root.querySelector(`[data-w-sug="${made[0].id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
-    }
-  };
   act.accept = (id, text) => {
     const s = api.project.writing?.suggestions.find((x) => x.id === id);
     if (!s) return;
     const edited = text && text.trim() !== s.text ? text.trim() : null;
     api.commit(() => acceptSuggestion(api.project, id, edited), null, "Accept suggestion");
-    w.log("suggestion_accepted", { edited: !!edited, source: s.source });
+
   };
   act.reject = (id) => {
     api.commit(() => rejectSuggestion(api.project, id), null, "Reject suggestion");
-    w.log("suggestion_rejected");
+
   };
   act.regenerate = async (id) => {
     const s = api.project.writing?.suggestions.find((x) => x.id === id);
@@ -214,12 +218,11 @@ export function mountWriting(root, api) {
       if (!q) return;
       q.text = text; q.variant = Math.min(1000, variant); q.history = [...q.history, text].slice(-50);
     }, null, "Regenerate suggestion");
-    w.log("suggestion_regenerated", { ai: useAI() });
+
   };
 
   // ---------------------------------------------------------------- text → graph
-  async function modelInfer(list, t) {
-    const p = api.project;
+  async function modelInfer(list, t, p = api.project) {
     const base = activeNet(p, t);
     const ctx = contextFor(p, list[0].sceneId, 6, 0);
     const res = await aiInfer({ personas: personasPayload(p), net: netPayload(base), passages: list.map((x) => x.text), context: ctx.before });
@@ -237,40 +240,92 @@ export function mountWriting(root, api) {
       .filter((r) => r.from !== r.to);
     return { newPersonas, relations };
   }
-  act.infer = async ({ paras = null, time = null, source = "button" } = {}) => {
-    const p = api.project;
-    if (p.writing?.proposal) { api.notify("Confirm or discard the proposal on the relation net first."); return; }
-    const list = paras || unsyncedParagraphs(p);
-    if (!list.length) { api.notify("Nothing new to read. Type or edit a sentence in the draft first; new text is highlighted in yellow."); return; }
-    const t = round1(time ?? Math.max(...list.map((x) => x.time)));
-    w.log("graph_update_requested", { paragraphs: list.length, source, ai: useAI() });
-    st.busy.infer = true;
-    refresh();
-    let inferred = null;
-    let from = "rules";
-    if (useAI()) {
-      try { inferred = await modelInfer(list, t); from = "model"; } catch (err) { api.notify(`${err.message} Offline rules read the text instead.`); }
-    }
-    if (!inferred) inferred = inferWithRules(api.project, list);
-    st.busy.infer = false;
-    const prop = buildProposal(api.project, { paras: list, time: t, inferred, source: from });
-    if (!prop) {
-      api.commit(() => {
-        const by = new Map();
-        for (const x of list) by.set(x.sceneId, [...(by.get(x.sceneId) || []), x.text]);
-        for (const [sid, texts] of by) markParagraphsSynced(api.project, sid, texts);
-      }, null, "Read draft");
-      api.notify("The new text doesn’t change the relation net. It is now marked as read.");
-      return;
-    }
-    api.commit(() => { ensureWriting(api.project).proposal = prop; }, null, "Propose graph update");
-    st.leftMode = "net";
-    st.playhead = prop.time;
-    st.selection = null;
-    st.tool = "select";
-    refresh();
-    api.notify(`Proposed from text: ${proposalSummary(prop)} at t=${prop.time}. Click a dashed item to accept or reject it, or use Confirm all.`);
+  act.sync = async () => {
+    if (st.busy.sync || destroyed) return;
+    document.activeElement?.blur();
+    draft.flushEdits();
+    if (!syncPending(api.project).count) { api.notify("Writing and graph are up to date."); return; }
+    st.busy.sync = true;
+    refreshSync();
+    try {
+      const plan = await prepareSync(api.project, useAI() ? {
+        infer: (p, list, t) => modelInfer(list, t, p),
+        suggest: (p, changes) => modelSentences(changes, [], p),
+      } : {});
+      if (destroyed) return;
+      if (syncFingerprint(api.project) !== plan.fingerprint) {
+        api.notify("Your story changed while Sync was running. Nothing was overwritten; press Sync again.");
+        return;
+      }
+      reviewSync(plan);
+    } catch (err) { if (!destroyed) api.notify(`Sync could not finish: ${err.message}`); }
+    finally { st.busy.sync = false; if (!destroyed) refreshSync(); }
   };
+
+  function reviewSync(plan) {
+    const choices = {};
+    let result = null;
+    const name = (id) => plan.source.personas.find(p => p.id === id)?.name ||
+      plan.edits.flatMap(e => e.inferred.newPersonas).find(p => p.tempId === id)?.name || id;
+    const preview = el("div", { class: "w-sync-preview" });
+    const error = el("p", { class: "w-error", role: "alert" });
+    const apply = el("button", { type: "button", class: "w-btn w-primary", onclick: () => {
+      if (syncFingerprint(api.project) !== plan.fingerprint) {
+        error.textContent = "The story changed. Close this review and press Sync again.";
+        apply.disabled = true;
+        return;
+      }
+      if (!result) return;
+      const ok = api.commit(() => Object.assign(api.project, result.project), null, "Sync writing and graph");
+      if (ok) {
+        const first = result.graphEdits[0];
+        if (first) { st.playhead = first.time; st.leftMode = "net"; st.sceneId = first.sceneId; }
+        syncDialog.close();
+        refresh();
+        api.notify("Writing and graph synced. Undo restores both together.");
+      }
+    } }, "Apply sync");
+    const renderPreview = () => {
+      apply.disabled = plan.conflicts.some(c => !choices[c.key]);
+      if (apply.disabled) { preview.replaceChildren(el("p", { class: "w-hint" }, "Choose a version for each conflict to preview the combined update.")); return; }
+      try {
+        result = applySyncPlan(plan, choices);
+        error.textContent = "";
+        const graphItems = result.graphEdits.flatMap(e => e.items.map(i =>
+          el("li", {}, el("small", { class: "w-hint" }, `${plan.source.scenes.find(s => s.id === e.sceneId).title} · t ${e.time}`),
+            el("div", {}, i.kind === "node" ? `Add ${i.name}` : i.kind === "bring" ? `Bring ${name(i.personaId)} into this scene` :
+            `${name(i.from)} ${isMutual(i.label || i.previous) ? "↔" : "→"} ${name(i.to)}: ${i.previous || "None"} → ${i.kind === "remove" ? "None" : i.label}`))));
+        const text = result.project.scenes.filter(s => s.draft !== plan.source.scenes.find(q => q.id === s.id).draft);
+        preview.replaceChildren(...[
+          graphItems.length ? el("div", {}, el("h3", {}, "Graph updates"), el("ul", {}, ...graphItems)) : null,
+          result.affectedScenes.length ? el("p", { class: "w-hint" }, `Also updates the relationships read by: ${result.affectedScenes.join(", ")}.`) : null,
+          ...text.map(scene => {
+            const old = paragraphs(plan.source.scenes.find(s => s.id === scene.id).draft);
+            const next = paragraphs(scene.draft);
+            return el("details", { class: "w-sync-diff", open: true }, el("summary", {}, scene.title),
+              ...old.filter(t => !next.includes(t)).map(t => el("del", {}, t)),
+              ...next.filter(t => !old.includes(t)).map(t => el("ins", {}, t)));
+          }),
+          !text.length && !graphItems.length ? el("p", { class: "w-hint" }, "No relationship change was found. Keep the edited writing as prose and mark it reviewed.") : null].filter(Boolean));
+      } catch (err) { result = null; apply.disabled = true; error.textContent = err.message; }
+    };
+    const conflicts = plan.conflicts.map(c => el("fieldset", { class: "w-sync-conflict" },
+      el("legend", {}, `${name(c.from)} ↔ ${name(c.to)}`),
+      el("p", { class: "w-hint" }, `Both changed in ${plan.source.scenes.find(s => s.id === c.sceneId).title}.`),
+      ...[["writing", c.writing], ["graph", c.graph]].map(([side, value]) =>
+        el("label", { class: "w-check" }, el("input", { type: "radio", name: c.key, value: side, onchange: () => { choices[c.key] = side; renderPreview(); } }),
+          `Use ${side}: ${value}`))));
+    const cancel = el("button", { type: "button", class: "w-btn", onclick: () => syncDialog.close() }, "Cancel");
+    syncDialog = modal(el("div", { class: "w-sync-review" },
+      el("h2", {}, "Sync writing and graph"),
+      el("p", { class: "w-hint" }, "Review both sides together. Your story changes only when you apply. Undo restores the entire sync."),
+      ...plan.warnings.map(t => el("p", { class: "w-hint" }, t)),
+      el("div", { class: "w-sync-review-scroll" }, ...conflicts, preview), error,
+      el("div", { class: "w-row w-end" }, cancel, apply)),
+      { label: "Sync writing and graph", className: "w-sync-modal", onClose: () => { syncDialog = null; if (!destroyed) syncBtn.focus(); } });
+    renderPreview();
+    cancel.focus();
+  }
   act.confirmProposal = () => {
     const prop = api.project.writing?.proposal;
     if (!prop) return;
@@ -280,18 +335,18 @@ export function mountWriting(root, api) {
       st.playhead = prop.time;
       refresh();
       api.notify(`${label} now holds the change from t=${prop.time}.`);
-      w.log("proposal_confirmed", { items: prop.items.filter((i) => i.status !== "rejected").length, source: prop.source });
+
     }
   };
   act.discardProposal = () => {
     api.commit(() => discardProposal(api.project), null, "Discard proposed graph");
-    w.log("proposal_discarded");
+
     api.notify("Kept your text; the relation net is unchanged.");
   };
   act.proposalItem = (id, status) => {
     let next = null;
     api.commit(() => { next = setItemStatus(api.project, id, status); }, null, status === "accepted" ? "Accept proposed item" : "Reject proposed item");
-    w.log(status === "accepted" ? "proposal_item_accepted" : "proposal_item_rejected");
+
     if (next === "confirm") act.confirmProposal();
     if (next === "discard") act.discardProposal();
   };
@@ -315,7 +370,6 @@ export function mountWriting(root, api) {
     const netId = w.viewedNet()?.id;
     return api.commit(() => { const n = api.project.nets.find((x) => x.id === netId); if (n) fn(n, api.project); }, null, label);
   };
-  const graphEdit = (kind) => w.log("graph_edit", { kind });
   act.addNetAt = (t) => {
     const time = round1(Math.max(0, t));
     const src = activeNet(api.project, time);
@@ -326,7 +380,6 @@ export function mountWriting(root, api) {
       st.leftMode = "net";
       refresh();
       api.notify(`Added ${netName(api.project, made)} at t=${time}, a copy of ${netName(api.project, src)}. Edit it to script how relationships turn.`);
-      graphEdit("net_added");
     }
   };
   act.editNet = (id, label, time) => {
@@ -350,7 +403,6 @@ export function mountWriting(root, api) {
       reconcileScenes(p);
       pruneWriting(p);
     }, null, "Delete relation net");
-    graphEdit("net_deleted");
   };
   act.addPersona = (world) => {
     let id = null;
@@ -365,12 +417,10 @@ export function mountWriting(root, api) {
       st.selection = { kind: "node", id };
       refresh();
       root.querySelector(".w-inspector input")?.select();
-      graphEdit("persona_added");
     }
   };
   act.bringPersona = (pid, world) => {
     inNet((n) => { if (!n.personaIds.includes(pid)) { n.personaIds.push(pid); n.nodes[pid] = [round1(world.x / 8), round1(world.y / 5)]; } }, "Bring persona into net");
-    graphEdit("persona_brought");
   };
   act.removeFromNet = (pid) => {
     inNet((n, p) => {
@@ -381,7 +431,6 @@ export function mountWriting(root, api) {
     }, "Remove persona from net");
     st.selection = null;
     refresh();
-    graphEdit("persona_removed");
   };
   act.renamePersona = (id, name) => {
     const p = api.project;
@@ -405,7 +454,6 @@ export function mountWriting(root, api) {
       for (const g of pp.writing?.suggestions || []) { g.text = g.text.replace(re, qq.name); g.from = g.from.replace(re, qq.name); }
     }, null, "Rename persona");
     api.notify(touched ? `Renamed ${old} to ${name} throughout the draft.` : `Renamed ${old} to ${name}.`);
-    graphEdit("persona_renamed");
   };
   act.connect = (from, to, x, y) => {
     let relId = null;
@@ -414,21 +462,18 @@ export function mountWriting(root, api) {
       relId = ex ? ex.id : setRelation(p, n, from, to, "Unknown").id;
     }, "Connect personas");
     st.tool = "select";
-    if (relId) { w.edgeMenu(relId, x, y); graphEdit("relation_added"); }
+    if (relId) { w.edgeMenu(relId, x, y); }
   };
   act.relabel = (relId, label) => {
     inNet((n) => { const r = n.relations.find((x) => x.id === relId); if (r) r.label = label.slice(0, 120); }, "Edit relationship");
-    graphEdit("relation_changed");
   };
   act.swapRelation = (relId) => {
     inNet((n) => { const r = n.relations.find((x) => x.id === relId); if (r) [r.from, r.to] = [r.to, r.from]; }, "Swap relationship direction");
-    graphEdit("relation_swapped");
   };
   act.deleteRelation = (relId) => {
     inNet((n) => { n.relations = n.relations.filter((r) => r.id !== relId); }, "Delete relationship");
     st.selection = null;
     refresh();
-    graphEdit("relation_deleted");
   };
 
   // ---------------------------------------------------------------- scenes
@@ -441,15 +486,15 @@ export function mountWriting(root, api) {
     refresh();
   };
   act.showNet = (t) => { st.playhead = round1(Math.max(0, t)); act.setLeftMode("net"); };
-  // The arrows between the panes carry the selected scene across (→ left to right, ← right to left).
+  // Scene navigation lives beside the scene controls, separate from sync.
   act.showRight = () => {
     const s = w.currentScene();
     if (!s) { api.notify("Select a scene on the left first: tap it on the timeline."); return; }
     st.rightSceneId = s.id;
     const where = draft.reveal(s.id);
-    if (stacked()) draft.el.scrollIntoView({ block: "start", behavior: "smooth" }); // panes are stacked: go down to it
+    if (stacked()) showPane("writing");
     api.notify(where ? `“${s.title}” ${where}.` : `“${s.title}” has no text yet. Write it in the draft, under its heading.`);
-    w.log("show_right", { scene: s.id, tab: st.tab });
+
   };
   act.showLeft = () => {
     const s = w.rightScene();
@@ -460,9 +505,9 @@ export function mountWriting(root, api) {
     board.el.classList.remove("w-flash");
     void board.el.offsetWidth;
     board.el.classList.add("w-flash");
-    if (stacked()) board.el.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (stacked()) showPane("graph");
     api.notify(`“${s.title}” on the stager.`);
-    w.log("show_left", { scene: s.id, tab: st.tab });
+
   };
   act.openStager = (opts = null) => {
     const p = api.project;
@@ -480,7 +525,7 @@ export function mountWriting(root, api) {
     st.sceneId = id;
     st.playhead = slot.start;
     st.tab = "writing";
-    w.log("scene_added", { start: slot.start, end: slot.end, from: opts ? "range" : "button" });
+
     act.setLeftMode("stager");
     requestAnimationFrame(() => { const t = root.querySelector(".w-board-title"); t?.focus(); t?.select(); });
     api.notify(`New scene at t ${slot.start}–${slot.end}. Name it, then stick on whatever belongs to it.`);
@@ -516,9 +561,9 @@ export function mountWriting(root, api) {
     }, null, label);
     w.refreshReader?.();
     if (!ok) return;
-    w.log("text_edit", { source: "manga", field: data.edit, removed: !text });
+
     if (data.edit === "para")
-      api.notify(text ? "Changed in the draft too. It stays highlighted until Update graph from text." : "Removed that paragraph from the draft.");
+      api.notify(text ? "Changed in the draft too. It stays highlighted until you Sync." : "Removed that paragraph from the draft.");
     else if (data.edit === "line") api.notify(text ? "Updated the scene’s dialogue." : "Removed the line from the scene’s dialogue.");
   };
 
@@ -531,8 +576,9 @@ export function mountWriting(root, api) {
     const build = () => {
       api.commit(() => { for (const s of api.project.scenes) refreshPanels(api.project, s); }, null, "Build manga");
       st.tab = "manga";
+      showPane("writing");
       refresh();
-      w.log("manga_built", { unsynced, changes, pending });
+
     };
     if (!unsynced && !changes && !pending) { build(); return; }
     const parts = [
@@ -550,35 +596,37 @@ export function mountWriting(root, api) {
 
   // ---------------------------------------------------------------- menus
   function aiMenu(x, y) {
-    const key = el("input", { type: "password", placeholder: "sk-…", autocomplete: "off", "aria-label": "OpenAI API key" });
+    const key = el("input", { type: "password", placeholder: "sk-…", autocomplete: "off", spellcheck: "false", maxlength: 512, "aria-label": "OpenAI API key" });
+    const error = el("p", { class: "w-error", role: "status", hidden: true });
     const toggle = el("input", { type: "checkbox", checked: ai.enabled, disabled: !ai.configured });
     toggle.addEventListener("change", () => { setAIEnabled(toggle.checked); refresh(); });
     popover(x, y, el("div", { class: "w-ai-menu" },
-      el("div", { class: "w-pop-title" }, "Suggestions come from"),
+      el("div", { class: "w-pop-title" }, "OpenAI · optional"),
       el("p", { class: "w-hint" }, ai.configured
-        ? `The local server is connected to ${ai.model}. Every model result still waits for your Accept or Confirm.`
-        : "Offline rules: explicit names and relationship words only. Connect an OpenAI key to read natural writing."),
-      el("label", { class: "w-check" }, toggle, ` Use ${ai.model || "the model"} when connected`),
-      ai.configured ? null : el("div", { class: "w-row" }, key, el("button", { type: "button", class: "w-btn w-primary w-small", onclick: async () => {
-        try { await connectKey(key.value); closePopover(); refresh(); api.notify(`Connected. Suggestions now use ${ai.model}.`); } catch (err) { api.notify(err.message); }
-      } }, "Connect")),
-      el("p", { class: "w-hint" }, "Keys stay in the local server’s memory, never in the browser or project files."),
-    ));
+        ? `A key is ready in this tab. Sync uses ${ai.model}; every suggestion waits for your review.`
+        : "Without a key, Sync uses offline rules for explicit names and relationships. Add your own key for natural-language Sync and AI artwork."),
+      ai.configured ? el("label", { class: "w-check" }, toggle, " Use OpenAI for Sync") : null,
+      el("form", { class: "w-row", onsubmit: (event) => {
+        event.preventDefault();
+        try { connectKey(key.value); key.value = ""; closePopover(); refresh(); api.notify("Key ready for this tab. OpenAI checks it on the first request."); }
+        catch (err) { error.hidden = false; error.textContent = err.message; }
+      } }, key, el("button", { type: "submit", class: "w-btn w-primary w-small" }, ai.configured ? "Replace key" : "Use key")),
+      error,
+      el("p", { class: "w-hint" }, "The key stays in this tab’s memory and is cleared on reload. It is never saved in projects. This page can access it; use only your own key."),
+      el("p", { class: "w-hint" }, "Sync and AI artwork send your story or images directly to OpenAI. API usage is billed to your account."),
+      ai.configured ? el("button", { type: "button", class: "w-btn w-small", onclick: () => {
+        try { forgetKey(); closePopover(); refresh(); api.notify("Key forgotten. Sync now uses offline rules."); }
+        catch (err) { error.hidden = false; error.textContent = err.message; }
+      } }, "Forget key") : null,
+    ), { onClose: () => { key.value = ""; } });
   }
-  function studyMenu(x, y) {
-    const l = studyLog();
-    const pid = el("input", { value: l.participant, placeholder: "P01", maxlength: 40, "aria-label": "Participant ID" });
-    const cond = el("select", { "aria-label": "Condition" }, ...["mangamation", "baseline-chat"].map((c) => el("option", { value: c, selected: c === l.condition }, c)));
-    const s = summary();
-    popover(x, y, el("div", { class: "w-study-menu" },
-      el("div", { class: "w-pop-title" }, "Study session"),
-      el("div", { class: "w-row" }, pid, cond, el("button", { type: "button", class: "w-btn w-small", onclick: () => { startSession(pid.value.trim(), cond.value); closePopover(); api.notify("Started a new study session log."); } }, "New session")),
-      el("p", { class: "w-hint" }, `Session ${l.session} · ${l.events.length} events · drafting ${s.drafting_minutes} min · ${s.regenerations} regenerations · ${s.suggestions_accepted} accepted / ${s.suggestions_rejected} rejected`),
-      el("div", { class: "w-row" },
-        el("button", { type: "button", class: "w-btn w-small", onclick: () => exportLog() }, "Export log (JSON)"),
-        el("a", { class: "w-btn w-small", href: "./baseline.html", target: "_blank", rel: "noopener" }, "Open chat baseline ↗")),
-      el("div", { class: "w-pop-title" }, "How the coupling works"),
-      el("p", { class: "w-hint" }, "Edit the net, then Suggest writing update: sentences appear in teal for you to accept or reject. Write in the draft (yellow = not yet in the graph), then Update graph from text: dashed nodes and edges appear on the net with a proposed net on the timeline."),
+  function helpMenu(x, y) {
+    popover(x, y, el("div", { class: "w-help-menu" },
+      el("div", { class: "w-pop-title" }, "Writing and relationships"),
+      el("p", { class: "w-hint" }, "Edit the writing, the graph, or both, then press Sync. Review the combined update and choose Apply sync."),
+      el("p", { class: "w-hint" }, "If both sides changed the same relationship differently, choose which version to keep. Cancel keeps your edits; Undo restores both sides after applying."),
+      el("p", { class: "w-hint" }, "Select a scene on the timeline to arrange it in the Stager. Build manga uses the current draft, cast and visual notes."),
+      el("p", { class: "w-hint" }, "Your projects save in this browser. Use Export to keep a portable backup."),
     ));
   }
 
@@ -593,13 +641,14 @@ export function mountWriting(root, api) {
   };
   document.addEventListener("keydown", onKey);
 
+  const unsubscribeAI = onAIChange(refresh);
   refreshAIStatus().then(refresh);
   refresh();
   return {
     update() { pruneQuietly(); refresh(); },
     buildManga: () => act.buildManga(),
     focusScene: (id) => w.selectScene(id),
-    destroy() { document.removeEventListener("keydown", onKey); closePopover(); },
+    destroy() { destroyed = true; unsubscribeAI(); syncDialog?.close(); document.removeEventListener("keydown", onKey); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },
   };
   function pruneQuietly() {
     const p = api.project;

@@ -1,3 +1,7 @@
+HISTORICAL 6.6 DESIGN NOTES
+The current app is Writing-only. See README.txt and docs/IMPLEMENTATION.txt.
+References below to Studio, the demo and the study baseline describe the removed 6.6 architecture.
+
 MANGAMATION 6.6 — WRITING VIEW (PROPOSAL FIGURE 1)
 
 WHY THIS VERSION EXISTS

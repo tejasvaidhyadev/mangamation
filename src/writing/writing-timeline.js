@@ -12,10 +12,10 @@ let LABEL_W = 116;
 export function createTimeline(w) {
   const { api, st, act } = w;
   const svgEl = svg("svg", { class: "w-tl-svg", role: "group", "aria-label": "Story timeline" });
-  const addNet = el("button", { type: "button", class: "w-btn w-primary w-small", onclick: () => act.addNetAt(st.playhead) }, "+ Relation net");
+  const addNet = el("button", { type: "button", class: "w-btn w-small", onclick: () => act.addNetAt(st.playhead) }, "+ Relation net");
   const addScene = el("button", { type: "button", class: "w-btn w-small", onclick: () => act.openStager(null) }, "+ Scene");
   const root = el("section", { class: "w-timeline", "aria-label": "Story timeline" },
-    el("div", { class: "w-pane-head" }, el("h2", {}, "Story timeline"), el("div", { class: "w-head-actions" }, addNet, addScene)),
+    el("div", { class: "w-pane-head" }, el("h2", {}, "Story timeline"), el("div", { class: "w-head-actions", role: "group", "aria-label": "Add to timeline" }, addNet, addScene)),
     el("div", { class: "w-tl-wrap" }, svgEl),
     el("p", { class: "w-hint w-tl-hint" }, "Click a point for a net · Drag a range for a new scene · Tap a scene for its stager board · Drag the marker through story time"),
   );
@@ -216,6 +216,7 @@ export function createTimeline(w) {
     }
   });
   svgEl.setAttribute("tabindex", "0");
-  new ResizeObserver(() => render()).observe(root);
-  return { el: root, render };
+  const resize = new ResizeObserver(() => render());
+  resize.observe(root);
+  return { el: root, render, destroy: () => resize.disconnect() };
 }

@@ -1,0 +1,224 @@
+// One review for both directions. Existing proposal/suggestion primitives still
+// own graph operations; all planning happens on copies until Apply sync.
+import { activeNet, copy, validateProject } from "../model.js";
+import { initializeSync, refreshPanels, relationStatements } from "../sync.js";
+import {
+  ensureWriting, graphChanges, unsyncedParagraphs, paragraphs, paragraphTime,
+  scenesOfNet, pairKey, isMutual, inferWithRules, buildProposal,
+  confirmProposal, settleChange, describeChange, nameOf,
+} from "./writing-model.js";
+import { inferFromText, normLabel, sentenceForChange, escapeRe } from "./writing-rules.js";
+
+const signature = (r) => !r || r.operation === "remove" ? "" :
+  `${normLabel(r.label)}:${isMutual(r.label) ? pairKey(r.from, r.to) : `${r.from}>${r.to}`}`;
+const samePair = (a, b) => a.from && b.from && pairKey(a.from, a.to) === pairKey(b.from, b.to);
+const hasName = (s, name) => new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRe(name)}(?![\\p{L}\\p{N}_])`, "iu").test(s);
+const sentenceParts = (text) => text.split(/(?<=[.!?])\s+|\n+/).map(s => s.trim()).filter(Boolean);
+
+// Only rewrite explicit relationship statements. Prose about the same people
+// (or a dialogue line that mentions a relationship) is not a replacement target.
+function statements(p, text) {
+  return sentenceParts(text).flatMap(sentence => {
+    if (/^[^:]{1,80}:/.test(sentence)) return [];
+    const people = p.personas.filter(q => hasName(sentence, q.name));
+    if (people.length !== 2) return [];
+    const literal = relationStatements(sentence, people);
+    const inferred = inferFromText(people, { relations: [] }, [sentence]).relations;
+    return (literal.length ? literal : inferred).map(r => ({ ...r, sentence }));
+  });
+}
+
+export function syncFingerprint(p) {
+  // Includes authored data, timing and review decisions; excludes camera/UI state.
+  return JSON.stringify(p);
+}
+
+export function syncPending(p) {
+  // The status updates while typing. Do not copy images, boards or manga panels.
+  const probe = { personas: p.personas, nets: p.nets,
+    scenes: p.scenes.map(s => ({ ...s })),
+    writing: { ...p.writing, suggestions: [], netBase: { ...p.writing?.netBase } } };
+  const graph = graphChanges(probe).length;
+  const writing = probe.scenes.filter(s => s.draft !== s.sync?.draft).length;
+  return { graph, writing, count: graph + writing };
+}
+
+export async function prepareSync(project, { infer, suggest } = {}) {
+  const source = copy(project);
+  initializeSync(source);
+  ensureWriting(source);
+  const previousSuggestions = source.writing.suggestions;
+  source.writing.suggestions = [];
+  const changes = graphChanges(source);
+  const passages = unsyncedParagraphs(source).sort((a, b) => a.time - b.time);
+  const edits = [];
+  const conflicts = [];
+  const warnings = [];
+  let usedModel = false;
+  for (const para of passages) {
+    const explicit = statements(source, para.text);
+    for (const r of explicit) if (explicit.some(x => samePair(x, r) && signature(x) !== signature(r)))
+      throw new Error(`The passage “${para.text.slice(0, 100)}” gives the same pair different relationships. Clarify it before syncing.`);
+    let inferred;
+    if (infer) {
+      try { inferred = await infer(copy(source), [para], para.time); usedModel = true; }
+      catch { warnings.push("OpenAI could not read part of the draft. Offline rules were used instead."); }
+    }
+    inferred ||= inferWithRules(source, [para]);
+    // Rules omit relations already present on the graph. Explicit statements
+    // fill that gap for agreement detection, custom labels and conflict checks.
+    for (const r of explicit)
+      if (!inferred.relations.some(x => samePair(x, r))) inferred.relations.push(r);
+    const baseNet = activeNet(source, para.time);
+    const scene = source.scenes.find(s => s.id === para.sceneId);
+    const oldStatements = statements(source, scene.sync.draft);
+    const relations = [];
+    for (const r of inferred.relations) {
+      const manual = changes.filter(c => c.netId === baseNet.id &&
+        (samePair(c, r) || (c.type === "persona_removed" && [r.from, r.to].includes(c.personaId))));
+      // Rephrasing unrelated prose around an unchanged relationship must not
+      // undo a deliberate graph edit.
+      if (manual.length && oldStatements.some(old => signature(old) === signature(r))) continue;
+      const current = baseNet.relations.find(x => samePair(x, r));
+      const conflict = manual.length && signature(current) !== signature(r);
+      const key = `${para.sceneId}:${para.index}:${pairKey(r.from, r.to)}`;
+      if (conflict) conflicts.push({ key, sceneId: para.sceneId, passage: para.text,
+        from: r.from, to: r.to, writing: r.operation === "remove" ? "No relationship" : r.label,
+        graph: current?.label || "No relationship", manualKeys: manual.map(c => `${c.netId}:${c.key}`),
+        netId: baseNet.id });
+      relations.push({ ...r, conflictKey: conflict ? key : null });
+    }
+    edits.push({ para, inferred: { ...inferred, relations }, netId: baseNet.id });
+  }
+  let texts = null;
+  if (suggest && changes.length) {
+    try { texts = await suggest(copy(source), changes); usedModel = true; }
+    catch { warnings.push("OpenAI could not write the graph updates. Offline rules were used instead."); }
+  }
+  const graph = changes.map((c, i) => ({ ...c,
+    text: texts?.[i] || previousSuggestions.find(s => s.netId === c.netId && s.key === c.key)?.text ||
+      sentenceForChange(nameOf(source), c),
+  }));
+  return { source, fingerprint: syncFingerprint(project), graph, edits, conflicts,
+    warnings: [...new Set(warnings)], usedModel };
+}
+
+function remapInference(p, inferred) {
+  const ids = new Map();
+  const newPersonas = inferred.newPersonas.filter(n => {
+    const existing = p.personas.find(q => q.name.toLowerCase() === n.name.toLowerCase());
+    if (existing) ids.set(n.tempId, existing.id);
+    return !existing;
+  });
+  return { newPersonas, relations: inferred.relations.map(r => ({ ...r,
+    from: ids.get(r.from) || r.from, to: ids.get(r.to) || r.to })) };
+}
+
+function writeGraphChange(p, original, change) {
+  const net = p.nets.find(n => n.id === change.netId);
+  const current = net.relations.find(r => samePair(r, change));
+  if (change.from && (change.type === "relation_removed" ? !!current : signature(current) !== signature(change))) return;
+  const host = p.scenes.find(s => s.id === change.sceneId);
+  const w = ensureWriting(p);
+  const remember = (sceneId, text) => {
+    if (!text) return;
+    w.linkedText.push({ sceneId, netId: net.id, text, from: change.from, to: change.to,
+      personaId: change.personaId, label: change.label });
+  };
+  let inserted = false;
+  const changed = [];
+  for (const scene of p.scenes) {
+    const originalScene = original.scenes.find(s => s.id === scene.id);
+    const before = scene.draft;
+    const list = paragraphs(scene.draft).map((text, index) => {
+      const originalIndex = paragraphs(originalScene.draft).indexOf(text);
+      const time = paragraphTime(originalScene, originalIndex < 0 ? index : originalIndex);
+      if (activeNet(p, time).id !== net.id) return text;
+      const matches = statements(p, text).filter(r => change.from ? samePair(r, change) :
+        change.type === "persona_removed" && [r.from, r.to].includes(change.personaId));
+      // Keep the exact origin of approved model prose. Later graph edits can
+      // replace it even when the model used pronouns or indirect wording.
+      for (const link of w.linkedText.filter(link => link.sceneId === scene.id && link.netId === net.id && text.includes(link.text) &&
+        (change.from ? samePair(link, change) : change.type === "persona_removed" &&
+          [link.personaId, link.from, link.to].includes(change.personaId))))
+        if (!matches.some(r => r.sentence === link.text)) matches.push({ ...link, sentence: link.text });
+      for (const r of matches) {
+        // Keep a sentence that already states the chosen graph value.
+        if (change.type !== "relation_removed" && change.from && signature(r) === signature(change)) { inserted = true; continue; }
+        const replacement = change.type === "relation_removed" || change.type === "persona_removed" ? "" : change.text;
+        text = text.replace(r.sentence, () => replacement);
+        w.linkedText = w.linkedText.filter(link => link.sceneId !== scene.id || link.text !== r.sentence);
+        remember(scene.id, replacement);
+        inserted = true;
+      }
+      return text.trim();
+    }).filter(Boolean);
+    scene.draft = list.join("\n\n");
+    if (before !== scene.draft) changed.push(scene.id);
+  }
+  if (!inserted && host && !["relation_removed", "persona_removed"].includes(change.type)) {
+    const list = paragraphs(host.draft);
+    const at = change.anchor ? list.indexOf(change.anchor) : -1;
+    list.splice(at < 0 ? list.length : at, 0, change.text);
+    host.draft = list.join("\n\n");
+    remember(host.id, change.text);
+    changed.push(host.id);
+  }
+  settleChange(p, net.id, change);
+  return changed;
+}
+
+export function applySyncPlan(plan, resolutions = {}) {
+  for (const conflict of plan.conflicts)
+    if (!["writing", "graph"].includes(resolutions[conflict.key]))
+      throw new Error("Choose which version to keep for each conflicting relationship.");
+  const next = copy(plan.source);
+  const w = ensureWriting(next);
+  w.suggestions = [];
+  w.proposal = null;
+  const skipped = new Set(plan.conflicts.filter(c => resolutions[c.key] === "writing").flatMap(c => c.manualKeys));
+  const graphEdits = [];
+  const textEdits = new Set();
+  // Work in story order, keeping each passage's original scene and time. A
+  // later scene must never move an earlier scene's inferred relationships.
+  for (const edit of plan.edits) {
+    const inferred = remapInference(next, { ...edit.inferred,
+      relations: edit.inferred.relations.filter(r => !r.conflictKey || resolutions[r.conflictKey] === "writing") });
+    const chosenWriting = edit.inferred.relations.some(r => r.conflictKey && resolutions[r.conflictKey] === "writing");
+    const time = chosenWriting ? next.nets.find(n => n.id === edit.netId).time : edit.para.time;
+    const prop = buildProposal(next, { paras: [edit.para], time, inferred });
+    if (!prop) continue;
+    w.proposal = prop;
+    const net = confirmProposal(next);
+    graphEdits.push({ sceneId: edit.para.sceneId, netId: net.id, time: net.time,
+      items: prop.items.map(i => ({ ...i })) });
+  }
+  for (const change of plan.graph) {
+    if (skipped.has(`${change.netId}:${change.key}`)) {
+      // The resolved graph now comes from writing, not the old graph edit.
+      settleChange(next, change.netId, change);
+      continue;
+    }
+    for (const id of writeGraphChange(next, plan.source, change) || []) textEdits.add(id);
+  }
+  // A reviewed draft deletion is not a request to delete graph relationships.
+  // Refresh exact baselines, so a second Sync cannot echo generated text back.
+  for (const scene of next.scenes) {
+    scene.sync.draft = scene.draft;
+    const net = activeNet(next, scene.start);
+    scene.sync.relations = copy(net.relations);
+    scene.sync.personaIds = [...net.personaIds];
+    scene.sync.netId = net.id;
+    scene.sync.names = next.personas.map(({ id, name }) => ({ id, name }));
+    refreshPanels(next, scene);
+  }
+  for (const net of next.nets) if (!scenesOfNet(next, net).length)
+    w.netBase[net.id] = { relations: copy(net.relations), personaIds: [...net.personaIds] };
+  w.linkedText = w.linkedText.filter(link => next.nets.some(n => n.id === link.netId) &&
+    next.scenes.some(s => s.id === link.sceneId && s.draft.includes(link.text))).slice(-500);
+  validateProject(next, { restoreSuggestions: true });
+  const affectedScenes = next.scenes.filter(s => !graphEdits.some(e => e.sceneId === s.id) &&
+    JSON.stringify(activeNet(plan.source, s.start).relations) !== JSON.stringify(activeNet(next, s.start).relations)).map(s => s.title);
+  return { project: next, graphEdits, textEdits: [...textEdits], affectedScenes,
+    changes: plan.graph.map(c => describeChange(plan.source, c)) };
+}

@@ -161,7 +161,7 @@ test("the existing example still validates with the writing field", () => {
   initializeSync(p);
   assert.equal(validateProject(p, { restoreSuggestions: true }).writing, undefined);
   ensureWriting(p);
-  assert.deepEqual(validateProject(p, { restoreSuggestions: true }).writing, { suggestions: [], proposal: null, netBase: {} });
+  assert.deepEqual(validateProject(p, { restoreSuggestions: true }).writing, { suggestions: [], linkedText: [], proposal: null, netBase: {} });
 });
 
 test("a net placed inside a running scene gets its own baseline and writes at that point", () => {

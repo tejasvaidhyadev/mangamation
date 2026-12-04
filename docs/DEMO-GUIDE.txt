@@ -1,101 +1,19 @@
-MANGAMATION — IFT 6077 DEMONSTRATION GUIDE
+Open the built dist/index.html directly in a browser, or keep using the static
+preview at http://127.0.0.1:4178/.
+Choose the story title and Open relationship example for a separate sample story.
 
-Core idea
-“Mangamation lets you compose a short visual novel by connecting scenes,
-editing their dialogue and atmosphere, and playing the result. Its layout
-borrows from music software: an overview for structure, an inspector for
-details, and transport and mix controls for auditioning a story.”
+1. Edit a connection or a paragraph, then press Sync. Review the combined changes.
+2. Choose Apply sync to update both sides. Undo and Redo restore the entire sync.
+3. Change the same relationship differently in both places. Sync asks which
+   version to keep before applying anything; Cancel preserves your original edits.
+4. Select a scene in the timeline. Arrange its cards in the Stager.
+5. Build manga, inspect the preview, then Export manga pages for a portable copy.
 
-Suggested demonstration (5–6 minutes)
+The single Sync button detects both directions. Graph tools stay above the
+canvas, and + Relation net / + Scene stay beside the timeline. Use Open scene in
+Notes or Show in writing on the Stager to navigate without syncing.
 
-0:00–0:45 — Explain the problem and show the story.
-Open the supplied project, “The last train.” Explain that Mika and Ren have
-a few minutes together before a departure. Show how “A little more time”
-branches toward “Above the city” or “The open door.” Both routes eventually
-reach “Some things stay.” No participant study has been conducted.
-
-0:45–1:40 — Make a structural edit.
-In Story graph, select a scene and move its card. Explain that position
-organizes the diagram; links determine playback. Choose Add scene and
-give it a title. Click an existing scene's output dot, then the new scene's
-input dot. Edit the label or destination under What happens next? Remove
-a temporary connection or scene, then demonstrate Undo.
-
-1:40–2:35 — Edit the writing.
-Select “Two warm coffees.” Change its dialogue, then adjust its mood or
-location in Scene details. Open Script and show the updated wording and
-choice destinations. Explain that script generation is deterministic:
-the prototype formats what the author has entered; it does not call an LLM.
-Briefly show Storyboard and Characters. Character relationships are
-editable notes, not a second node graph or automatic dialogue rewriting.
-
-2:35–3:25 — Shape and audition the atmosphere.
-Inspect the arrangement labeled First-choice path. Start an audition,
-open the mixer, and adjust Platform ambience or Soft harmonic pad. Mute
-the sound bed. It is synthesized in the browser. Optional narration uses
-the device's text-to-speech service and is enabled by the T control on the
-Dialogue track; availability depends on the browser and device.
-Explain the DAW inspiration: change a local parameter and hear its effect.
-The arrangement follows the first choice from each scene, stopping before
-repeating a scene. Do not present it as a selected branch or a prediction
-of actual reading time.
-
-3:25–4:30 — Play both possibilities.
-Click Play story. Reach the branch, take “One more story,”
-then restart and try “Catch the last train.” Point out how scene content
-and choices become a reading experience. Check the edited line appears.
-The branching viewer is silent; audio belongs to the arrangement audition.
-
-4:30–5:10 — Preserve and share the artifact.
-Under Export, choose Editable project · JSON for backup. Choose Playable
-story · HTML and open the downloaded file. Explain the difference: JSON
-retains an editable project; HTML delivers the reading experience with
-embedded artwork and no audio. Import project restores a JSON backup.
-Screenplay · TXT exports the readable script.
-
-5:10–6:00 — Connect design to the course.
-Discuss direct manipulation (visible scenes and immediate effects),
-external cognition (inspect branches rather than remembering them), and
-cognitive dimensions (visibility, dependencies, revision effort).
-These are provisional course connections until the syllabus is checked.
-Conclude with the planned question: does this representation help novice
-authors understand and revise a branching story while retaining control?
-
-Demonstration preparation
-• Use a desktop-size browser window.
-• Keep a JSON backup before making live edits.
-• Start audio with an explicit click; browser sound may require a gesture.
-• Verify the exported HTML once before presenting.
-• If the interface has changed since rehearsal, follow current labels;
-  the sequence above describes actions rather than fixed coordinates.
-
-Feature checklist — record actual checks on the submission build
-[ ] Add, rename, move, link, and delete a scene.
-[ ] Edit dialogue, action, setting, mood, duration, and choice label.
-[ ] Verify a changed destination by playing that route.
-[ ] Verify deleting a scene does not leave an unusable destination.
-[ ] Generate the script and confirm scene text and destinations match.
-[ ] Audition sound, adjust mix, and mute it.
-[ ] Optionally audition device narration with the Dialogue track's T control.
-[ ] Edit a character and relationship note; confirm script export reflects it.
-[ ] Undo and redo an edit during the current session.
-[ ] Play both supplied story branches and restart.
-[ ] Refresh the browser and confirm local save.
-[ ] Export JSON, import it, and confirm the story is preserved.
-[ ] Reject an invalid import while keeping the current project intact.
-[ ] Open the exported playable HTML independently.
-
-Honest scope statements
-• This is a course prototype for short branching visual stories.
-• It is inspired by Masson, Zhao, and Chevalier's Visual Story-Writing
-  (UIST 2025) and by digital audio workstation interactions.
-• Its scene-flow graph is distinct from a graph of character interactions.
-• It does not demonstrate a live LLM or automatic manga production.
-• The paper contains an evaluation plan, not completed study findings.
-• Local browser storage is convenient persistence, not a cloud backup.
-
-Before submission
-Replace the generic author line with the correct team identity. Check the
-course rubric, required length, and actual theory coverage. Add results
-only after running the study. The .tex file has an embedded bibliography
-so it can compile alone; references.bib is supplied for a normal ACM project.
+Without a connected OpenAI key, suggestions use explicit local name/relationship
+rules. Choose Add OpenAI key > Use key for browser-direct Sync and AI artwork.
+The key is memory-only; reload or Forget key clears it. API calls require internet
+and are billed to the key owner. Export projects to transfer between locations.
