@@ -80,7 +80,9 @@ export function mountWriting(root, api) {
     el("button", { type: "button", class: "w-gutter-btn", title: "Show the scene selected on the left in the draft or manga", "aria-label": "Show the left scene on the right", onclick: () => act.showRight() }, icon(ICONS.right, 16)),
     el("button", { type: "button", class: "w-gutter-btn", title: "Show the scene selected on the right on the stager", "aria-label": "Show the right scene on the left", onclick: () => act.showLeft() }, icon(ICONS.left, 16)));
   const hsplit = el("div", { class: "w-hsplit" }, el("span", { class: "w-grip" }));
-  const leftCol = el("div", { class: "w-left" }, netView.el, board.el, hsplit, timeline.el);
+  // focus mode: a slim row of scene buttons stands in for the timeline
+  const sceneStrip = el("nav", { class: "w-focus-scenes", "aria-label": "Scenes" });
+  const leftCol = el("div", { class: "w-left" }, netView.el, board.el, hsplit, timeline.el, sceneStrip);
   const main = el("div", { class: "w-main" }, leftCol, gutter, el("div", { class: "w-right" }, draft.el));
   st.pane = "graph";
   const paneNav = el("nav", { class: "w-pane-nav", "aria-label": "Workspace panes" });
@@ -157,6 +159,10 @@ export function mountWriting(root, api) {
   }
   function refresh() {
     const staging = st.leftMode === "stager";
+    if (st.focus && !staging) st.focus = false;
+    main.classList.toggle("w-focus", !!st.focus);
+    root.classList.toggle("w-focusing", !!st.focus);
+    if (st.focus) renderSceneStrip();
     netView.el.hidden = staging;
     board.el.hidden = !staging;
     if (staging) board.render(); else netView.render();
@@ -621,6 +627,32 @@ export function mountWriting(root, api) {
     ));
   }
 
+  // ---------------------------------------------------------------- focus mode
+  // The stager fills the Writing view: the draft and the arrows step aside and the
+  // timeline becomes a row of scene buttons. View state only: the project, the
+  // saved pane sizes and the cards are not touched, and Esc or ⤢ restores it.
+  function renderSceneStrip() {
+    const cur = w.currentScene()?.id;
+    sceneStrip.replaceChildren(el("span", { class: "w-focus-scenes-label" }, "Scenes"),
+      ...scenesByTime(api.project).map((s) => el("button", { type: "button", class: "w-btn w-small", "aria-current": s.id === cur ? "true" : null, onclick: () => act.openStager({ sceneId: s.id }) }, s.title || "Untitled scene")));
+  }
+  act.toggleFocus = (on = !st.focus) => {
+    if (on && st.leftMode !== "stager") return;
+    st.focus = !!on;
+    if (st.focus && stacked()) showPane("graph");
+    refresh();
+    requestAnimationFrame(() => root.querySelector(".w-focus-btn")?.focus());
+  };
+  // Esc leaves focus mode, unless something else is using Esc right now
+  const onFocusEsc = (e) => {
+    if (e.key !== "Escape" || !st.focus || !root.isConnected) return;
+    if (st.linkFrom || document.querySelector(".w-popover, .w-modal-backdrop")) return;
+    if (e.target.closest?.("input,textarea,select,[contenteditable]")) return;
+    if (root.querySelector(".w-drawer:not([hidden])")) return;
+    act.toggleFocus(false);
+  };
+  document.addEventListener("keydown", onFocusEsc, true);
+
   // ---------------------------------------------------------------- keyboard
   const onKey = (e) => {
     if (!root.isConnected || document.querySelector(".w-modal-backdrop")) return;
@@ -639,7 +671,7 @@ export function mountWriting(root, api) {
     update() { pruneQuietly(); refresh(); },
     buildManga: () => act.buildManga(),
     focusScene: (id) => w.selectScene(id),
-    destroy() { destroyed = true; unsubscribeAI(); syncDialog?.close(); document.removeEventListener("keydown", onKey); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },
+    destroy() { destroyed = true; unsubscribeAI(); syncDialog?.close(); document.removeEventListener("keydown", onKey); document.removeEventListener("keydown", onFocusEsc, true); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },
   };
   function pruneQuietly() {
     const p = api.project;

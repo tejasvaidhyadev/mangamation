@@ -33,7 +33,7 @@ export function createNetView(w) {
     el("div", { class: "w-pane-head" },
       el("div", { class: "w-ptabs", role: "tablist", "aria-label": "Left pane" },
         el("button", { type: "button", role: "tab", class: "w-ptab on", "aria-selected": "true" }, "Relation net"),
-        el("button", { type: "button", role: "tab", class: "w-ptab", "aria-selected": "false", title: "The selected scene’s collage board", onclick: () => act.openStager({ sceneId: w.currentScene()?.id }) }, "Stager")),
+        el("button", { type: "button", role: "tab", class: "w-ptab", "aria-selected": "false", title: "The selected scene’s collage board", onclick: () => act.openStager({ sceneId: w.currentScene()?.id }), ondblclick: () => act.toggleFocus(true) }, "Stager")),
       badge),
     el("div", { class: "w-net-body" }, toolbar, canvasWrap),
     propBox,

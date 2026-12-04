@@ -2280,3 +2280,51 @@ body.w-resizing-y * {
   flex-wrap: wrap;
   gap: 6px;
 }
+/* Stager space 1: focus mode (view state only) */
+.w-focus-scenes {
+  display: none;
+}
+.w-main.w-focus,
+.w-main.w-focus.sized {
+  grid-template-columns: minmax(0, 1fr);
+}
+.w-main.w-focus > .w-gutter,
+.w-main.w-focus > .w-right {
+  display: none;
+}
+.w-main.w-focus .w-left,
+.w-main.w-focus .w-left.sized {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.w-main.w-focus .w-hsplit,
+.w-main.w-focus .w-timeline {
+  display: none;
+}
+.w-main.w-focus .w-focus-scenes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--w-soft-line);
+  overflow-x: auto;
+}
+.w-focus-scenes-label {
+  font-size: 12px;
+  color: var(--w-muted);
+  flex: none;
+}
+.w-focus-scenes .w-btn {
+  flex: none;
+  white-space: nowrap;
+}
+.w-focus-scenes .w-btn[aria-current="true"] {
+  background: var(--w-accent);
+  border-color: var(--w-accent-ink);
+}
+.w-focusing .w-pane-nav {
+  display: none;
+}
+.w-focus-btn {
+  font-size: 16px;
+  line-height: 1;
+}

@@ -33,6 +33,9 @@ export function createBoard(w) {
   const title = el("input", { class: "w-board-title", maxlength: 160, "aria-label": "Scene title", placeholder: "Untitled scene" });
   const badge = el("button", { type: "button", class: "w-net-badge", title: "Show the relation net this scene reads" });
   const menuBtn = el("button", { type: "button", class: "w-icon-btn", "aria-label": "Scene options", title: "Scene options" }, icon(ICONS.more, 18));
+  // ⤢ Focus: the stager fills the Writing view (double-clicking the Stager tab does the same)
+  const focusBtn = el("button", { type: "button", class: "w-icon-btn w-focus-btn", "aria-pressed": "false", "aria-label": "Focus on the stager", title: "Focus: the stager fills the window (Esc to go back)", onclick: () => act.toggleFocus() }, "⤢");
+  tabStage.addEventListener("dblclick", () => act.toggleFocus());
   const fileIn = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true });
   const sketchBtn = el("button", { type: "button", class: "w-btn w-small", "aria-pressed": "false" }, "✎ Sketch");
   const clearBtn = el("button", { type: "button", class: "w-btn w-small" }, "Clear sketch");
@@ -54,7 +57,7 @@ export function createBoard(w) {
   const panelsList = el("div", { class: "w-scene-panels-list", role: "list" });
   const panelsBox = el("section", { class: "w-scene-panels", "aria-label": "This scene's panels" }, panelsHead, panelsList);
   const root = el("section", { class: "w-board-pane", "aria-label": "Stager" },
-    el("div", { class: "w-pane-head" }, el("div", { class: "w-ptabs", role: "tablist", "aria-label": "Left pane" }, tabNet, tabStage), title, badge, menuBtn),
+    el("div", { class: "w-pane-head" }, el("div", { class: "w-ptabs", role: "tablist", "aria-label": "Left pane" }, tabNet, tabStage), title, badge, focusBtn, menuBtn),
     tools, banner, scroll, panelsBox, empty, foot);
 
   const cards = new Map();
@@ -499,6 +502,9 @@ export function createBoard(w) {
     if (document.activeElement !== title) title.value = s.title;
     badge.replaceChildren(el("span", { class: "w-diamond-mini" }, "◆"), el("strong", {}, netName(p, net)), el("span", {}, ` · t ${s.start}–${round1(sceneEnd(s))}`));
     foot.firstChild.textContent = `Stick anything that belongs to this scene on the board. Personas and relations come from ${netName(p, net)}, not from a prompt; What happens, Dialogue and Visual note feed the draft and the manga.`;
+    focusBtn.setAttribute("aria-pressed", String(!!st.focus));
+    focusBtn.setAttribute("aria-label", st.focus ? "Leave focus: show the draft and timeline again" : "Focus on the stager");
+    focusBtn.textContent = st.focus ? "⤡" : "⤢";
     sketchBtn.classList.toggle("w-primary", !!st.sketching);
     sketchBtn.setAttribute("aria-pressed", String(!!st.sketching));
     clearBtn.disabled = !s.strokes.length;
