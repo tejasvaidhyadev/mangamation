@@ -6,7 +6,7 @@
 // not from a prompt.
 
 import { el, svg, icon, ICONS, popover, closePopover } from "./writing-dom.js";
-import { activeNet } from "../model.js";
+import { activeNet, EXPRESSIONS } from "../model.js";
 import { scenery } from "../art.js";
 import { readArtwork, addArtwork } from "../media.js";
 import { lookOf, palette, toneDefs, bust, setting as drawSetting } from "./manga-art.js";
@@ -21,6 +21,7 @@ const BACKGROUNDS = ["village", "forest", "station", "rooftop", "city", "blank"]
 const TITLES = { cast: "Personas", stage: "Stage", background: "Setting", action: "What happens", dialogue: "Dialogue", notes: "Visual note" };
 // One-tap shots for the Visual note: only shots the renderer can draw.
 const SHOT_CHIPS = [["Establishing", "establishing shot"], ["Wide", "wide shot"], ["Two-shot", "two-shot"], ["Over-the-shoulder", "over the shoulder"], ["Close-up", "close-up"], ["Hands", "close-up of hands"], ["Shadow", "in shadow"]];
+const FACE_NAMES = { neutral: "Calm", smile: "Smiling", grin: "Grinning", determined: "Determined", sad: "Sad", shock: "Shocked", angry: "Angry", menace: "Menacing" };
 const SETTING_NAMES = { gate: "village gate", road: "road", forest: "forest", interior: "indoors", plain: "blank" };
 const settingName = (k) => SETTING_NAMES[k] || k.replace(/^scenery:/, "");
 const tilt = (id) => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0; return ((h % 5) - 2) * 0.7; };
@@ -158,14 +159,32 @@ export function createBoard(w) {
       const q = p.personas.find((x) => x.id === id);
       if (!q) return;
       const pl = s.placements.find((v) => v.id === id) || { x: ((i + 1) * 100) / (s.cast.length + 1), y: 50 };
-      const tok = el("div", { class: "w-token", "data-token": id, role: "button", tabindex: "0", "aria-label": `${q.name} on stage`, style: { left: pl.x + "%", top: pl.y + "%", borderColor: q.color, background: q.color + "26" } }, q.name.slice(0, 2));
+      const face = s.expressions?.[id];
+      const tok = el("div", { class: "w-token" + (face ? " faced" : ""), "data-token": id, role: "button", tabindex: "0", "aria-haspopup": "dialog", "aria-label": `${q.name} on stage${face ? `, ${FACE_NAMES[face].toLowerCase()}` : ""}. Enter for face and lines; arrows move.`, style: { left: pl.x + "%", top: pl.y + "%", borderColor: q.color, background: q.color + "26" } }, q.name.slice(0, 2));
+      if (face) tok.insertAdjacentHTML("afterbegin", faceHTML(q, id, face));
+      const place = (pos) => inScene((sc) => {
+        const v = sc.placements.find((x) => x.id === id);
+        if (v) { v.x = pos.x; v.y = pos.y; } else sc.placements.push({ id, x: pos.x, y: pos.y, scale: 1 });
+      }, "Place persona");
+      tok.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openFaces(tok, id); return; }
+        const d = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, -5], ArrowDown: [0, 5] }[e.key];
+        if (!d) return;
+        e.preventDefault();
+        place({ x: Math.min(95, Math.max(5, pl.x + d[0])), y: Math.min(90, Math.max(10, pl.y + d[1])) });
+        requestAnimationFrame(() => cards.get("stage")?.querySelector(`[data-token="${id}"]`)?.focus());
+      });
       tok.addEventListener("pointerdown", (e) => {
         e.preventDefault();
         e.stopPropagation();
         tok.setPointerCapture(e.pointerId);
         const r = box.getBoundingClientRect();
         let pos = { x: pl.x, y: pl.y };
+        const start = [e.clientX, e.clientY];
+        let moved = false;
         const move = (ev) => {
+          if (!moved && Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) < 6) return;
+          moved = true;
           pos = { x: Math.round(Math.min(95, Math.max(5, ((ev.clientX - r.left) / r.width) * 100))), y: Math.round(Math.min(90, Math.max(10, ((ev.clientY - r.top) / r.height) * 100))) };
           tok.style.left = pos.x + "%";
           tok.style.top = pos.y + "%";
@@ -173,10 +192,9 @@ export function createBoard(w) {
         const up = () => {
           tok.removeEventListener("pointermove", move);
           tok.removeEventListener("pointerup", up);
-          inScene((sc) => {
-            const v = sc.placements.find((x) => x.id === id);
-            if (v) { v.x = pos.x; v.y = pos.y; } else sc.placements.push({ id, x: pos.x, y: pos.y, scale: 1 });
-          }, "Place persona");
+          // a tap (no move) opens the face picker and records nothing
+          if (!moved) openFaces(tok, id);
+          else if (pos.x !== pl.x || pos.y !== pl.y) place(pos);
         };
         tok.addEventListener("pointermove", move);
         tok.addEventListener("pointerup", up);
@@ -185,6 +203,38 @@ export function createBoard(w) {
     });
     if (!s.cast.length) box.appendChild(el("span", { class: "w-stage-label" }, "Add personas to stage them"));
     return [box];
+  }
+  function faceHTML(persona, id, emotion) {
+    const pid = "fc" + id.replace(/\W/g, "").slice(-10) + emotion;
+    const idx = Math.max(0, api.project.personas.indexOf(persona));
+    return `<svg viewBox="62 34 150 160" class="w-mood" aria-hidden="true"><defs>${toneDefs(pid)}</defs>${bust(lookOf(persona, idx), palette(pid), { emotion, headOnly: true })}</svg>`;
+  }
+  /** The face picker for one persona on the stage: words decide (Auto), or one of eight faces. */
+  function openFaces(tok, id) {
+    const s = scene();
+    const q = api.project.personas.find((x) => x.id === id);
+    if (!s || !q) return;
+    const now = s.expressions?.[id] || "";
+    const choose = (v) => {
+      closePopover();
+      inScene((sc) => {
+        if (v) (sc.expressions ??= {})[id] = v;
+        else if (sc.expressions) { delete sc.expressions[id]; if (!Object.keys(sc.expressions).length) delete sc.expressions; }
+      }, v ? `Set ${q.name}'s face: ${FACE_NAMES[v].toLowerCase()}` : `${q.name}'s face from the text`);
+      requestAnimationFrame(() => cards.get("stage")?.querySelector(`[data-token="${id}"]`)?.focus());
+    };
+    const btn = (v, label, art) => {
+      const b = el("button", { type: "button", class: "w-face-btn", "aria-pressed": String(now === v), onclick: () => choose(v) }, label);
+      if (art) b.insertAdjacentHTML("afterbegin", art);
+      return b;
+    };
+    const r = tok.getBoundingClientRect();
+    const pop = popover(r.left + r.width / 2, r.bottom, el("div", { class: "w-face-menu", role: "group", "aria-label": `${q.name}'s face in this scene` },
+      el("p", { class: "w-h4" }, `${q.name}'s face in this scene`),
+      btn("", "Auto (from the text)"),
+      el("div", { class: "w-face-grid" }, ...EXPRESSIONS.map((v) => btn(v, FACE_NAMES[v], faceHTML(q, id, v)))),
+      el("button", { type: "button", class: "w-btn w-small", onclick: () => { closePopover(); w.addDialogueLine(id); } }, `Add a line for ${q.name}`)));
+    (pop.querySelector('[aria-pressed="true"]') || pop.querySelector("button"))?.focus();
   }
   function settingBody(s) {
     const f = palette("bg" + s.id.replace(/\W/g, "").slice(-8));
@@ -360,7 +410,7 @@ export function createBoard(w) {
     const p = api.project;
     const k = spec.key;
     if (k === "cast") return JSON.stringify([s.cast, net.id, net.personaIds, net.relations.map((r) => [r.from, r.to, r.label]), s.cast.map((id) => { const q = p.personas.find((x) => x.id === id); return q && [q.name, q.hair, q.color, q.description]; })]);
-    if (k === "stage") return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name)]);
+    if (k === "stage") return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name), s.expressions || null]);
     if (k === "background") return JSON.stringify([s.background, s.settingLocked === true, s.notes, s.draft]);
     if (k === "notes") return JSON.stringify([s.notes || "", p.personas.map((q) => q.name)]);
     if (k === "dialogue") return JSON.stringify([s.dialogue || "", !!st.dialogueAsText, st.newDialogue?.sceneId === s.id, s.cast, p.personas.map((q) => [q.id, q.name])]);
@@ -650,6 +700,7 @@ export function createBoard(w) {
     inScene((s) => {
       s.cast = s.cast.filter((x) => x !== id);
       s.placements = s.placements.filter((v) => v.id !== id);
+      if (s.expressions) { delete s.expressions[id]; if (!Object.keys(s.expressions).length) delete s.expressions; }
       for (const panel of s.panels) { if (panel.cast) panel.cast = panel.cast.filter((x) => x !== id); if (panel.focus === id) panel.focus = s.cast[0] || ""; }
       for (const n of [...(s.board?.notes || []), ...(s.board?.images || [])]) if (n.link?.kind === "persona" && n.link.id === id) n.link = null;
     }, "Remove persona from scene");

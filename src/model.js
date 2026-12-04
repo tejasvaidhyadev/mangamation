@@ -1,5 +1,8 @@
 import { scopeSchema, matchesSchema } from "./story-schema.js";
 // Version-two story model. All views refer to the same personas and time-anchored nets.
+/** Faces a persona can be given on the stage (scene.expressions); the manga art draws each. */
+export const EXPRESSIONS = ["neutral", "smile", "grin", "determined", "sad", "shock", "angry", "menace"];
+
 export const copy = (value) => structuredClone(value);
 export const uid = (prefix) =>
   `${prefix}-${globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)}`;
@@ -858,6 +861,10 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
     }
     // Stager choices (all optional; a malformed value is dropped, the project still opens).
     if (s.settingLocked !== undefined && typeof s.settingLocked !== "boolean") delete s.settingLocked;
+    if (s.expressions !== undefined) {
+      if (!record(s.expressions)) delete s.expressions;
+      else for (const [k, v] of Object.entries(s.expressions)) if (!people.has(k) || !EXPRESSIONS.includes(v)) delete s.expressions[k];
+    }
     // AI artwork drawn for panels in the Writing view: panel key → asset. Bad entries are dropped.
     if (s.mangaArt !== undefined) {
       if (!record(s.mangaArt)) delete s.mangaArt;

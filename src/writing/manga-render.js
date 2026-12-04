@@ -320,6 +320,8 @@ export function chapterBeats(project) {
     }
     if (sceneBeats.length) sceneBeats[0].sceneTitle = scene.title;
     for (const b of sceneBeats) for (const id of b.cast) b.emotions[id] ??= "neutral";
+    // a face chosen on the stage wins over the one read from the words
+    for (const b of sceneBeats) for (const id of b.cast) if (scene.expressions?.[id]) b.emotions[id] = scene.expressions[id];
     beats.push(...sceneBeats);
   }
   // a wide two-shot only when the panel before it wasn't already a wide view of the place;

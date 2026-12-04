@@ -209,3 +209,24 @@ test("words pick the setting unless the scene locks it, and the reason is report
   assert.equal(settingFor(s, "on the road"), "forest");
   assert.ok(chapterBeats(p).filter((b) => b.sceneId === "departure").every((b) => b.setting === "forest"));
 });
+
+test("a face chosen on the stage overrides the one read from the words, in panels and AI prompts", async () => {
+  const { artPlan } = await import("../src/writing/manga-render.js");
+  const p = figureOneProject();
+  const s = p.scenes.find((x) => x.id === "departure");
+  s.dialogue = "B: Fine, thanks!";
+  const before = chapterBeats(p).filter((b) => b.sceneId === "departure" && b.cast.includes("pb"));
+  assert.ok(before.some((b) => b.emotions.pb !== "sad"), "the words alone don't make B sad");
+  s.expressions = { pb: "sad" };
+  const after = chapterBeats(p).filter((b) => b.sceneId === "departure" && b.cast.includes("pb"));
+  assert.ok(after.length && after.every((b) => b.emotions.pb === "sad"));
+  assert.ok(after.every((b, i) => JSON.stringify({ ...b, emotions: {} }) === JSON.stringify({ ...before[i], emotions: {} })), "only the faces change");
+  const others = chapterBeats(p).filter((b) => b.sceneId !== "departure" && b.cast.includes("pb"));
+  assert.ok(others.every((b) => b.emotions.pb !== "sad" || /sad|cry|tears/i.test(b.text)), "other scenes keep their own faces");
+  const faces = /a calm expression|a gentle smile|a wide grin|an angry glare|a shocked face|a determined look|a cold, menacing smirk|a sad expression/;
+  const prompts = artPlan(p).filter((x) => x.sceneId === "departure" && x.cast.includes("pb") && faces.test(x.prompt));
+  assert.ok(prompts.length && prompts.every((x) => new RegExp(`B[^.]*a sad expression`).test(x.prompt)), "an AI prompt that describes faces asks for the chosen one");
+  delete s.expressions;
+  assert.deepEqual(renderDigest(p), renderDigest(figureOneProjectWithLine()), "Auto (no choice) renders as before");
+  function figureOneProjectWithLine() { const q = figureOneProject(); q.scenes.find((x) => x.id === "departure").dialogue = "B: Fine, thanks!"; return q; }
+});

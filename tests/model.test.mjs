@@ -299,3 +299,12 @@ test("an image on the stager can be pinned; a malformed pin is dropped, the boar
   assert.equal("link" in v.scenes[0].board.images[1], false);
   assert.equal(v.scenes[0].board.images.length, 2);
 });
+
+test("faces chosen on the stage are kept; unknown people or faces are dropped", () => {
+  const p = figureOneProject();
+  p.scenes[0].expressions = { pa: "smile", pb: "furious", ghost: "sad" };
+  p.scenes[1].expressions = "sad";
+  const v = validateProject(JSON.parse(JSON.stringify(p)));
+  assert.deepEqual(v.scenes[0].expressions, { pa: "smile" }, "kept through export and import");
+  assert.equal("expressions" in v.scenes[1], false);
+});
