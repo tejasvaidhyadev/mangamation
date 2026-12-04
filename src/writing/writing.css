@@ -2203,3 +2203,39 @@ body.w-resizing-y * {
   white-space: nowrap;
   pointer-events: none;
 }
+/* Stager E2: the scene's panels, live */
+.w-scene-panels {
+  border-top: 1px solid var(--w-soft-line);
+  padding: 6px 12px 8px;
+  background: var(--w-paper);
+}
+.w-scene-panels[hidden] {
+  display: none;
+}
+.w-scene-panels-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.w-scene-panels-head .w-h4 {
+  margin: 0;
+}
+.w-scene-panels-head .w-btn {
+  margin-left: auto;
+}
+.w-scene-panels-list {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  min-height: 24px;
+}
+.w-scene-panel {
+  flex: none;
+  line-height: 0;
+}
+.w-scene-panel svg {
+  height: 72px;
+  width: auto;
+  border: 1px solid var(--w-soft-line);
+}

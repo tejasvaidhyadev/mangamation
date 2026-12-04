@@ -258,3 +258,23 @@ test("lower on the stage is nearer the camera: it picks who is in front and whos
   place(30, 75); const near = renderDigest(p).pages;
   place(75, 30); assert.notEqual(renderDigest(p).pages, near);
 });
+
+test("the stager's panel strip draws just this scene's panels, as the manga does, and changes with the scene", async () => {
+  const { renderScenePanels } = await import("../src/writing/manga-render.js");
+  const p = exampleProject();
+  initializeSync(p);
+  const before = JSON.stringify(p);
+  for (const s of p.scenes) {
+    const panels = renderScenePanels(p, s.id);
+    const beats = chapterBeats(p).filter((b) => b.sceneId === s.id);
+    assert.equal(panels.length, beats.length, `${s.id}: one thumbnail per panel`);
+    assert.ok(panels.every((x, i) => x.label.startsWith(`Panel ${i + 1}: `) && x.svg.startsWith("<svg") && x.svg.includes(`aria-label="${x.label}"`)));
+  }
+  assert.equal(JSON.stringify(p), before, "drawing never changes the project");
+  const gate = p.scenes[0];
+  const n = renderScenePanels(p, gate.id).length;
+  gate.dialogue += "\nRen: One more line!";
+  assert.ok(renderScenePanels(p, gate.id).some((x) => x.svg.includes("ONE MORE") || x.svg.includes("One more")), "a new line shows up in the strip");
+  assert.ok(renderScenePanels(p, gate.id).length >= n);
+  assert.deepEqual(renderScenePanels(p, "no-such-scene"), []);
+});

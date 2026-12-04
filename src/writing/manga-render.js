@@ -939,6 +939,25 @@ export function renderPages(project, { rtl = true, layout = "pages", art = true 
   Object.defineProperty(out, "scenes", { value: pages.map((pg) => [...new Set(pg.cells.map((c) => c.beat.sceneId))]) });
   return out;
 }
+/** What each kind of panel is called, for labels. */
+export const PANEL_NAMES = { ...SHOT_LABELS, establish: "Establishing", setting: "Setting", away: "Walking away", action: "Action", reveal: "Reveal", caption: "Caption" };
+/**
+ * This scene's panels only, each as its own small SVG, drawn exactly as in the
+ * manga (the whole chapter is worked out so shot choices match). For the stager.
+ */
+export function renderScenePanels(project, sceneId, { rtl = true, prefix = "sv" } = {}) {
+  const beats = attachArtwork(project, chapterBeats(project)).filter((b) => b.sceneId === sceneId);
+  const ctx = personaCtx(project, { rtl, fs: { cap: 14, bal: 13.5, title: 11 } });
+  const name = (id) => project.personas.find((p) => p.id === id)?.name || "someone";
+  return beats.map((b, i) => {
+    const id = `${prefix}${i}`;
+    const f = palette(id);
+    const w = 356, h = Math.round(w * (STRIP_H[b.kind] || 0.6));
+    const cells = [{ beat: b, pts: [[0, 0], [w, 0], [w, h], [0, h]] }];
+    const label = `Panel ${i + 1}: ${PANEL_NAMES[b.kind] || b.kind}${b.cast.length ? `, ${b.cast.map(name).join(" and ")}` : ""}`;
+    return { key: b.key, kind: b.kind, label, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}"><defs>${toneDefs(id)}</defs><rect width="${w}" height="${h}" fill="#fff"/>${drawCells(ctx, f, cells, id, { x0: 0, y0: 0, x1: w, y1: h })}</svg>` };
+  });
+}
 /** A cover for the book view: title, chapter and the cast, drawn from their definitions. */
 export function renderCover(project) {
   const { w, h } = PAGE;
