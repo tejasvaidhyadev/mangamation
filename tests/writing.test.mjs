@@ -309,3 +309,32 @@ test("onion skin: the previous scene's shared people, and carrying their positio
   assert.equal(JSON.stringify(p.scenes.filter((s) => s.id !== second.id)), before, "only this scene changes");
   assert.equal(carryOverPositions(p, second.id), 0, "a second time moves nobody");
 });
+
+test("paste and drop: a lone web address is a link card, other text a note; limits add what fits and count the rest", async () => {
+  const { classifyText, addDropped, addBoardNote, addBoardImage } = await import("../src/writing/writing-model.js");
+  const { figureOneProject } = await import("../src/model.js");
+  assert.deepEqual(classifyText("  https://example.org/a?b=1  "), { kind: "link", text: "", url: "https://example.org/a?b=1" });
+  assert.equal(classifyText("see https://example.org").kind, "note", "a URL inside a sentence stays a note");
+  assert.equal(classifyText("javascript:alert(1)").kind, "note");
+  assert.equal(classifyText("www.example.org").kind, "note", "only http(s) addresses become links");
+  assert.equal(classifyText("   "), null);
+  assert.equal(classifyText("x".repeat(2500)).text.length, 2000, "keeps the first 2000 characters");
+  const p = figureOneProject();
+  const s = p.scenes[0];
+  const img = (n) => ({ name: `pic${n}.png`, data: `data:image/png;base64,iVBORw0KGgo${n}` });
+  // two images and a link in one go
+  let r = addDropped(p, s, { assets: [img(1), img(2)], texts: ["https://example.org"] }, { x: 40, y: 20 });
+  assert.deepEqual(r, { added: 3, skipped: 0 });
+  assert.equal(s.board.images.length, 2);
+  assert.deepEqual(s.board.images.map((i) => i.caption), ["pic1", "pic2"]);
+  assert.equal(s.board.notes.at(-1).kind, "link");
+  assert.equal(s.board.images[0].x, 40, "the first lands at the drop point");
+  // fill the board almost to the limits, then drop more than fits
+  while (s.board.images.length < 19) addBoardImage(s, Object.keys(p.assets)[0]);
+  while (s.board.notes.length < 59) addBoardNote(s, { text: "n" });
+  r = addDropped(p, s, { assets: [img(3), img(4), img(5)], texts: ["a", "b", "c"] });
+  assert.deepEqual(r, { added: 2, skipped: 4 });
+  assert.equal(s.board.images.length, 20);
+  assert.equal(s.board.notes.length, 60);
+  assert.equal(addDropped(p, s, { texts: ["  "] }).added, 0, "blank text adds nothing");
+});

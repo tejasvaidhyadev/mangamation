@@ -14,7 +14,7 @@ import { explainShots, SHOT_LABELS, settingReason, chapterBeats, nearer, renderS
 import {
   isMutual, netName, round1, sceneEnd, ensureBoard, addBoardNote, addBoardImage, writeActionIntoDraft,
   NOTE_COLORS, nodeLabel, pruneWriting, BOARD_CARDS, cardPos, dialogueRows, setDialogueRow, stagePlace, previousStage, carryOverPositions,
-  saveToLibrary, addFromLibrary,
+  saveToLibrary, addFromLibrary, addDropped,
 } from "./writing-model.js";
 
 const NOTE_FILL = { yellow: "#fff3a6", pink: "#ffd9e3", blue: "#d8ecff", green: "#dcf5d3" };
@@ -62,7 +62,7 @@ export function createBoard(w) {
   const board = el("div", { class: "w-board" });
   const links = svg("svg", { class: "w-board-links" });
   const sketch = svg("svg", { class: "w-board-sketch", viewBox: "0 0 100 100", preserveAspectRatio: "none" });
-  const scroll = el("div", { class: "w-board-scroll" }, board);
+  const scroll = el("div", { class: "w-board-scroll", tabindex: "0", role: "region", "aria-label": "Scene board. Paste or drop images, text and links here." }, board);
   const area = el("div", { class: "w-board-area" }, scroll, drawer);
   const empty = el("div", { class: "w-board-empty", hidden: true },
     el("h3", {}, "No scene here yet"),
@@ -822,6 +822,65 @@ export function createBoard(w) {
         : el("p", { class: "w-hint" }, "Save a card to the library from its ⋯ menu to reuse it in any scene."));
   }
 
+  // ---------------------------------------------------------------- paste and drop
+  // With the board focused (tap its empty space), Ctrl/Cmd+V puts the clipboard on
+  // it; files or text dropped on it land where they're let go. One undo step each.
+  // Never while typing in a field. Uses the paste event, so no permission prompt.
+  const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+  const typing = () => document.activeElement?.matches?.("input, textarea, select, [contenteditable], [contenteditable] *");
+  async function putOnBoard({ files = [], texts = [] }, spot, label) {
+    const s = scene();
+    if (!s) return;
+    const assets = [];
+    let unreadable = 0, notImages = 0;
+    for (const file of files) {
+      if (!IMAGE_TYPES.includes(file.type)) { notImages++; continue; }
+      try { assets.push(await readArtwork(file)); } catch { unreadable++; }
+    }
+    let res = { added: 0, skipped: 0 };
+    if (assets.length || texts.length) inScene((sc, p) => { res = addDropped(p, sc, { texts, assets }, spot || visibleSpot()); }, label);
+    const parts = [];
+    if (res.added) parts.push(`Added ${res.added} to the board.`);
+    if (res.skipped) parts.push(`${res.skipped} skipped: the board is full (up to 20 images and 60 cards; the story keeps up to 120 pictures).`);
+    if (unreadable) parts.push(`${unreadable} image${unreadable === 1 ? "" : "s"} could not be read (PNG, JPEG or WebP under 15 MB).`);
+    if (notImages) parts.push("Only images and text can be added.");
+    if (parts.length) api.notify(parts.join(" "));
+  }
+  // tapping empty board focuses it, so paste has somewhere to go
+  scroll.addEventListener("pointerdown", (e) => { if (!e.target.closest("[data-ckey], button, input, textarea, select, a")) scroll.focus({ preventScroll: true }); });
+  const onPaste = (e) => {
+    if (!root.isConnected || st.leftMode !== "stager" || !scene()) return;
+    if (!scroll.contains(document.activeElement) || typing()) return;
+    const data = e.clipboardData;
+    if (!data) return;
+    const files = [...(data.files || [])];
+    const text = files.length ? "" : data.getData("text/plain");
+    if (!files.length && !text.trim()) return;
+    e.preventDefault();
+    putOnBoard({ files, texts: text ? [text] : [] }, null, "Paste on board");
+  };
+  document.addEventListener("paste", onPaste);
+  const carries = (dt) => dt && [...dt.types].some((t) => t === "Files" || t === "text/plain" || t === "text/uri-list");
+  scroll.addEventListener("dragover", (e) => {
+    if (!carries(e.dataTransfer)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    scroll.classList.add("w-drop-ok");
+  });
+  scroll.addEventListener("dragleave", (e) => { if (!scroll.contains(e.relatedTarget)) scroll.classList.remove("w-drop-ok"); });
+  scroll.addEventListener("drop", (e) => {
+    scroll.classList.remove("w-drop-ok");
+    if (!carries(e.dataTransfer) || !scene()) return;
+    e.preventDefault();
+    const files = [...(e.dataTransfer.files || [])];
+    let texts = [];
+    if (!files.length) {
+      const uris = (e.dataTransfer.getData("text/uri-list") || "").split(/\r?\n/).filter((l) => l && !l.startsWith("#"));
+      texts = uris.length ? uris : [e.dataTransfer.getData("text/plain")].filter((t) => t && t.trim());
+    }
+    putOnBoard({ files, texts }, spotAt(e.clientX, e.clientY), "Drop on board");
+  });
+
   // ---------------------------------------------------------------- the scene's panels
   // A strip of this scene's panels, drawn as the manga will draw them and redrawn
   // a moment after each change. If drawing ever takes too long it waits for a tap.
@@ -962,5 +1021,5 @@ export function createBoard(w) {
   resize.observe(scroll);
   const onEscape = (e) => { if (e.key === "Escape" && st.linkFrom && root.isConnected) cancelPin(); };
   document.addEventListener("keydown", onEscape);
-  return { el: root, render, destroy: () => { resize.disconnect(); clearTimeout(panelsTimer); document.removeEventListener("keydown", onEscape); } };
+  return { el: root, render, destroy: () => { resize.disconnect(); clearTimeout(panelsTimer); document.removeEventListener("keydown", onEscape); document.removeEventListener("paste", onPaste); } };
 }

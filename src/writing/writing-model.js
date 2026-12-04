@@ -8,6 +8,7 @@
 // Pending suggestions and the current proposal live in project.writing.
 
 import { activeNet, copy, uid, netAt, setRelation, reconcileScenes, makeScene, clamp, NOTE_KINDS, okUrl } from "../model.js";
+import { addArtwork } from "../media.js";
 import { initializeSync } from "../sync.js";
 import { sentenceForChange, inferFromText, normLabel, mentionsName, escapeRe } from "./writing-rules.js";
 
@@ -671,6 +672,37 @@ export function addFromLibrary(p, scene, itemId, spot = {}) {
   return addBoardNote(scene, { ...spot, kind: item.kind, text: item.text, color: item.color, url: item.url, fromLibrary: true });
 }
 
+// ------------------------------------------------------------------ paste and drop
+/** What pasted or dropped text becomes: a link card for a lone web address, else a note (first 2000 characters). */
+export function classifyText(raw) {
+  const t = String(raw ?? "").trim();
+  if (!t) return null;
+  if (!/\s/.test(t) && okUrl(t)) return { kind: "link", text: "", url: t };
+  return { kind: "note", text: t.slice(0, 2000) };
+}
+/**
+ * Put pasted or dropped things on a scene's board in one go: text items and image
+ * assets (already read). Adds what fits under the limits and counts the rest.
+ */
+export function addDropped(p, scene, { texts = [], assets = [] }, { x = 30, y = 30 } = {}) {
+  const b = ensureBoard(scene);
+  let added = 0, skipped = 0, step = 0;
+  const at = () => ({ x: clamp(x + step * 3, 0, 95), y: clamp(y + step * 3, 0, 95) });
+  for (const asset of assets) {
+    if (b.images.length >= BOARD_IMAGES_MAX) { skipped++; continue; }
+    try { addBoardImage(scene, addArtwork(p, asset), { ...at(), caption: String(asset.name || "").replace(/\.\w+$/, "").slice(0, 300) }); }
+    catch { skipped++; continue; } // the project's artwork store is full
+    added++; step++;
+  }
+  for (const raw of texts) {
+    const c = classifyText(raw);
+    if (!c) continue;
+    if (b.notes.length >= BOARD_NOTES_MAX) { skipped++; continue; }
+    addBoardNote(scene, { ...at(), ...c, color: c.kind === "link" ? "blue" : NOTE_COLORS[b.notes.length % NOTE_COLORS.length] });
+    added++; step++;
+  }
+  return { added, skipped };
+}
 export function addBoardImage(scene, asset, { x = 30, y = 40, caption = "" } = {}) {
   const b = ensureBoard(scene);
   if (b.images.length >= 20) throw new Error("A scene board holds up to 20 images.");

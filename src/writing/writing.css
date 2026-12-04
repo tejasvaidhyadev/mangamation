@@ -2463,3 +2463,12 @@ body.w-resizing-y * {
     width: 170px;
   }
 }
+/* Stager space 3: paste and drop */
+.w-board-scroll:focus-visible {
+  outline: 2px solid var(--w-accent-ink);
+  outline-offset: -2px;
+}
+.w-board-scroll.w-drop-ok {
+  outline: 2px dashed var(--w-accent-ink);
+  outline-offset: -4px;
+}
