@@ -74,3 +74,72 @@ BROWSER-ONLY SINGLE FILE — 6.8 (2026-12-04)
 - Direct live OpenAI requests (including CORS on a file origin) were not tested:
   no valid key was available and no paid request was made. SDK transport tests
   use simulated responses; connection failures offer actionable error messages.
+
+STAGER IMPROVEMENTS A–G — 2026-12-04 (branch feature/stager, from 6.8 main)
+- 113 tests pass (16 new). npm run check passes after every commit; npm run build
+  passes (one self-contained index.html, about 700 KiB).
+- Old projects unchanged: tests/render-fixtures.mjs renders four projects saved
+  before the change (the example, Figure 1, Figure 1 after a flow, and a variety
+  project with every shot word, unknown speakers and quoted speech). It compares
+  sha256 digests of their beats, pages, phone strip and AI prompts with
+  tests/fixtures/render-before.json, recorded on main before any change. All
+  match after every commit.
+- A: over-the-shoulder spellings (over the shoulder / over-the-shoulder / OTS) all
+  read; explainShots marks "low angle" as not understood and names the people in
+  a shot; an OTS panel gets the speaker facing us, and falls back to a two-shot
+  for one person; the setting reason names the matched word and its whole-word
+  context ("sympathy"); settingLocked keeps the card's setting for every panel;
+  a malformed settingLocked is dropped on open.
+- B: dialogue rows round-trip to the stored text unchanged; an unknown speaker's
+  line goes to the first person on stage, as before; renaming a persona updates
+  the "Name:" prefixes.
+- C: an image pin survives export/import; a malformed pin is dropped and the
+  board is kept.
+- D: a face chosen on the stage replaces the guessed one in every panel of that
+  scene only, and in that scene's AI prompts; nothing else in the beats changes;
+  without a choice the render is identical; unknown personas or faces are
+  dropped on open.
+- E1: a height difference of 15% or less changes nothing; more makes the lower
+  person the one in front and the OTS shoulder, keeps left/right order, changes
+  the AI prompt ("from behind B, looking at A") and the drawn page.
+- E2: renderScenePanels draws one thumbnail per panel of the scene, labelled,
+  never changes the project, shows a new dialogue line, and returns nothing for
+  an unknown scene. Node timing: 2–17 ms per scene of the example story.
+- F: an image pinned to a persona is that persona's AI reference before an
+  earlier AI panel; pinned to a card it is not used; a pinned note joins the
+  persona's description in this scene's prompts only; an unpinned note never
+  reaches a prompt.
+- G: the first scene has no previous stage; shared people and their positions,
+  including someone never dragged (default spot); carrying over moves only this
+  scene and a second time moves nobody.
+- No test calls OpenAI. AI reference and prompt tests use local data URLs.
+
+Browser checks (headless Chrome driving the built file through DevTools input
+events, on the built-in Figure 1 story in a fresh profile; console errors: none):
+- A: shot chips appear for typed phrases, "low angle" greyed out; a chip appends
+  its phrase; the setting line updates when the lock is ticked.
+- B: rows show; an unknown name is flagged and fixed with the picker; "+ Line"
+  focuses a new row that saves on Enter; Undo restores.
+- C: drag the pin to persona B draws a string; tap the pin again unpins; dragging
+  to nowhere leaves nothing pinned and no mode on; tap then tap elsewhere hides
+  the banner with "Pin cancelled."; Escape cancels; keyboard (Enter on the pin,
+  choose "Card: Setting", Enter) pins; a pen stroke on the empty board draws
+  without Sketch mode; a mouse drag there does not.
+- D: a tap opens the picker without moving the token; choosing Sad puts the face on
+  the token and returns focus to it; Enter opens the picker, Auto clears the face;
+  arrow keys move a focused token; Escape closes; a drag doesn't open the picker;
+  "Add a line for B" focuses a new dialogue row for B.
+- E1: moving B down with the keyboard marks B "in front" and A "further back".
+- E2: the strip shows the scene's panels and adds the new one about 300 ms after
+  a dialogue line is added. To force the slow path, the clock was made to jump:
+  the strip then shows "Preview panels", stops redrawing on its own, and draws
+  again when tapped (aria-pressed true).
+- F: a note's card reads "Private, not used in panels", then "Used in 3 panels,
+  with B's description when drawn with AI" once pinned to B, then "Pinned to a
+  card, not used in panels".
+- G: no buttons on the first scene; on Departure, Show previous scene draws dashed
+  ghosts with a caption; Carry over positions moves both people, then disables
+  itself; one Undo puts both back.
+Not tested: a real touch screen or pen tablet (pen input was simulated with
+DevTools pointer events), a screen reader, the 390px phone layout, and live AI
+drawing with a pinned reference (no paid request was made).

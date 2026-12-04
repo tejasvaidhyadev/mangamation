@@ -52,21 +52,82 @@ Fig. 1c          src/writing/writing-board.js: the stager is a collage board for
                  to the scene and drag cards anywhere by their header:
                    Personas      portraits; "+ Add" offers only personas of the net in
                                  force at the scene's start; their relations are listed
-                   Stage         drag tokens to place the personas
-                   Setting       village / forest / station / rooftop / city / blank
+                   Stage         the setting drawn faintly behind each persona's head.
+                                 Drag a token, or focus it and use the arrow keys.
+                                 Left and right set the order in panels. Lower down
+                                 means nearer the camera: when two people differ by
+                                 more than 15% in height, the lower one stands in
+                                 front in one-in-front panels and is the shoulder
+                                 we look over in over-the-shoulder panels ("back ↑ /
+                                 front ↓"; tokens say "in front" / "further back").
+                                 Tap a token (or Enter) to choose their face for the
+                                 whole scene: Auto (from the text) or one of eight
+                                 drawn faces (scene.expressions). The face wins over
+                                 the one read from the words, in the built-in panels
+                                 and in the AI prompts. "Add a line for <name>" opens
+                                 a dialogue row for them. A tap that doesn't move a
+                                 token records nothing.
+                                 When the scene shares people with the scene before
+                                 it in story time: "Show previous scene" shows dashed
+                                 ghosts where they stood there (view only) and
+                                 "Carry over positions" stands them there again, in
+                                 one undo step.
+                   Setting       village / forest / station / rooftop / city / blank.
+                                 Under the picture: what the panels really use and
+                                 why, e.g. 'village gate ("village" in the draft)'.
+                                 Words in the text can override the card. "Always
+                                 use this setting" (scene.settingLocked) stops that.
                    What happens  "Write into draft ↘" appends its new sentences to the
                                  draft (yellow, not yet in the graph)
-                   Dialogue      one line per balloon ("B: Let's go.")
-                   Visual note   picks the manga shots
+                   Dialogue      one row per balloon: a speaker picker (cast, or
+                                 "Auto (first on stage)") and the line. A name that
+                                 matches nobody is flagged: the manga gives that line
+                                 to the first person on stage. "+ Line" adds a row;
+                                 "Edit as text" shows the stored "B: Let's go." text.
+                                 Renaming a persona updates the "Name:" prefixes.
+                   Visual note   picks the manga shots. Under it, each phrase is shown
+                                 with the shot it gives ("close-up of B → Close-up ·
+                                 B"); a phrase the panels ignore is greyed out
+                                 ("low angle — not used"). One-tap chips append a
+                                 shot the renderer knows. Over-the-shoulder is read
+                                 in all its spellings (over the shoulder,
+                                 over-the-shoulder, OTS).
                    + Note        sticky notes in four colours
                    + Image       reference images (PNG/JPEG/WebP, kept in the project)
-                   📌 Pin        ties a note to a persona or another card with a string
-                   ✎ Sketch      draw over the board (also shown in the Studio)
+                   📌 Pin        drag the pin onto a persona or card to pin a note or
+                                 image there (a string shows the tie). Or tap the pin
+                                 and choose from the banner (keyboard: Enter, choose,
+                                 Enter; Escape cancels). Tapping elsewhere cancels and
+                                 says so. Each note and image card says what it does
+                                 for the manga:
+                                   pinned to a persona   "Used in N panels": a note
+                                     joins that persona's description in the scene's
+                                     AI prompts; an image becomes their reference
+                                     picture for the scene's AI panels (before any
+                                     earlier AI panel of them)
+                                   unpinned              "Private, not used in panels"
+                                   pinned to a card/note "Pinned to a card, not used
+                                                         in panels"
+                   ✎ Sketch      draw over the board. A pen draws on the empty board
+                                 directly; mouse and touch use the Sketch toggle
+                                 (also shown in the Studio)
+                   Panels        a strip under the board draws this scene's panels as
+                                 the manga will, redrawn 300 ms after a change. If a
+                                 drawing ever takes more than 50 ms, the strip waits
+                                 for a "Preview panels" tap instead.
                  "Read into graph" reads the scene's draft text and proposes changes on
                  the net (Fig. 1d). The header renames the scene, shows the net it reads
                  (tap it for the net) and its menu deletes it (Undo brings it back).
                  Card places, notes, images and pins are stored in scene.board; what the
                  cards hold stays on the scene, so the Studio, draft and manga agree.
+                 New optional scene fields: settingLocked (true), expressions
+                 ({personaId: face}) and board.images[].link. Malformed values are
+                 dropped when a project opens; the project still opens. Projects
+                 without them render exactly as before (tests/fixtures/
+                 render-before.json), except that new boards place the second row
+                 of cards lower down. One exception: an older project whose two
+                 people already stand more than 15% apart in height gets the
+                 depth rule above.
 Fig. 1d          Update graph from text: yellow paragraphs ("Typed by the
                  author · not yet in the graph") are read; dashed nodes, edges and
                  relabels ("Unknown → Rivals") appear on the net, a dashed "G3?" on
@@ -187,7 +248,55 @@ browser. "⋯" in the Writing view sets participant and condition and exports JS
 a summary. baseline.html is the chat-driven comparison condition over the same model
 (chat + plain draft, logged the same way). See docs/STUDY-PROTOCOL.txt.
 
+STAGER: DESIGN RATIONALE
+Each change maps to a known problem or principle.
+A  Visual note feedback and the setting reason. Free-text shot words were
+   commands with nothing to show which ones work: recall, not recognition
+   (Nielsen's heuristics) and an undiscoverable command language. Showing what
+   each phrase turned into, greying out what is ignored, and offering chips gives
+   feedback across the gulf of evaluation (Norman). It also exposes a hidden
+   dependency (Green & Petre, cognitive dimensions): a word in the draft could
+   silently change the backdrop chosen on the Setting card. The setting line names
+   the word, and the lock removes the dependency when it is unwanted.
+B  Dialogue rows. Typing "Name:" prefixes allowed misspelled names that silently
+   went to someone else. A speaker picker prevents the error rather than
+   reporting it (Shneiderman's golden rules: prevent errors). The flagged row
+   explains an existing unknown name. Rows put the object (the speaker) before
+   the verb (the line).
+C  Pinning and sketching without modes. Pin mode and Sketch mode were modes that
+   changed what every tap did, and a stray tap failed silently. Dragging the pin
+   to its target is a quasimode: the mode lasts only while the user holds the
+   drag (Raskin). A tap-then-choose path stays for keyboard and touch, and
+   cancelling is announced. Pen + touch (Hinckley et al., UIST 2010): the pen
+   writes, touch manipulates. So a pen sketches on the empty board without a
+   mode, and touch and mouse keep moving things.
+D  Faces on the stage. Emotions are hard to describe in words, and the renderer
+   guessed them from words. Picking from drawn faces is recognition, not
+   description. Choosing the person first and then the action (face, or a line
+   for them) is object-before-verb again.
+E  Stage depth and the panel strip. The stage looked like direct manipulation
+   (Shneiderman) but only left/right order mattered. Up/down did nothing, so the
+   interface promised more than the system did: an interface mismatch (Neale &
+   Carroll). Height now means depth, and the stage shows the setting and the
+   people's heads. The live strip closes the loop: the drawing the arrangement
+   produces is visible next to it.
+F  Pinned items reach the AI. A pin looked meaningful but changed nothing in the
+   panels. Effect mapping (Vaithilingam et al.): each item now says whether and
+   where it is used. Pinning a note or image to a persona grounds the AI prompt in
+   the author's own material for that scene (dynamic grounding).
+G  Onion skin. As on an animator's light table, the previous scene's positions show
+   faintly under the current one. Continuity can be checked by eye and carried
+   over in one step.
+
 KNOWN LIMITS AND OPEN DESIGN QUESTIONS
+- Stager: the setting words are matched by the old patterns, unchanged, so
+  "sympathy" still picks the road and "search" the gate. The Setting card shows the
+  whole word it matched, so the cause is visible, and the lock overrides it.
+- Stager: in the Visual note, "a two-shot" is read as naming persona "A" (an old
+  quirk of reading names from title-cased text). The shot line shows "Two-shot · A"
+  so it can be spotted.
+- Stager: depth uses only the first two people of a panel. Faces apply to the
+  whole scene, not one panel.
 - Offline rules read explicit names and a small set of relationship verbs; they
   will miss or misread natural prose. Use the model for the study.
 - A net that starts inside a scene changes the graph from that point, but the scene's
