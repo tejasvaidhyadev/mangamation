@@ -8,7 +8,7 @@ import { activeNet } from "../model.js";
 import { renderPages, renderCover } from "./manga-render.js";
 import { createBook, attachEditor } from "./manga-book.js";
 import { dialogueLines, sentences } from "./writing-model.js";
-import { paragraphs, joinParagraphs, paragraphStatus, scenesByTime, sceneEnd, netName, round1 } from "./writing-model.js";
+import { paragraphs, joinParagraphs, paragraphStatus, paragraphKey, scenesByTime, sceneEnd, netName, round1 } from "./writing-model.js";
 
 export function createDraft(w) {
   const { api, st, act } = w;
@@ -53,10 +53,10 @@ export function createDraft(w) {
     const s = api.project.scenes.find((x) => x.id === sceneId);
     if (!s) return;
     s.draft = joinParagraphs(sceneTexts(sceneId));
-    const base = new Set(paragraphs(s.sync?.draft || ""));
+    const base = new Set(paragraphs(s.sync?.draft || "").map(paragraphKey));
     for (const node of list.querySelectorAll(`[data-w-scene-para="${sceneId}"]`)) {
       const t = node.querySelector(".w-para-text").textContent.trim();
-      const unsynced = t && !base.has(t);
+      const unsynced = t && !base.has(paragraphKey(t));
       node.classList.toggle("unsynced", !!unsynced);
       node.classList.toggle("synced", !unsynced);
       node.querySelector(".w-para-meta")?.toggleAttribute("hidden", !unsynced);

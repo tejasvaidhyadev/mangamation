@@ -84,10 +84,15 @@ export function sceneAt(p, t) {
 }
 
 // ------------------------------------------------------------------ draft
+/**
+ * What a paragraph says, for deciding whether it is already in the graph: edits
+ * that only touch whitespace or punctuation (fixing a comma) do not count.
+ */
+export const paragraphKey = (text) => String(text).replace(/[\s\p{P}]+/gu, "");
 /** Status for every paragraph of a scene: "synced" | "unsynced". */
 export function paragraphStatus(scene) {
-  const base = new Set(paragraphs(scene.sync?.draft || ""));
-  return paragraphs(scene.draft).map((t) => (base.has(t) ? "synced" : "unsynced"));
+  const base = new Set(paragraphs(scene.sync?.draft || "").map(paragraphKey));
+  return paragraphs(scene.draft).map((t) => (base.has(paragraphKey(t)) ? "synced" : "unsynced"));
 }
 export function paragraphTime(scene, index) {
   const n = paragraphs(scene.draft).length;

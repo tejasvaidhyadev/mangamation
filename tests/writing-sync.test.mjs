@@ -212,3 +212,20 @@ test("later sync replaces previously approved model wording, including after sav
   assert.equal(final.writing.linkedText.length, 1);
   settled(final);
 });
+
+test("fixing punctuation or spacing does not mark a paragraph as not yet in the graph", async () => {
+  const p = fresh();
+  const village = p.scenes.find(s => s.id === "village-encounter");
+  village.draft = "A arrives in the village, and meets B at the old gate!\n\nA  helps B back to their feet.";
+  assert.deepEqual(unsyncedParagraphs(p), []);
+  village.draft = "A arrives in the village and meets B at the new gate.\n\nA helps B back to their feet.";
+  assert.deepEqual(unsyncedParagraphs(p).map(x => x.index), [0], "a changed word still counts");
+  village.draft = "a arrives in the village and meets B at the old gate.\n\nA helps B back to their feet.";
+  assert.equal(unsyncedParagraphs(p).length, 1, "case is not punctuation");
+  // A punctuation-only edit is still an edit: Sync records it as the new baseline.
+  village.draft = "A arrives in the village and meets B at the old gate…\n\nA helps B back to their feet.";
+  assert.equal(syncPending(p).writing, 1);
+  const next = await synced(p);
+  assert.equal(next.scenes.find(s => s.id === "village-encounter").sync.draft, village.draft);
+  settled(next);
+});
