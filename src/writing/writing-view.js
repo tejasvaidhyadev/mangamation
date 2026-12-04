@@ -10,7 +10,7 @@ import {
   ensureWriting, graphChanges, acceptSuggestion, rejectSuggestion, regenerateText,
   unsyncedParagraphs, paragraphs, isMutual, proposalSummary, confirmProposal, discardProposal,
   setItemStatus, newPersona, netName, netsByTime, sceneAt, scenesByTime, round1,
-  contextFor, pruneWriting, sceneEnd, setParagraph, setSentence, setDialogueLine, setSceneTitle, newSceneAt, freeSlot,
+  contextFor, pruneWriting, sceneEnd, setParagraph, setSentence, setDialogueLine, setSceneTitle, newSceneAt, freeSlot, renamePersona,
 } from "./writing-model.js";
 import { escapeRe } from "./writing-rules.js";
 import { createNetView } from "./writing-net.js";
@@ -438,21 +438,8 @@ export function mountWriting(root, api) {
     if (!q) return;
     if (p.personas.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) { api.notify("Another persona already has that name."); refresh(); return; }
     const old = q.name;
-    const re = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRe(old)}(?![\\p{L}\\p{N}_])`, "gu");
     let touched = 0;
-    api.commit(() => {
-      const pp = api.project;
-      const qq = pp.personas.find((x) => x.id === id);
-      qq.name = name.slice(0, 80);
-      for (const s of pp.scenes) {
-        for (const k of ["draft", "action", "dialogue"]) if (re.test(s[k])) { s[k] = s[k].replace(re, qq.name); touched++; }
-        if (s.sync) {
-          s.sync.draft = s.sync.draft.replace(re, qq.name);
-          s.sync.names = (s.sync.names || []).map((x) => (x.id === id ? { ...x, name: qq.name } : x));
-        }
-      }
-      for (const g of pp.writing?.suggestions || []) { g.text = g.text.replace(re, qq.name); g.from = g.from.replace(re, qq.name); }
-    }, null, "Rename persona");
+    api.commit(() => { touched = renamePersona(api.project, id, name); }, null, "Rename persona");
     api.notify(touched ? `Renamed ${old} to ${name} throughout the draft.` : `Renamed ${old} to ${name}.`);
   };
   act.connect = (from, to, x, y) => {

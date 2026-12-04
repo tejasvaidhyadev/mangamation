@@ -9,7 +9,7 @@
 
 import { activeNet, copy, uid, netAt, setRelation, reconcileScenes, makeScene, clamp } from "../model.js";
 import { initializeSync } from "../sync.js";
-import { sentenceForChange, inferFromText, normLabel, mentionsName } from "./writing-rules.js";
+import { sentenceForChange, inferFromText, normLabel, mentionsName, escapeRe } from "./writing-rules.js";
 
 export const round1 = (t) => Math.round(t * 10) / 10;
 export const paragraphs = (text) => (text || "").split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean);
@@ -520,6 +520,59 @@ export function setDialogueLine(p, sceneId, index, { text, speakerId = null }) {
   else lines[index] = who ? `${who}: ${t}` : t;
   s.dialogue = lines.join("\n").slice(0, 4000);
   return true;
+}
+/**
+ * The Dialogue card's rows, read as the manga reads them: "Name: line" gives a
+ * speaker when Name is a persona's name (any case); other prefixes are flagged.
+ * Each row: { raw, speakerId, name (the prefix as typed, or null), text, unknown }.
+ */
+export function dialogueRows(p, scene) {
+  return dialogueLines(scene).map((raw) => {
+    const m = raw.match(/^([^:]{1,40}):\s*(.+)$/);
+    const name = m ? m[1].trim() : null;
+    const who = name && p.personas.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    return { raw, speakerId: who?.id || null, name, text: m ? m[2] : raw, unknown: !!name && !who };
+  });
+}
+/**
+ * Change one row. `speakerId`: a persona id, "" for no speaker, or undefined to
+ * keep the row's prefix as typed. Other rows keep their exact text. Empty text
+ * removes the row; index === rows.length adds one.
+ */
+export function setDialogueRow(p, sceneId, index, { speakerId, text }) {
+  const s = p.scenes.find((x) => x.id === sceneId);
+  if (!s) return false;
+  const rows = dialogueRows(p, s);
+  if (index < 0 || index > rows.length) return false;
+  const row = rows[index] || { name: null, text: "" };
+  const t = String(text ?? row.text).replace(/\s*\n\s*/g, " ").trim().slice(0, 1000);
+  const who = speakerId === undefined ? row.name : speakerId ? p.personas.find((x) => x.id === speakerId)?.name : null;
+  const lines = rows.map((r) => r.raw);
+  if (!t) lines.splice(index, 1);
+  else lines[index] = who ? `${who}: ${t}` : t;
+  s.dialogue = lines.join("\n").slice(0, 4000);
+  return true;
+}
+/**
+ * Rename a persona and every mention of the old name in scene text, dialogue
+ * ("Name:" prefixes included), sync baselines and pending suggestions.
+ * Returns how many fields changed. (One undo step when called inside a commit.)
+ */
+export function renamePersona(p, id, name) {
+  const q = p.personas.find((x) => x.id === id);
+  if (!q) return 0;
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRe(q.name)}(?![\\p{L}\\p{N}_])`, "gu");
+  q.name = String(name).slice(0, 80);
+  let touched = 0;
+  for (const s of p.scenes) {
+    for (const k of ["draft", "action", "dialogue"]) if (re.test(s[k])) { s[k] = s[k].replace(re, q.name); touched++; }
+    if (s.sync) {
+      s.sync.draft = s.sync.draft.replace(re, q.name);
+      s.sync.names = (s.sync.names || []).map((x) => (x.id === id ? { ...x, name: q.name } : x));
+    }
+  }
+  for (const g of p.writing?.suggestions || []) { g.text = g.text.replace(re, q.name); g.from = g.from.replace(re, q.name); }
+  return touched;
 }
 export function setSceneTitle(p, sceneId, title) {
   const s = p.scenes.find((x) => x.id === sceneId);

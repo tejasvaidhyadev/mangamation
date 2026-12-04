@@ -245,3 +245,43 @@ test("the stager board keeps notes, images and pins, and survives validation", a
   assert.equal(validateProject(p, { restoreSuggestions: true }).scenes.find((x) => x.id === s.id).board, undefined, "a malformed board is dropped, the project still opens");
   ensureBoard(s);
 });
+
+// ------------------------------------------------------------------ stager: dialogue rows
+import { dialogueRows, setDialogueRow, renamePersona, dialogueLines } from "../src/writing/writing-model.js";
+import { chapterBeats as beatsOf } from "../src/writing/manga-render.js";
+
+test("dialogue rows round-trip the stored text; editing one row leaves the others as typed", () => {
+  const p = figureOneProject();
+  const s = p.scenes.find((x) => x.id === "village-encounter");
+  s.dialogue = "b:  Thank you.\nRinn: Who are you?\nJust a line.";
+  const rows = dialogueRows(p, s);
+  assert.deepEqual(rows.map((r) => [r.speakerId, r.name, r.text, r.unknown]), [
+    ["pb", "b", "Thank you.", false], [null, "Rinn", "Who are you?", true], [null, null, "Just a line.", false]]);
+  setDialogueRow(p, s.id, 2, { text: "Just one line." });
+  assert.equal(s.dialogue, "b:  Thank you.\nRinn: Who are you?\nJust one line.", "untouched rows keep their exact text");
+  setDialogueRow(p, s.id, 1, { speakerId: "pa", text: "Who are you?" });
+  assert.equal(dialogueLines(s)[1], "A: Who are you?", "picking a speaker fixes an unknown name");
+  setDialogueRow(p, s.id, 1, { speakerId: "", text: "Who are you?" });
+  assert.equal(dialogueLines(s)[1], "Who are you?", "no speaker drops the prefix");
+  setDialogueRow(p, s.id, 3, { speakerId: "pb", text: "Let’s go." });
+  setDialogueRow(p, s.id, 0, { text: "" });
+  assert.deepEqual(dialogueLines(s), ["Who are you?", "Just one line.", "B: Let’s go."]);
+});
+
+test("an unknown speaker is flagged; the manga gives its line to the first on stage (unchanged)", () => {
+  const p = figureOneProject();
+  const s = p.scenes.find((x) => x.id === "departure");
+  s.dialogue = "Rinn: Over here!";
+  assert.equal(dialogueRows(p, s)[0].unknown, true);
+  const line = beatsOf(p).flatMap((b) => b.dialogue).find((d) => d.text === "Over here!");
+  assert.equal(line.speakerId, "pa", "A stands left-most on the Departure stage");
+});
+
+test("renaming a persona updates Name: prefixes in dialogue in the same step", () => {
+  const p = figureOneProject();
+  const s = p.scenes.find((x) => x.id === "village-encounter");
+  assert.match(s.dialogue, /^B: /);
+  renamePersona(p, "pb", "Rin");
+  assert.match(s.dialogue, /^Rin: Thank you/);
+  assert.equal(dialogueRows(p, s)[0].speakerId, "pb");
+});

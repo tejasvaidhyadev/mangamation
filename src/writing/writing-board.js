@@ -13,7 +13,7 @@ import { lookOf, palette, toneDefs, bust, setting as drawSetting } from "./manga
 import { explainShots, SHOT_LABELS, settingReason, chapterBeats } from "./manga-render.js";
 import {
   isMutual, netName, round1, sceneEnd, ensureBoard, addBoardNote, addBoardImage, writeActionIntoDraft,
-  NOTE_COLORS, nodeLabel, pruneWriting, BOARD_CARDS, cardPos,
+  NOTE_COLORS, nodeLabel, pruneWriting, BOARD_CARDS, cardPos, dialogueRows, setDialogueRow,
 } from "./writing-model.js";
 
 const NOTE_FILL = { yellow: "#fff3a6", pink: "#ffd9e3", blue: "#d8ecff", green: "#dcf5d3" };
@@ -257,6 +257,61 @@ export function createBoard(w) {
       } }, label)));
     return [seen, chips];
   }
+  // ---------------------------------------------------------------- dialogue rows
+  // scene.dialogue stays "Name: line" text; the card shows it as rows with a
+  // speaker picker, and flags a name that matches no persona.
+  const dialogueToggle = () => el("button", { type: "button", class: "w-scene-link w-dlg-toggle", "aria-pressed": String(!!st.dialogueAsText), onclick: () => { st.dialogueAsText = !st.dialogueAsText; cards.get("dialogue")?.removeAttribute("data-sig"); render(); } }, st.dialogueAsText ? "Edit as rows" : "Edit as text");
+  /** Open an empty row (saved once it has words) and focus it. */
+  w.addDialogueLine = (speakerId) => {
+    const s = scene();
+    if (!s) return;
+    st.dialogueAsText = false;
+    st.newDialogue = { sceneId: s.id, speakerId: speakerId || "" };
+    cards.get("dialogue")?.removeAttribute("data-sig");
+    render();
+    requestAnimationFrame(() => cards.get("dialogue")?.querySelector(".w-dlg-row.new .w-dlg-text")?.focus());
+  };
+  function dialogueBody(s) {
+    const p = api.project;
+    const name = (id) => p.personas.find((x) => x.id === id)?.name || "?";
+    const rows = dialogueRows(p, s);
+    const list = el("div", { class: "w-dlg", role: "list", "aria-label": "Dialogue lines" });
+    rows.forEach((r, i) => {
+      const ids = [...new Set([...s.cast, r.speakerId].filter(Boolean))];
+      const pick = el("select", { class: "w-dlg-who", "aria-label": `Speaker of line ${i + 1}` },
+        el("option", { value: "", selected: !r.speakerId && !r.unknown }, "Auto (first on stage)"),
+        r.unknown ? el("option", { value: "?", selected: true, disabled: true }, `“${r.name}” (unknown)`) : null,
+        ...ids.map((id) => el("option", { value: id, selected: id === r.speakerId }, name(id) + (s.cast.includes(id) ? "" : " (not in scene)"))));
+      const text = el("input", { class: "w-dlg-text", value: r.text, maxlength: 1000, "aria-label": `Line ${i + 1}`, placeholder: "What is said" });
+      pick.addEventListener("change", () => inScene((sc, pp) => setDialogueRow(pp, sc.id, i, { speakerId: pick.value, text: text.value }), "Change speaker"));
+      text.addEventListener("change", () => inScene((sc, pp) => setDialogueRow(pp, sc.id, i, { text: text.value }), text.value.trim() ? "Edit dialogue line" : "Delete dialogue line"));
+      text.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); text.blur(); } });
+      const del = el("button", { type: "button", class: "w-x", "aria-label": `Delete line ${i + 1}`, onclick: () => inScene((sc, pp) => setDialogueRow(pp, sc.id, i, { text: "" }), "Delete dialogue line") }, "×");
+      list.append(el("div", { class: "w-dlg-row" + (r.unknown ? " warn" : ""), role: "listitem" }, pick, text, del,
+        r.unknown ? el("p", { class: "w-dlg-flag", role: "note" }, `Unknown speaker “${r.name}”: the manga gives this line to the first person on stage. Pick who says it.`) : null));
+    });
+    const fresh = st.newDialogue?.sceneId === s.id ? st.newDialogue : null;
+    if (fresh) {
+      const pick = el("select", { class: "w-dlg-who", "aria-label": "Speaker of the new line" },
+        el("option", { value: "", selected: !fresh.speakerId }, "Auto (first on stage)"),
+        ...s.cast.map((id) => el("option", { value: id, selected: id === fresh.speakerId }, name(id))));
+      const text = el("input", { class: "w-dlg-text", maxlength: 1000, "aria-label": "New line", placeholder: `What ${fresh.speakerId ? name(fresh.speakerId) : "someone"} says` });
+      pick.addEventListener("change", () => { fresh.speakerId = pick.value; });
+      const save = () => {
+        if (st.newDialogue !== fresh) return;
+        st.newDialogue = null;
+        if (text.value.trim()) inScene((sc, pp) => setDialogueRow(pp, sc.id, rows.length, { speakerId: pick.value, text: text.value }), "Add dialogue line");
+        else { cards.get("dialogue")?.removeAttribute("data-sig"); render(); }
+      };
+      text.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); text.blur(); } if (e.key === "Escape") { text.value = ""; text.blur(); } });
+      text.addEventListener("blur", () => setTimeout(() => { if (!list.contains(document.activeElement)) save(); }, 0));
+      pick.addEventListener("blur", () => setTimeout(() => { if (!list.contains(document.activeElement)) save(); }, 0));
+      list.append(el("div", { class: "w-dlg-row new", role: "listitem" }, pick, text));
+    }
+    if (!rows.length && !fresh) list.append(el("p", { class: "w-hint" }, "No lines yet."));
+    const add = el("button", { type: "button", class: "w-btn w-small", onclick: () => w.addDialogueLine(s.cast[0] || "") }, "+ Line");
+    return [list, el("div", { class: "w-row w-dlg-foot" }, add, dialogueToggle())];
+  }
   function noteBody(n) {
     const ta = el("textarea", { class: "w-card-text", rows: 3, maxlength: 2000, placeholder: "A detail that belongs to this scene…" });
     ta.value = n.text;
@@ -306,7 +361,8 @@ export function createBoard(w) {
     if (k === "stage") return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name)]);
     if (k === "background") return JSON.stringify([s.background, s.settingLocked === true, s.notes, s.draft]);
     if (k === "notes") return JSON.stringify([s.notes || "", p.personas.map((q) => q.name)]);
-    if (["action", "dialogue"].includes(k)) return s[k] || "";
+    if (k === "dialogue") return JSON.stringify([s.dialogue || "", !!st.dialogueAsText, st.newDialogue?.sceneId === s.id, s.cast, p.personas.map((q) => [q.id, q.name])]);
+    if (k === "action") return s[k] || "";
     if (k.startsWith("note:")) return JSON.stringify([spec.item.text, spec.item.color, spec.item.link]);
     return JSON.stringify([spec.item.asset, spec.item.caption, !!p.assets?.[spec.item.asset]]);
   }
@@ -321,7 +377,7 @@ export function createBoard(w) {
     else if (k === "stage") body = stageBody(s);
     else if (k === "background") body = settingBody(s);
     else if (k === "action") body = textBody("action", s, "What happens in this scene?", 4);
-    else if (k === "dialogue") body = textBody("dialogue", s, "One line per balloon, e.g. B: Let’s go.", 3);
+    else if (k === "dialogue") body = st.dialogueAsText ? [...textBody("dialogue", s, "One line per balloon, e.g. B: Let’s go.", 3), dialogueToggle()] : dialogueBody(s);
     else if (k === "notes") body = textBody("notes", s, "A shot or a detail for the panels, e.g. close-up of hands", 2);
     else if (kind === "note") body = noteBody(spec.item);
     else body = imageBody(spec.item);
