@@ -271,3 +271,49 @@ Browser checks (headless Chrome on the built file, 1400x1000; console errors: no
   card shows the placeholder photo and its card says 4 panels.
 Not tested: a live OpenAI request (no key was used), a real photo from a camera,
 npm run dev, a screen reader, real touch.
+
+INTEGRATION — integration/demo (test-story + sync-preview + local-tools)
+Branch integration/demo from main 9589e3f; --no-ff merges: feature/test-story
+(5de5a64), feature/sync-preview (daa7d4b), feature/local-tools (f42d346).
+Backup tags backup/2026-12-05/<branch> mark every branch before the merges.
+Automated: npm run check passes; npm test 156/156; npm run build verified
+(763 KiB, single file).
+Decisions made in the merge:
+- Badges, Sync (n) and the Manga tab's status line share one count
+  (writing-plan dry runs, w.plans.pending). Punctuation-only and deletion-only
+  edits are silent everywhere. w.pendingChanges and w.unsyncedCount are gone.
+  Tests: a comma edit and a deleted sentence leave all three at Up to date;
+  working out the counts never changes the project.
+- The local OpenAI key route runs only in npm run dev. npm start (vite preview)
+  and the HTML file never receive a key. openai.txt and *.key are gitignored.
+Key checks:
+- git log --all -- openai.txt: empty. The key appears in no git object.
+- dist: no key-shaped string (sk- followed by 20+ characters). The only "sk-"
+  text is the input placeholder "sk-…" and "dusk-panel" ids. The key file's
+  key is not in dist.
+- With MANGAMATION_OPENAI_KEY_FILE set: vite preview answers /__local/openai-key
+  with the app page and no key; vite dev answers with the key; a request from
+  another origin gets 404.
+Smoke test (headless Chrome, built app from vite preview with no key file;
+window.fetch for openai.com faked before load; console errors: none):
+1. Open test story → Manga: "✓ Up to date with your draft", Sync, 0 badges,
+   26 panels (Scroll).
+2. A sentence in Strangers on the forest road rewritten: Sync (1), 1 badge,
+   "1 paragraph isn't in the graph yet" on the Manga tab, panels redrawn.
+   Pressing the badge logs badge_clicked.
+3. Hover Sync: tooltip "Text → graph: 1 paragraph in 1 scene · Offline rules",
+   2 paragraphs outlined. Sync → review → Apply: Sync, 0 badges, Manga
+   "✓ Up to date".
+4. Stager on all six scenes: visual notes read as shots (e.g. "Close-up of Hina
+   in shadow → Close-up · in shadow · Hina"), dialogue speakers per line, Mei
+   "sad" in the teahouse, the station's "✓ Background photo". The Close-up chip
+   appended to the note; Hina's face set to smiling; a speaker changed. Draw
+   this panel (dummy key, faked OpenAI): one images/generations request.
+5. Study log export: manga_tab_opened {status, scenes}, badge_clicked,
+   preview_shown, sync_opened, sync_applied, ai_draw_started {count, scope:
+   panel, backgroundPhoto(s)}. The export summary does not count
+   manga_tab_opened or ai_draw_started (it predates them).
+6. Undo ×6 brings the original text back and everything to Up to date; Redo ×6
+   brings back the synced state.
+Not tested: a live OpenAI request on purpose, npm run dev in a browser, a
+screen reader, real touch.
