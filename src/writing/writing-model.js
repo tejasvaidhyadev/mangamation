@@ -691,7 +691,7 @@ export const BOARD_NOTES_MAX = 60, BOARD_IMAGES_MAX = 20, LIBRARY_MAX = 200;
 export function addBoardNote(scene, { x = 30, y = 40, text = "", color = "yellow", kind = "note", url, fromLibrary = false } = {}) {
   const b = ensureBoard(scene);
   if (b.notes.length >= BOARD_NOTES_MAX) throw new Error(`A scene board holds up to ${BOARD_NOTES_MAX} notes.`);
-  const n = { id: uid("note"), text: String(text).slice(0, 2000), x: clamp(x, 0, 95), y: clamp(y, 0, 95), color: NOTE_COLORS.includes(color) ? color : "yellow", link: null };
+  const n = { id: uid("note"), text: String(text).slice(0, 2000), x: clamp(x, -100000, 100000), y: clamp(y, -100000, 100000), color: NOTE_COLORS.includes(color) ? color : "yellow", link: null };
   // older notes have no kind; only the new kinds store one, so old boards stay byte-for-byte the same
   if (kind !== "note" && NOTE_KINDS.includes(kind)) n.kind = kind;
   if (kind === "link" && okUrl(url)) n.url = url;
@@ -731,7 +731,7 @@ export function classifyText(raw) {
 export function addDropped(p, scene, { texts = [], assets = [] }, { x = 30, y = 30 } = {}) {
   const b = ensureBoard(scene);
   let added = 0, skipped = 0, step = 0;
-  const at = () => ({ x: clamp(x + step * 3, 0, 95), y: clamp(y + step * 3, 0, 95) });
+  const at = () => ({ x: clamp(x + step * 3, -100000, 100000), y: clamp(y + step * 3, -100000, 100000) });
   for (const asset of assets) {
     if (b.images.length >= BOARD_IMAGES_MAX) { skipped++; continue; }
     try { addBoardImage(scene, addArtwork(p, asset), { ...at(), caption: String(asset.name || "").replace(/\.\w+$/, "").slice(0, 300) }); }
@@ -750,7 +750,7 @@ export function addDropped(p, scene, { texts = [], assets = [] }, { x = 30, y = 
 export function addBoardImage(scene, asset, { x = 30, y = 40, caption = "" } = {}) {
   const b = ensureBoard(scene);
   if (b.images.length >= 20) throw new Error("A scene board holds up to 20 images.");
-  const img = { id: uid("img"), asset, caption: caption.slice(0, 300), x: clamp(x, 0, 95), y: clamp(y, 0, 95) };
+  const img = { id: uid("img"), asset, caption: caption.slice(0, 300), x: clamp(x, -100000, 100000), y: clamp(y, -100000, 100000) };
   b.images.push(img);
   return img;
 }

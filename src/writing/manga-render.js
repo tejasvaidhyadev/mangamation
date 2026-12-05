@@ -3,6 +3,9 @@
 // dialogue); each beat picks a shot from what the text says, and beats are packed
 // into pages read right to left. Personas are drawn from their single definition.
 
+import { panelGroups } from "./panel-count.js";
+import { resolveSceneReferences } from "./scene-references.js";
+import { sceneSettingText } from "./scene-board-context.js";
 import { activeNet } from "../model.js";
 import { scenery } from "../art.js";
 import { paragraphs, scenesByTime, sentences } from "./writing-model.js";
@@ -175,20 +178,23 @@ export function chapterBeats(project) {
   for (const scene of scenesByTime(project)) {
     const net = activeNet(project, scene.start);
     const villains = villainsOf(project, activeNet(project, scene.start + scene.duration - 0.01));
-    const cast = scene.cast.length ? scene.cast : net.personaIds.slice(0, 2);
+    const cast = scene.cast;
+    // With no selected cast, only a name actually authored from this graph can
+    // introduce a person. Merely existing in the graph never puts them on stage.
+    const sourceProject = cast.length ? project : { ...project, personas: project.personas.filter(person => net.personaIds.includes(person.id)) };
     const order = [...cast].sort((a, b) => (scene.placements.find((v) => v.id === a)?.x ?? 50) - (scene.placements.find((v) => v.id === b)?.x ?? 50));
     const paras = paragraphs(scene.draft);
     const shots = parseShots(scene.notes);
-    const lines = parseDialogue(scene.dialogue, project);
+    const lines = parseDialogue(scene.dialogue, sourceProject);
     const assigned = new Map();
     // a shot from the visual note goes to the paragraph that shares its words, else in order
     const free = [];
     let shadowNote = false;
     for (const shot of shots) {
       if (!shot.kind) { shadowNote ||= shot.shadow; continue; }
-      shot.who = mentionedIn(project, shot.text.replace(/\b\w/g, (c) => c.toUpperCase())).filter((id) => project.personas.some((p) => p.id === id));
+      shot.who = mentionedIn(sourceProject, shot.text.replace(/\b\w/g, (c) => c.toUpperCase()));
       const words = shot.text.split(/\W+/).filter((w) => w.length > 3 && !/close|shot|then|wide|two/.test(w));
-      const i = paras.findIndex((t, k) => !assigned.has(k) && (words.some((w) => t.toLowerCase().includes(w)) || shot.who.some((id) => mentionedIn(project, t).includes(id))));
+      const i = paras.findIndex((t, k) => !assigned.has(k) && (words.some((w) => t.toLowerCase().includes(w)) || shot.who.some((id) => mentionedIn(sourceProject, t).includes(id))));
       if (i >= 0) assigned.set(i, shot);
       else free.push(shot);
     }
@@ -209,6 +215,21 @@ export function chapterBeats(project) {
       const castIds = kind === "close" ? [sp] : [sp, listener];
       return { sceneId: scene.id, kind, text: "", source: "", paraIndex: i, sentence: k, cast: castIds.filter(Boolean), setting: settingFor(scene, ""), emotions: {}, shadow: false, sfx: "", dialogue: [] };
     };
+    // A deliberate shot also applies to a paragraph consisting only of speech.
+    // Without one, the usual talking-panel rhythm stays exactly the same.
+    const dialogueShot = (beat, shot, speaker) => {
+      if (!shot?.kind) return beat;
+      const castIds = [...new Set([...(shot.who || []), speaker, ...beat.cast, ...order].filter(Boolean))];
+      beat.kind = shot.kind === "wide" ? "establish" : shot.kind;
+      beat.cast = castIds.slice(0, beat.kind === "close" ? 1 : 2);
+      if (beat.kind === "ots" && beat.cast.length < 2) beat.kind = "two";
+      if (shot.shadow) beat.shadow = true;
+      if (beat.kind === "two" && /\b(wide|full|long)\b/.test(shot.text)) {
+        beat.wide = true;
+        beat.explicitWide = true;
+      }
+      return beat;
+    };
     paras.forEach((para, i) => {
       // one panel per sentence: manga shows one moment at a time
       sentences(para).forEach((source, k) => {
@@ -221,7 +242,7 @@ export function chapterBeats(project) {
             const candidates = [...new Set([...recent, ...order])];
             // untagged speech right after the same person spoke in this paragraph is still them
             const carry = !speech.who && !/\b(she|he)\b/i.test(source.replace(QUOTE, " ")) && lastPara === i ? lastSpeaker : null;
-            const speakerId = (li >= 0 && lines[li].speakerId) || said[0]?.speakerId || carry || resolveSpeaker(project, speech.who, source, candidates, lastSpeaker);
+            const speakerId = (li >= 0 && lines[li].speakerId) || said[0]?.speakerId || carry || resolveSpeaker(sourceProject, speech.who, source, candidates, lastSpeaker);
             said.push({ speakerId, text: q, para: i, sentence: k });
             if (speakerId) { lastSpeaker = speakerId; lastPara = i; }
           }
@@ -230,7 +251,7 @@ export function chapterBeats(project) {
           // only speech: into the last panel of this paragraph if it shows the speaker and has room, else a talking panel
           const sp = said[0].speakerId;
           const last = sceneBeats.at(-1);
-          const host = last && last.paraIndex === i && last.dialogue.length + said.length <= 2 && ["close", "two", "ots", "hands"].includes(last.kind) && (!sp || last.cast.includes(sp) || last.kind === "hands") ? last : talkingBeat(sp, i, k);
+          const host = last && last.paraIndex === i && last.dialogue.length + said.length <= 2 && ["close", "two", "ots", "hands"].includes(last.kind) && (!sp || last.cast.includes(sp) || last.kind === "hands") ? last : dialogueShot(talkingBeat(sp, i, k), k === 0 ? assigned.get(i) : null, sp);
           if (host !== last) sceneBeats.push(host);
           host.dialogue.push(...said.map((d) => ({ speakerId: d.speakerId, text: d.text, para: d.para, sentence: d.sentence })));
           const em = emotionsFor(project, source, host.cast, { villains });
@@ -239,11 +260,11 @@ export function chapterBeats(project) {
           return;
         }
         const text = speech ? speech.rest : source;
-        let ids = mentionedIn(project, source.replace(QUOTE, " "));
+        let ids = mentionedIn(sourceProject, source.replace(QUOTE, " "));
         for (const d of said) if (d.speakerId && !ids.includes(d.speakerId)) ids.push(d.speakerId);
         if (!ids.length && /^(she|he|his|her)\b/i.test(text)) {
           // "She recognizes the red scarf." — the person last spoken of
-          const who = resolveSpeaker(project, null, text, [...new Set([...recent, ...order])], null);
+          const who = resolveSpeaker(sourceProject, null, text, [...new Set([...recent, ...order])], null);
           if (who) ids = [who];
         }
         if (ids.length === 1 && /\b(him|her|them)\b/i.test(text.replace(/^(she|he)\b/i, "")) && others(ids[0]).length) ids.push(others(ids[0])[0]);
@@ -308,7 +329,7 @@ export function chapterBeats(project) {
       host ||= [...sceneBeats].reverse().find((b) => talks(b) && b.cast.includes(speaker) && b.dialogue.length < 1);
       if (!host) {
         const other = order.find((id) => id !== speaker);
-        host = { sceneId: scene.id, kind: other ? "two" : "close", text: "", cast: other ? order.filter((id) => [speaker, other].includes(id)) : [speaker], setting: settingFor(scene, ""), emotions: {}, shadow: false, sfx: "", dialogue: [] };
+        host = { sceneId: scene.id, kind: other ? "two" : "close", text: "", cast: other ? order.filter((id) => [speaker, other].includes(id)) : [speaker].filter(Boolean), setting: settingFor(scene, ""), emotions: {}, shadow: false, sfx: "", dialogue: [] };
         sceneBeats.push(host);
       }
       if (host.kind === "ots" && host.cast[1] === speaker && !host.dialogue.length) host.cast.reverse(); // the speaker faces the camera
@@ -318,6 +339,9 @@ export function chapterBeats(project) {
       if (RE.positive.test(line.text)) for (const id of host.cast) if (id !== speaker && (host.emotions[id] || "neutral") === "neutral") host.emotions[id] = "smile";
       if (/!$/.test(line.text) && !villains.has(speaker) && host.emotions[speaker] === "neutral") host.emotions[speaker] = "determined";
     }
+    // An unnamed voice or a shot note without any character must not create a
+    // generic face in built-in drawings or the image request.
+    for (const beat of sceneBeats) if (!beat.cast.length) beat.kind = "setting";
     if (sceneBeats.length) sceneBeats[0].sceneTitle = scene.title;
     for (const b of sceneBeats) for (const id of b.cast) b.emotions[id] ??= "neutral";
     // a face chosen on the stage wins over the one read from the words
@@ -338,7 +362,7 @@ export function chapterBeats(project) {
   beats.forEach((b, i) => {
     const before = beats[i - 1];
     const wideBefore = before && before.sceneId === b.sceneId && (before.wide || ["establish", "setting", "away"].includes(before.kind));
-    if (b.kind === "two" && !b.dialogue.length) b.wide = !wideBefore && twoCount % 2 === 0;
+    if (b.kind === "two" && !b.dialogue.length && !b.explicitWide) b.wide = !wideBefore && twoCount % 2 === 0;
     if (b.kind === "two") b.variant = twoCount++ % 3;
   });
   // consecutive close-ups of one person change angle, so the page doesn't repeat itself
@@ -347,7 +371,54 @@ export function chapterBeats(project) {
     if (b.kind === "close") { run = prev?.kind === "close" && prev.cast[0] === b.cast[0] ? run + 1 : 0; b.variant = run; }
     prev = b;
   }
-  return beats;
+  // Assign identities before filtering. Equal passages in one scene are still
+  // separate panels; removing one must not renumber the remaining occurrences.
+  const fitted = [];
+  for (const scene of scenesByTime(project)) {
+    const authored = beats.filter(beat => beat.sceneId === scene.id);
+    const groups = panelGroups(authored, scene);
+    const cast = scene.cast;
+    groups.forEach((group, index) => {
+      if (group.length === 1) { fitted.push(group[0]); return; }
+      if (group.length > 1) {
+        const first = group[0];
+        const visual = ["reveal", "action", "hands", "ots"].map(kind => group.find(beat => beat.kind === kind)).find(Boolean) || first;
+        fitted.push({ ...visual, sceneTitle: first.sceneTitle, segments: group.map(({ sceneTitle, ...beat }) => beat),
+          text: group.map(beat => beat.text).filter(Boolean).join(" "),
+          source: group.map(beat => beat.source || beat.text || "").join("\n"),
+          dialogue: group.flatMap(beat => beat.dialogue),
+          cast: [...new Set(group.flatMap(beat => beat.cast))],
+          emotions: Object.assign({}, ...group.map(beat => beat.emotions)) });
+        return;
+      }
+      const previous = fitted.at(-1)?.sceneId === scene.id ? fitted.at(-1) : authored[0];
+      fitted.push({ sceneId: scene.id, kind: cast.length > 1 ? "two" : cast.length ? "close" : "setting",
+        text: "", source: `Silent visual beat ${index + 1}`, visualOnly: true, visualIndex: index + 1,
+        cast: [...cast], setting: settingFor(scene, ""), emotions: { ...(previous?.emotions || {}) },
+        dialogue: [], shadow: false, sfx: "", variant: index % 3 });
+    });
+  }
+  for (const beat of fitted) {
+    const scene = project.scenes.find(item => item.id === beat.sceneId);
+    const front = nearer(scene, beat.cast[0], beat.cast[1]);
+    if (front) beat.front = front;
+  }
+  const occurrences = new Map();
+  const deleted = new Map(project.scenes.map(s => [s.id, new Set(s.deletedPanelKeys || [])]));
+  const titles = new Map(project.scenes.map(s => [s.id, s.title]));
+  const visibleScenes = new Set();
+  return fitted.filter(b => {
+    const base = beatKey(b), identity = `${b.sceneId}:${base}`;
+    const occurrence = occurrences.get(identity) || 0;
+    occurrences.set(identity, occurrence + 1);
+    b.key = occurrence ? `${base}x${occurrence.toString(36).padStart(7, "0")}` : base;
+    if (deleted.get(b.sceneId)?.has(b.key)) return false;
+    if (!visibleScenes.has(b.sceneId)) {
+      b.sceneTitle = titles.get(b.sceneId);
+      visibleScenes.add(b.sceneId);
+    }
+    return true;
+  });
 }
 
 // ------------------------------------------------------------------ page composition (manga)
@@ -655,7 +726,7 @@ function panelArt(ctx, f, beat, W, H, S, seed) {
     beat.cast.forEach((id, i) => { heads[id] = { x: S.x + S.w * (beat.cast.length > 1 ? (i ? 0.72 : 0.3) : 0.5), y: S.y + S.h * (beat.kind === "close" ? 0.45 : 0.4) }; });
     return { svg: out.join(""), heads };
   }
-  const scenic = beat.kind === "two" && beat.wide && S.h > 220 && S.w > 220;
+  const scenic = beat.kind === "two" && beat.wide && (beat.explicitWide || (S.h > 220 && S.w > 220));
   if (beat.kind === "establish" || beat.kind === "setting" || scenic) {
     out.push(backdrop(beat, W, H, f, seed));
     const ids = beat.kind === "setting" ? [] : beat.cast.slice(0, 3);
@@ -778,12 +849,71 @@ function panelArt(ctx, f, beat, W, H, S, seed) {
   return { svg: out.join(""), heads };
 }
 
+/** Measure every grouped caption/balloon before fitting, including padding and tails. */
+export function groupedLetteringLayout(beat, width, height, fs = { cap: 14, bal: 14, title: 11 }) {
+  const blocks = [], pad = 8, usable = Math.max(40, width - pad * 2);
+  let y = pad;
+  if (beat.sceneTitle) {
+    const h = fs.title + 9;
+    blocks.push({ kind: "title", text: beat.sceneTitle, x: pad, y, w: usable, h });
+    y += h + 8;
+  }
+  for (const part of beat.segments || [beat]) {
+    if (part.text) {
+      const probe = caption(part.text, 0, 0, usable, { size: fs.cap, maxLines: Infinity });
+      const chars = Math.max(10, Math.floor((usable - 24) / (fs.cap * 0.5)));
+      const w = Math.max(probe.w, ...wrap(part.text, chars, Infinity).map(line => line.length * fs.cap * 0.5 + 24));
+      blocks.push({ kind: "caption", part, x: pad, y, w, h: probe.h });
+      y += probe.h + 8;
+    }
+    for (const line of part.dialogue) {
+      const maxChars = Math.max(4, Math.floor((usable - fs.bal * 2.1) / (fs.bal * 0.68)));
+      const probe = balloon(line.text, 0, 0, 0, 0, { size: fs.bal, maxChars, maxLines: Infinity });
+      const w = probe.rx * 2, h = probe.ry * 2 + 32;
+      blocks.push({ kind: "dialogue", part, line, x: pad, y, w, h, rx: probe.rx, ry: probe.ry, maxChars });
+      y += h + 8;
+    }
+  }
+  const contentWidth = Math.max(width, ...blocks.map(block => block.x + block.w + pad));
+  const contentHeight = y;
+  return { blocks, width: contentWidth, height: contentHeight,
+    scale: Math.min(1, width / contentWidth, height / Math.max(1, contentHeight)) };
+}
+
+function groupedLetters(ctx, beat, S) {
+  const layout = groupedLetteringLayout(beat, S.w, S.h, ctx.fs);
+  const editable = (svg, attrs) => svg.replace("<g>", `<g class="m-edit" ${attrs}>`);
+  const out = layout.blocks.map(block => {
+    const x = ctx.rtl ? layout.width - block.x - block.w : block.x;
+    const { y, part, line } = block;
+    if (block.kind === "title") return `<g class="m-edit" data-edit="title" data-scene="${esc(beat.sceneId)}"><rect x="${x}" y="${y}" width="${block.w}" height="${block.h}" rx="2" fill="${INK}"/><text x="${x+block.w/2}" y="${y+ctx.fs.title+1.5}" text-anchor="middle" textLength="${Math.max(10,block.w-18)}" lengthAdjust="spacingAndGlyphs" font-family="${FONT}" font-weight="700" font-size="${ctx.fs.title}" fill="#fff">${esc(block.text.toUpperCase())}</text></g>`;
+    if (block.kind === "caption") return editable(caption(part.text, x, y, block.w, { size: ctx.fs.cap, maxLines: Infinity }).svg,
+      `data-edit="para" data-scene="${esc(beat.sceneId)}" data-index="${part.paraIndex ?? -1}"${part.sentence !== undefined ? ` data-sentence="${part.sentence}"` : ""}`);
+    const cx = x + block.rx, cy = y + block.ry;
+    const svg = balloon(line.text, cx, cy, cx + (ctx.rtl ? -8 : 8), y + block.ry * 2 + 20,
+      { size: ctx.fs.bal, maxChars: block.maxChars, maxLines: Infinity }).svg;
+    return editable(svg, line.para !== undefined
+      ? `data-edit="para" data-from="speech" data-scene="${esc(beat.sceneId)}" data-index="${line.para}"${line.sentence !== undefined ? ` data-sentence="${line.sentence}"` : ""}`
+      : `data-edit="line" data-scene="${esc(beat.sceneId)}" data-index="${line.lineIndex}" data-speaker="${esc(line.speakerId || "")}"`);
+  }).join("");
+  const x = ctx.rtl ? S.x + S.w - layout.width * layout.scale : S.x;
+  return `<g class="m-grouped-lettering" transform="translate(${x} ${S.y}) scale(${layout.scale})">${out}</g>`;
+}
+
 /**
  * Lettering for one panel, in the panel's space. Read right to left: the scene's
  * place tag and narration sit in the first corner, balloons follow toward the
  * other side and may break the panel's top edge, as in printed manga.
  */
 function panelLetters(ctx, beat, S, heads, { breakFrame = true } = {}) {
+  if (beat.segments?.length) return groupedLetters(ctx, beat, S);
+  const availableChars = Math.max(10, Math.floor((S.w - 40) / (ctx.fs.cap * 0.5)));
+  const longCaption = beat.text && wrap(beat.text, availableChars, Infinity).length > 8;
+  const longDialogue = beat.dialogue.some(line => wrap(line.text, 22, Infinity).length > 9);
+  // One long sentence can overflow just as a grouped passage can. Preserve the
+  // normal short-panel style, but use measured fitting before anything is cut.
+  if (longCaption || longDialogue || groupedLetteringLayout(beat, S.w, S.h, ctx.fs).height > S.h)
+    return groupedLetters(ctx, beat, S);
   const out = [];
   const pad = 8;
   const fs = ctx.fs;
@@ -850,9 +980,10 @@ export function beatKey(b) {
 function attachArtwork(project, beats, { art = true } = {}) {
   for (const b of beats) {
     const scene = project.scenes.find((s) => s.id === b.sceneId);
-    b.key = beatKey(b);
+    b.key ||= beatKey(b);
     // AI artwork drawn for this panel in the Writing view
-    const ai = art && scene?.mangaArt?.[b.key];
+    const images = scene?.mangaArt || {};
+    const ai = art && (Object.hasOwn(images, b.key) ? images[b.key] : images[beatKey(b)]);
     if (ai && project.assets?.[ai]) { b.artwork = project.assets[ai].data; b.ai = true; continue; }
     // Reuse artwork from an older project for the same passage (not art drawn for
     // text that has since changed: that stays with the old wording).
@@ -874,7 +1005,7 @@ function drawCells(ctx, f, cells, prefix, live) {
     const local = c.pts.map(([x, y]) => [x - bb.x, y - bb.y]);
     const seed = `${c.beat.sceneId}:${c.beat.text}:${n}`;
     const drawn = panelArt(ctx, f, c.beat, bb.w, bb.h, S, seed);
-    const g = `<g data-beat="${esc(c.beat.key || "")}" transform="translate(${bb.x.toFixed(1)} ${bb.y.toFixed(1)})"><clipPath id="${cid}"><path d="${path(local)}"/></clipPath>${c.inset ? `<path d="${path(local)}" fill="#fff" stroke="#fff" stroke-width="12" stroke-linejoin="round"/>` : ""}<g clip-path="url(#${cid})">${drawn.svg}</g><path d="${path(local)}" fill="none" stroke="${INK}" stroke-width="${c.inset ? 2.6 : 2.8}" stroke-linejoin="round"/></g>`;
+    const g = `<g data-beat="${esc(c.beat.key || "")}" data-scene="${esc(c.beat.sceneId)}" transform="translate(${bb.x.toFixed(1)} ${bb.y.toFixed(1)})"><clipPath id="${cid}"><path d="${path(local)}"/></clipPath>${c.inset ? `<path d="${path(local)}" fill="#fff" stroke="#fff" stroke-width="12" stroke-linejoin="round"/>` : ""}<g clip-path="url(#${cid})">${drawn.svg}</g><path d="${path(local)}" fill="none" stroke="${INK}" stroke-width="${c.inset ? 2.6 : 2.8}" stroke-linejoin="round"/></g>`;
     (c.inset ? insets : art).push(g);
     const lt = panelLetters(ctx, c.beat, S, drawn.heads, { breakFrame: !c.bleed && !c.inset });
     letters.push(`<g transform="translate(${bb.x.toFixed(1)} ${bb.y.toFixed(1)})">${lt}</g>`);
@@ -976,10 +1107,12 @@ export function placeDetails(scene) {
 export function referenceFor(project, plan, item) {
   if (!item?.main) return null;
   const scene = project.scenes.find((s) => s.id === item.sceneId);
-  const pinned = pinnedTo(scene, item.main).images.find((i) => project.assets?.[i.asset]);
-  if (pinned) return project.assets[pinned.asset].data;
+  const resolved = resolveSceneReferences(project, scene);
+  const design = resolved.characters.find(character => character.personaId === item.main);
+  if (design) return design.data;
+  if (resolved.assignments.some(image => image.kind === "ambiguous" && image.personaId === item.main)) return null;
   for (const x of plan) {
-    if (x.key === item.key) break;
+    if (x.key === item.key && x.sceneId === item.sceneId) break;
     const asset = project.scenes.find((s) => s.id === x.sceneId)?.mangaArt?.[x.key];
     if (asset && x.cast.includes(item.main) && project.assets?.[asset]) return project.assets[asset].data;
   }
@@ -1005,18 +1138,22 @@ export function renderScenePanels(project, sceneId, { rtl = true, prefix = "sv" 
     return { key: b.key, kind: b.kind, label, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}"><defs>${toneDefs(id)}</defs><rect width="${w}" height="${h}" fill="#fff"/>${drawCells(ctx, f, cells, id, { x0: 0, y0: 0, x1: w, y1: h })}</svg>` };
   });
 }
-/** A cover for the book view: title, chapter and the cast, drawn from their definitions. */
-export function renderCover(project) {
+function coverCast(project) {
+  const villains = villainsOf(project, project.nets.reduce((a, n) => (n.time > (a?.time ?? -1) ? n : a), null));
+  const storyCast = [...new Set([...scenesByTime(project).flatMap(scene => scene.cast), ...chapterBeats(project).flatMap(beat => beat.cast)])];
+  return [...storyCast.filter(pid => !villains.has(pid)), ...storyCast.filter(pid => villains.has(pid))].slice(0, 4);
+}
+
+/** Generated cover art stays beneath editable title/chapter lettering. */
+export function renderCover(project, { art = true } = {}) {
   const { w, h } = PAGE;
   const id = "mcover";
   const f = palette(id);
   const ctx = personaCtx(project, { rtl: true, fs: { cap: 16, bal: 15, title: 13 } });
-  const first = scenesByTime(project)[0];
-  const net = activeNet(project, first?.start ?? 0);
   const villains = villainsOf(project, project.nets.reduce((a, n) => (n.time > (a?.time ?? -1) ? n : a), null));
-  const leads = [...new Set([...(first?.cast || []), ...net.personaIds])].filter((pid) => !villains.has(pid));
-  const others = project.personas.map((x) => x.id).filter((pid) => !leads.includes(pid));
-  const cast = [...leads, ...others].slice(0, 4);
+  const cast = coverCast(project);
+  const saved = art && project.assets?.[project.mangaCover]?.data;
+  const coverImage = saved && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(saved) ? saved : null;
   const villain = cast.find((pid) => villains.has(pid));
   const heroes = cast.filter((pid) => pid !== villain).slice(0, 3);
   const spots = [
@@ -1032,15 +1169,17 @@ export function renderCover(project) {
   const title = (project.title || "Untitled story").replace(/^Mangamation\s*[—-]\s*/, "");
   const lines = title.length > 16 ? title.split(/\s+/).reduce((acc, word) => { const last = acc.at(-1); if (last && (last + " " + word).length <= 16) acc[acc.length - 1] = last + " " + word; else acc.push(word); return acc; }, []) : [title];
   const big = Math.min(70, 560 / Math.max(...lines.map((l) => l.length)) * 1.45);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="Cover: ${esc(title)}"><defs>${toneDefs(id)}<linearGradient id="${id}-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#d9d9d9"/></linearGradient></defs>
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="Cover: ${esc(title)}" data-beat="cover" data-scene=""><defs>${toneDefs(id)}<linearGradient id="${id}-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#d9d9d9"/></linearGradient></defs>
+${coverImage ? `<image class="m-generated-cover" href="${esc(coverImage)}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice"/>` : `
 <rect width="${w}" height="${h}" fill="url(#${id}-sky)"/>
 <g opacity=".35">${focusLines(w, h, "cover:" + title, { inner: 0.2, dense: 0.8 })}</g>
 <rect y="${h * 0.62}" width="${w}" height="${h * 0.38}" fill="url(#${id}-dots-light)" opacity=".7"/>
-${ordered.join("")}
+${ordered.join("")}`}
+<g class="m-edit" data-edit="storytitle">
 <rect width="${w}" height="${30 + lines.length * big * 1.05}" fill="${INK}"/>
-${lines.map((l, i) => `<text x="${w / 2}" y="${18 + big * 0.92 + i * big * 1.05}" text-anchor="middle" font-family="Impact,'Arial Black',${FONT}" font-size="${big}" letter-spacing="1" fill="#fff">${esc(l.toUpperCase())}</text>`).join("")}
+${lines.map((l, i) => `<text x="${w / 2}" y="${18 + big * 0.92 + i * big * 1.05}" text-anchor="middle" font-family="Impact,'Arial Black',${FONT}" font-size="${big}" letter-spacing="1" fill="#fff">${esc(l.toUpperCase())}</text>`).join("")}</g>
 <g class="m-edit" data-edit="booktitle"><rect x="${w - 210}" y="${42 + lines.length * big * 1.05}" width="190" height="34" fill="#fff" stroke="${INK}" stroke-width="2.5"/><text x="${w - 115}" y="${65 + lines.length * big * 1.05}" text-anchor="middle" font-family="${FONT}" font-weight="700" font-size="17" fill="${INK}">${esc((project.subtitle || "Chapter 1").split("·")[0].trim().toUpperCase())}</text></g>
-<rect y="${h - 46}" width="${w}" height="46" fill="#fff" stroke="${INK}" stroke-width="2"/><text x="20" y="${h - 17}" font-family="${FONT}" font-weight="700" font-size="15" letter-spacing="3" fill="${INK}">MANGAMATION</text><text x="${w - 20}" y="${h - 17}" text-anchor="end" font-family="Georgia,serif" font-size="13" fill="#444">${esc(project.personas.slice(0, 4).map((x) => x.name).join(" · "))}</text>
+<rect y="${h - 46}" width="${w}" height="46" fill="#fff" stroke="${INK}" stroke-width="2"/><text x="20" y="${h - 17}" font-family="${FONT}" font-weight="700" font-size="15" letter-spacing="3" fill="${INK}">MANGAMATION</text><text x="${w - 20}" y="${h - 17}" text-anchor="end" font-family="Georgia,serif" font-size="13" fill="#444">${esc(cast.map(pid => project.personas.find(person => person.id === pid)?.name).filter(Boolean).join(" · "))}</text>
 <rect x="1.5" y="1.5" width="${w - 3}" height="${h - 3}" fill="none" stroke="${INK}" stroke-width="3"/></svg>`;
 }
 export { rng };
@@ -1087,7 +1226,7 @@ export function artPlan(project, { rtl = true } = {}) {
         away: `Wide shot from behind: ${list || "two travellers"} walking away along ${place}.`,
         hands: `Close-up of two hands reaching for each other${list ? ` (${list})` : ""}, sleeves visible, focus lines behind.`,
         close: `Close-up of ${names[0] || "the character"}: face and shoulders, ${feel(b.cast[0])}${b.shadow ? ", face in deep shadow" : ""}.`,
-        two: `Medium shot of ${list} facing each other${b.cast[1] ? `; ${names[0]} with ${feel(b.cast[0])}, ${names[1]} with ${feel(b.cast[1])}` : ""}${b.front ? `; ${name(b.front)} nearer the camera, ${name(b.cast.slice(0, 2).find((id) => id !== b.front))} further back` : ""}.`,
+        two: `${b.explicitWide ? "Wide full-body shot" : "Medium shot"} of ${list} facing each other${b.cast[1] ? `; ${names[0]} with ${feel(b.cast[0])}, ${names[1]} with ${feel(b.cast[1])}` : ""}${b.front ? `; ${name(b.front)} nearer the camera, ${name(b.cast.slice(0, 2).find((id) => id !== b.front))} further back` : ""}.`,
         ots: b.front
           ? (([fc, sh]) => `Over-the-shoulder shot from behind ${name(sh)}, looking at ${name(fc)}, who has ${feel(fc)}.`)(shoulderPair(b, b.cast, null))
           : `Over-the-shoulder shot from behind ${names[1] || "the listener"}, looking at ${names[0] || "the speaker"}, who has ${feel(b.cast[0])}.`,
@@ -1102,12 +1241,12 @@ export function artPlan(project, { rtl = true } = {}) {
         const pinned = pinnedTo(scene, id).notes;
         return p ? `- ${p.name}${p.role ? ` (${p.role})` : ""}: ${(p.description || "").trim()} Look: ${HAIR[lk.hair]}, ${TONE[lk.hairTone]} hair${lk.scarf ? ", a scarf" : ""}${lk.coat ? ", a coat" : ""}${lk.glasses ? ", glasses" : ""}.${pinned.length ? ` In this scene: ${pinned.join(" ")}` : ""}`.replace(/\s+/g, " ") : "";
       }).filter(Boolean);
-      const moment = [b.text || "", ...b.dialogue.map((d) => `${name(d.speakerId)} says “${d.text}” (do not draw any words).`)].filter(Boolean).join(" ");
+      const moment = (b.segments || [b]).flatMap(part => [part.text || "", ...part.dialogue.map((d) => `${name(d.speakerId)} says “${d.text}” (do not draw any words).`)]).filter(Boolean).join(" ");
       const prompt = [
         "Black-and-white Japanese manga panel at the quality of a published weekly manga: confident clean ink lines with varied line weight, screentone shading, hatching, solid blacks, expressive anime-style faces.",
         "Draw no text at all: no letters, no speech balloons, no captions, no sound effects, no signature, no panel border; the art fills the whole image edge to edge.",
         `Shot: ${shot}`,
-        moment ? `Moment: ${moment}` : "",
+        moment ? `Moment: ${moment}` : b.visualOnly ? `Moment: Silent visual panel ${b.visualIndex} in this scene. Show a quiet staging or environmental detail in continuity; do not repeat action or add dialogue. Scene context: ${(scene.draft || scene.action || scene.notes || "").slice(0, 700)}` : "",
         `Setting: ${place}.${(() => { const d = placeDetails(scene); return d.length ? ` Details: ${d.join(" ").replace(/\s+/g, " ")}` : ""; })()}`,
         people.length ? `Characters (keep these designs exactly the same in every panel):\n${people.join("\n")}` : "",
         `Leave calm space near the top ${rtl ? "right" : "left"} for lettering.`,
@@ -1116,4 +1255,31 @@ export function artPlan(project, { rtl = true } = {}) {
     }
   }
   return out;
+}
+
+/** The cover is a separate image, never one of a scene's duration-driven panels.
+ * Build it last so it can reuse character identities drawn in this same run. */
+export function mangaBuildPlan(project, options = { rtl: false }) {
+  const panels = artPlan(project, options), scenes = scenesByTime(project);
+  if (!scenes.length) return panels;
+  const cast = coverCast(project);
+  const characters = cast.map(id => project.personas.find(person => person.id === id)).filter(Boolean);
+  const first = scenes[0];
+  const place = resolveSceneReferences(project, first).setting || first.settingDescription?.trim()
+    ? sceneSettingText(project, first) : PLACES[settingFor(first, "")] || PLACES.road;
+  const prompt = [
+    "A polished black-and-white Japanese manga book cover, portrait composition, confident clean ink, screentone shading, hatching and solid blacks. One continuous illustration, not a page of panels.",
+    "Draw no text, letters, logo, captions, balloons, signature or border. Leave calm negative space in the top quarter for the editable book title, and a small quiet area near the bottom.",
+    `Book: ${project.title || "Untitled story"}. Chapter: ${project.subtitle || "Chapter 1"}.`,
+    characters.length ? `Show only these ${characters.length} story characters in a cohesive cover composition: ${characters.map(person => person.name).join(", ")}. Preserve their identities from attached drawings or story panels.` : "No characters are selected. Make an atmospheric environmental cover with no people.",
+    ...characters.map(person => `Character ${person.name}${person.role ? ` (${person.role})` : ""}: ${person.description || "Use the supplied visual reference when available."}`),
+    `Opening setting: ${place}.`,
+    "Story premise (scene titles and opening sentences, for cover atmosphere rather than literal sequential panels):",
+    ...scenes.map(scene => `${scene.title}: ${sentences(scene.draft || scene.action || "")[0] || "A quiet visual scene."}`),
+  ].join("\n");
+  const data = project.assets?.[project.mangaCover]?.data;
+  const sourceContext = JSON.stringify([project.title, project.subtitle, scenes.map(scene => [scene.id, scene.title, scene.cast, scene.draft, scene.action, scene.dialogue, scene.notes, scene.background, scene.settingDescription, scene.deletedPanelKeys])]);
+  return [...panels, { sceneId: null, key: "cover", kind: "cover", label: "Book cover", cast, main: cast[0] || null,
+    size: "1024x1536", prompt, sourceContext, referenceSceneIds: scenes.map(scene => scene.id),
+    hasArt: !!(data && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data)) }];
 }

@@ -130,7 +130,7 @@ test("one scene can be rebuilt without touching any other panel", () => {
   s.panels[0].caption = "A custom caption";
   s.panels = buildPanels(p, s);
   assert.deepEqual(p.scenes[0], other);
-  assert.equal(s.panels.length, 5);
+  assert.equal(s.panels.length, Math.ceil(s.duration));
   assert.ok(s.panels[0].caption.includes("Aiko reaches down"));
   assert.notEqual(s.panels[0].caption, "A custom caption");
 });
@@ -156,7 +156,7 @@ test("invalid project imports reject unsafe geometry and broken references", () 
     (p) => (p.scenes[0].track = 1.5),
     (p) => (p.scenes[0].cards.action = ["x", 4]),
     (p) => (p.scenes[0].panels[0].motion = "evil"),
-    (p) => (p.scenes[0].strokes = [[[999, 0]]]),
+    (p) => (p.scenes[0].strokes = [[[100001, 0]]]),
   ];
   for (const mutate of cases) {
     const p = exampleProject();

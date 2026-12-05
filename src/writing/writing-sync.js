@@ -3,19 +3,25 @@
 import { activeNet, copy, validateProject } from "../model.js";
 import { initializeSync, refreshPanels, relationStatements } from "../sync.js";
 import {
-  ensureWriting, initializeNetBase, paragraphs, paragraphTime,
+  ensureWriting, initializeNetBase, paragraphs, paragraphTime, graphChanges, unsyncedParagraphs,
   scenesOfNet, pairKey, isMutual, inferWithRules, buildProposal,
   confirmProposal, settleChange, describeChange, nameOf,
   diffAgainst, markParagraphsSynced, paragraphStatus, paragraphKey, sentences,
 } from "./writing-model.js";
 import { inferFromText, normLabel, sentenceForChange, escapeRe } from "./writing-rules.js";
-import { planWritingUpdate, planGraphUpdate } from "./writing-plan.js";
+import { initializeSyncTimeline, settleSyncTimeline, syncTimelineChanges } from "./sync-timeline.js";
+import { planWritingUpdate, planGraphUpdate, planDirectionalUpdate } from "./writing-plan.js";
+import { sceneActionChanged } from "./sync-direction.js";
+import { sceneGraphSource, settleSyncContext, syncContextChanges } from "./sync-context.js";
 
 const signature = (r) => !r || r.operation === "remove" ? "" :
   `${normLabel(r.label)}:${isMutual(r.label) ? pairKey(r.from, r.to) : `${r.from}>${r.to}`}`;
 const samePair = (a, b) => a.from && b.from && pairKey(a.from, a.to) === pairKey(b.from, b.to);
 const hasName = (s, name) => new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRe(name)}(?![\\p{L}\\p{N}_])`, "iu").test(s);
 const sentenceParts = (text) => text.split(/(?<=[.!?])\s+|\n+/).map(s => s.trim()).filter(Boolean);
+
+const writingChanged = (scene) => scene.draft !== scene.sync?.draft ||
+  (scene.sync?.dialogue !== undefined && scene.dialogue !== scene.sync.dialogue);
 
 // Only rewrite explicit relationship statements. Prose about the same people
 // (or a dialogue line that mentions a relationship) is not a replacement target.
@@ -51,7 +57,18 @@ export function syncPending(p, plans = {}) {
   const writing = plans.writing || planWritingUpdate(p);
   const graph = plans.graph || planGraphUpdate(p);
   const edited = new Set([...graph.scenes.map((s) => s.sceneId), ...graph.editedOnly]).size;
-  return { graph: writing.length, paragraphs: graph.passages.length, writing: edited, count: writing.length + graph.passages.length };
+  const timeline = syncTimelineChanges(p);
+  const actions = p.scenes.filter(sceneActionChanged).length;
+  const covered = new Set([...syncTimelineChanges(p).sceneIds, ...p.scenes.filter(sceneActionChanged).map(s => s.id),
+    ...scenesForChanges(p, writing.map(item => item.change)).map(s => s.id)]);
+  const context = syncContextChanges(p).filter(id => !covered.has(id)).length;
+  const deletions = graph.editedOnly.filter(id => {
+    const scene = p.scenes.find(s => s.id === id);
+    return paragraphKey(scene.draft) !== paragraphKey(scene.sync?.draft || "") ||
+      (scene.sync?.dialogue !== undefined && scene.dialogue !== scene.sync.dialogue);
+  }).length;
+  return { graph: writing.length + timeline.count + actions + context, paragraphs: graph.passages.length, writing: edited,
+    count: writing.length + timeline.count + actions + context + graph.passages.length + deletions };
 }
 
 /**
@@ -64,11 +81,46 @@ export function mangaStatus(p, plans) {
   const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
   const parts = [];
   if (n.paragraphs) parts.push(`${plural(n.paragraphs, "paragraph isn’t", "paragraphs aren’t")} in the graph yet`);
+  if (!n.paragraphs && n.writing && n.count) parts.push(`${plural(n.writing, "scene has", "scenes have")} writing changes awaiting Sync`);
   if (n.graph) parts.push(`${plural(n.graph, "graph change isn’t", "graph changes aren’t")} in the draft`);
   return { pending: parts.length > 0, parts, text: parts.length ? parts.join(" · ") : "Up to date with your draft" };
 }
 
-export async function prepareSync(project, { infer, suggest } = {}) {
+function reorderedParagraphs(scene) {
+  const before = paragraphs(scene.sync?.draft || "");
+  const after = paragraphs(scene.draft);
+  const counts = (list) => {
+    const result = new Map();
+    for (const text of list) result.set(text, (result.get(text) || 0) + 1);
+    return result;
+  };
+  const oldCounts = counts(before), newCounts = counts(after);
+  const shared = new Map([...oldCounts].filter(([text]) => newCounts.has(text)));
+  if (shared.size < 2) return false;
+  const required = [...shared].reduce((sum, [text, n]) => sum + Math.min(n, newCounts.get(text)), 0);
+  const oldItems = before.filter(text => shared.has(text));
+  const newItems = after.filter(text => shared.has(text));
+  // One-row longest-common-subsequence calculation. If all shared occurrences
+  // fit in an order-preserving match, only additions/deletions occurred.
+  const row = new Uint32Array(newItems.length + 1);
+  for (const text of oldItems) {
+    let diagonal = 0;
+    for (let j = 1; j <= newItems.length; j++) {
+      const above = row[j];
+      row[j] = text === newItems[j - 1] ? diagonal + 1 : Math.max(above, row[j - 1]);
+      diagonal = above;
+    }
+    if (row[newItems.length] === required) return false;
+  }
+  return true;
+}
+
+export async function prepareSync(project, { infer, suggest, direction, revise, signal } = {}) {
+  if (direction !== undefined) {
+    if (!["graph", "writing"].includes(direction)) throw new Error("Choose graph or writing as the Sync source.");
+    return prepareDirectionalSync(project, { infer, revise, direction, signal });
+  }
+  const fingerprint = syncFingerprint(project);
   const source = copy(project);
   initializeSync(source);
   ensureWriting(source);
@@ -127,8 +179,129 @@ export async function prepareSync(project, { infer, suggest } = {}) {
     text: texts?.[i] || previousSuggestions.find(s => s.netId === c.netId && s.key === c.key)?.text ||
       sentenceForChange(nameOf(source), c),
   }));
-  return { source, fingerprint: syncFingerprint(project), graph, edits, conflicts,
+  return { source, fingerprint, graph, edits, conflicts,
     warnings: [...new Set(warnings)], usedModel, previousSuggestions };
+}
+
+// A changed net may begin midway through a scene. Include every scene that
+// overlaps its active interval, rather than only the first scene using the net.
+function scenesForChanges(p, changes) {
+  const ids = new Set(changes.map(c => c.netId));
+  return p.scenes.filter(scene => ids.has(activeNet(p, scene.start).id) ||
+    p.nets.some(net => ids.has(net.id) && net.time > scene.start && net.time < scene.start + scene.duration));
+}
+
+function checkRevisions(response, sceneIds) {
+  const seen = new Set();
+  if (!Array.isArray(response?.scenes) || response.scenes.length !== sceneIds.length)
+    throw new Error("AI did not return every scene in this Sync. Nothing was applied.");
+  for (const scene of response.scenes) {
+    if (!scene || !sceneIds.includes(scene.id) || seen.has(scene.id) ||
+      [scene.draft, scene.dialogue].some(text => typeof text !== "string" || text.length > 20000 ||
+        /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text)))
+      throw new Error("AI returned an invalid scene revision. Nothing was applied.");
+    seen.add(scene.id);
+  }
+  return response.scenes;
+}
+
+async function prepareDirectionalSync(project, { infer, revise, direction, signal }) {
+  const checkCancelled = () => { if (signal?.aborted) throw new Error("Sync cancelled. Nothing was applied."); };
+  checkCancelled();
+  if (typeof revise !== "function" || (direction === "writing" && typeof infer !== "function"))
+    throw new Error("Connect OpenAI to sync the story with natural prose.");
+  const fingerprint = syncFingerprint(project);
+  const source = copy(project);
+  initializeSync(source);
+  initializeSyncTimeline(source);
+  const w = ensureWriting(source);
+  w.suggestions = [];
+  w.proposal = null;
+  const changes = graphChanges(source);
+  const graphScenes = scenesForChanges(source, changes);
+  const graphSceneIds = new Set([...graphScenes.map(s => s.id), ...syncTimelineChanges(source).sceneIds,
+    ...syncContextChanges(source),
+    ...source.scenes.filter(sceneActionChanged).map(s => s.id)]);
+  const targetIds = new Set(planDirectionalUpdate(source, { direction }).sceneIds);
+  const targetScenes = source.scenes.filter(s => targetIds.has(s.id)).sort((a, b) => a.start - b.start || a.track - b.track);
+  const sceneIds = targetScenes.map(s => s.id);
+  // Concurrent edits in an affected scene deserve review, but the selected
+  // source already resolves them. No second source choice is required.
+  const conflicts = targetScenes.filter(s => writingChanged(s) && graphSceneIds.has(s.id))
+    .map(s => ({ key: s.id, sceneId: s.id, direction }));
+  const next = copy(source);
+  const edits = [];
+  const graphEdits = [];
+  // Reordering prose does not move existing graph points. Directional Sync
+  // follows the source automatically; the review can explain this timing rule.
+  const timingReviews = source.scenes.filter(reorderedParagraphs)
+    .map(({ id, title }) => ({ sceneId: id, title }));
+  if (direction === "writing") {
+    const unsynced = unsyncedParagraphs(source);
+    const passages = targetScenes.flatMap(scene => {
+      // Inspect the complete text for a conflicting graph interval: otherwise
+      // an unchanged sentence could lose to a new, contradictory graph edit.
+      const draft = graphSceneIds.has(scene.id) || reorderedParagraphs(scene)
+        ? paragraphs(scene.draft).map((text, index) => ({ sceneId: scene.id, index, text, time: paragraphTime(scene, index) }))
+        : unsynced.filter(para => para.sceneId === scene.id);
+      const dialogueChanged = scene.sync?.dialogue !== undefined && scene.dialogue !== scene.sync.dialogue;
+      const dialogue = scene.dialogue.trim() && (dialogueChanged || graphSceneIds.has(scene.id))
+        ? [{ sceneId: scene.id, index: -1, text: scene.dialogue, time: scene.start, field: "dialogue" }] : [];
+      return [...draft, ...dialogue];
+    }).sort((a, b) => a.time - b.time);
+    const resolvedPairs = new Set();
+    for (const para of passages) {
+      // Model failures abort the whole plan. Falling back to keyword rules here
+      // would silently change the meaning of the author's selected source.
+      checkCancelled();
+      const inferred = await infer(copy(next), [para], para.time);
+      checkCancelled();
+      if (!Array.isArray(inferred?.newPersonas) || !Array.isArray(inferred?.relations))
+        throw new Error("AI returned an invalid graph update. Nothing was applied.");
+      const baseNet = activeNet(source, para.time);
+      edits.push({ para, inferred: copy(inferred), netId: baseNet.id });
+      const conflicts = inferred.relations.filter(r => changes.some(c => c.netId === baseNet.id &&
+        (samePair(c, r) || (c.type === "persona_removed" && [r.from, r.to].includes(c.personaId)))) &&
+        !resolvedPairs.has(`${baseNet.id}:${pairKey(r.from, r.to)}`));
+      for (const r of conflicts) resolvedPairs.add(`${baseNet.id}:${pairKey(r.from, r.to)}`);
+      // Replace a conflicting graph edit at its own time, but let subsequent
+      // relationship developments and unrelated changes keep their story time.
+      const groups = conflicts.length ? [
+        { time: baseNet.time, relations: conflicts },
+        { time: para.time, relations: inferred.relations.filter(r => !conflicts.includes(r)) },
+      ] : [{ time: para.time, relations: inferred.relations }];
+      let newPersonas = inferred.newPersonas;
+      for (const group of groups) {
+        if (!group.relations.length && !newPersonas.length) continue;
+        const mapped = remapInference(next, { newPersonas, relations: group.relations });
+        const proposal = buildProposal(next, { paras: [para], time: group.time, inferred: mapped, source: "openai" });
+        if (!proposal) continue;
+        next.writing.proposal = proposal;
+        const net = confirmProposal(next);
+        graphEdits.push({ sceneId: para.sceneId, netId: net.id, time: net.time, items: copy(proposal.items) });
+        // Keep the name mappings for later groups; remapInference reuses the
+        // persona minted by the first group rather than creating a duplicate.
+        newPersonas = inferred.newPersonas;
+      }
+    }
+  }
+  checkCancelled();
+  let revisions = [];
+  if (sceneIds.length) revisions = checkRevisions(await revise(copy(next), {
+    direction, changes: direction === "graph" ? copy(changes) : [], sceneIds: [...sceneIds],
+  }), sceneIds);
+  checkCancelled();
+  const textEdits = [];
+  for (const revision of revisions) {
+    const scene = next.scenes.find(s => s.id === revision.id);
+    if (scene.draft !== revision.draft || scene.dialogue !== revision.dialogue) textEdits.push(scene.id);
+    scene.draft = revision.draft;
+    scene.dialogue = revision.dialogue;
+  }
+  next.writing.syncDirection = direction;
+  const result = finishSync(next, source, graphEdits, textEdits, changes);
+  return { source, fingerprint, direction, graph: changes, edits, conflicts, timingReviews,
+    warnings: [], usedModel: sceneIds.length > 0, result };
 }
 
 function remapInference(p, inferred) {
@@ -215,6 +388,16 @@ export function writeGraphChange(p, original, change) {
 }
 
 export function applySyncPlan(plan, resolutions = {}) {
+  if (plan.direction) {
+    if (!["graph", "writing"].includes(plan.direction) || !plan.result)
+      throw new Error("This Sync review is incomplete. Please sync again.");
+    // Applying a review never performs another model request or generates new
+    // graph IDs. The caller can commit this complete copy as one undo operation.
+    const result = copy(plan.result);
+    result.project = validateProject(result.project, { restoreSuggestions: true });
+    return result;
+  }
+
   for (const conflict of plan.conflicts)
     if (!["writing", "graph"].includes(resolutions[conflict.key]))
       throw new Error("Choose which version to keep for each conflicting relationship.");
@@ -262,6 +445,7 @@ export function applySyncPlan(plan, resolutions = {}) {
     w.netBase[net.id] = { relations: copy(net.relations), personaIds: [...net.personaIds] };
   w.linkedText = w.linkedText.filter(link => next.nets.some(n => n.id === link.netId) &&
     next.scenes.some(s => s.id === link.sceneId && s.draft.includes(link.text))).slice(-500);
+  settleDerivedContext(next, plan.source);
   validateProject(next, { restoreSuggestions: true });
   const affectedScenes = next.scenes.filter(s => !graphEdits.some(e => e.sceneId === s.id) &&
     JSON.stringify(activeNet(plan.source, s.start).relations) !== JSON.stringify(activeNet(next, s.start).relations)).map(s => s.title);
@@ -280,6 +464,11 @@ export function applySyncPlan(plan, resolutions = {}) {
  * author chooses in the Sync review.
  */
 export function applyOneWay(plan, direction) {
+  if (plan.direction) {
+    if (plan.direction !== (direction === "text" ? "writing" : direction))
+      throw new Error("The Sync source changed. Prepare the selected direction again.");
+    return applySyncPlan(plan);
+  }
   if (plan.conflicts.length)
     throw new Error("Both sides changed the same relationship. Choose which version to keep in Sync.");
   const next = copy(plan.source);
@@ -322,8 +511,47 @@ export function applyOneWay(plan, direction) {
     }
   }
   for (const scene of next.scenes) refreshPanels(next, scene);
+  // In the legacy one-way path, graph context created from the draft is already
+  // verbalized. Preserve any independently pending authored scene guidance.
+  settleDerivedContext(next, plan.source);
   w.linkedText = w.linkedText.filter(link => next.nets.some(n => n.id === link.netId) &&
     next.scenes.some(s => s.id === link.sceneId && s.draft.includes(link.text))).slice(-500);
   validateProject(next, { restoreSuggestions: true });
   return { project: next, graphEdits, textEdits: [...textEdits] };
+}
+
+function settleDerivedContext(next, source) {
+  const pendingContext = new Set(syncContextChanges(source));
+  for (const scene of next.scenes) if (!pendingContext.has(scene.id))
+    scene.sync.graphSource = sceneGraphSource(next, scene);
+}
+
+function finishSync(next, source, graphEdits, textEdits, changes) {
+  const w = ensureWriting(next);
+  w.suggestions = [];
+  w.proposal = null;
+  // A reviewed draft deletion is not a request to delete graph relationships.
+  // Refresh exact baselines, so a second Sync cannot echo generated text back.
+  for (const scene of next.scenes) {
+    scene.sync.draft = scene.draft;
+    scene.sync.dialogue = scene.dialogue;
+    scene.sync.action = scene.action || "";
+    const net = activeNet(next, scene.start);
+    scene.sync.relations = copy(net.relations);
+    scene.sync.personaIds = [...net.personaIds];
+    scene.sync.netId = net.id;
+    scene.sync.names = next.personas.map(({ id, name }) => ({ id, name }));
+    refreshPanels(next, scene);
+  }
+  for (const net of next.nets) if (!scenesOfNet(next, net).length)
+    w.netBase[net.id] = { relations: copy(net.relations), personaIds: [...net.personaIds] };
+  w.linkedText = w.linkedText.filter(link => next.nets.some(n => n.id === link.netId) &&
+    next.scenes.some(s => s.id === link.sceneId && s.draft.includes(link.text))).slice(-500);
+  settleSyncTimeline(next);
+  settleSyncContext(next);
+  const project = validateProject(next, { restoreSuggestions: true });
+  const affectedScenes = next.scenes.filter(s => !graphEdits.some(e => e.sceneId === s.id) &&
+    JSON.stringify(activeNet(source, s.start).relations) !== JSON.stringify(activeNet(next, s.start).relations)).map(s => s.title);
+  return { project, graphEdits, textEdits, affectedScenes,
+    changes: changes.map(c => describeChange(source, c)) };
 }

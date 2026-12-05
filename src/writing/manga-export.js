@@ -3,10 +3,10 @@ import { renderPages, renderCover } from "./manga-render.js";
 
 /** Export the same pages shown in the Writing workspace, including approved artwork. */
 export function mangaHTML(project) {
-  const pages = renderPages(project);
+  const pages = renderPages(project, { rtl: false });
   if (!pages.length)
-    throw new Error("Write a scene before exporting manga pages.");
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+    throw new Error(project.scenes.length ? "Restore hidden panels before exporting manga pages." : "Add a scene before exporting manga pages.");
+  return `<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(project.title)} — Manga</title>
 <style>

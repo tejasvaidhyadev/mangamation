@@ -157,7 +157,8 @@ test("manga export contains the same current pages, escapes author text and need
   project.scenes[0].draft += "\n\nA looks up at the moon.";
   const before = structuredClone(project);
   const html = mangaHTML(project);
-  for (const page of renderPages(project)) assert.ok(html.includes(page));
+  for (const page of renderPages(project, { rtl: false })) assert.ok(html.includes(page));
+  assert.equal(mangaHTML(project, { rtl: true }), html, "legacy options cannot reverse the fixed left-to-right book export");
   assert.ok(
     html
       .replace(/<[^>]*>/g, " ")
@@ -169,7 +170,7 @@ test("manga export contains the same current pages, escapes author text and need
   assert.doesNotMatch(html, /<script|(?:src|href)="https?:/);
   assert.match(html, /window.print\(\)/);
   assert.deepEqual(project, before);
-  assert.throws(() => mangaHTML(newProject()), /Write a scene/);
+  assert.throws(() => mangaHTML(newProject()), /Add a scene/);
 });
 
 test("writing authentication failures are safe to show and do not automatically retry", async () => {

@@ -1,3 +1,134 @@
+EXPANDABLE CANVAS, RESIZING, AND GENERATED COVER — 2026-12-05
+
+- Canvas panning grows the available area without stretching saved content.
+  Signed card/sketch positions and a fixed coordinate reference survive import.
+  Notes, images, characters and the stage have resize handles; the stage moves.
+  One completed pointer gesture is one Undo operation. Optional malformed sizes
+  are discarded independently rather than losing valid notes or image pins.
+- Materials offers Choose characters, Sticky note and Add image alongside props
+  and other materials. Direct connections hide the target banner for pointer
+  use; keyboard connections still expose the target chooser.
+- Whole-book builds include a separate generated cover after the scene panels.
+  Missing/outdated and cover-only scopes include it; scene-only builds leave it
+  intact. The cover renders in preview, full screen and export with editable
+  title/chapter lettering and its own current/outdated status.
+- Cover requests reuse character identity references and the opening setting.
+  A late response cannot overwrite a changed story, another project or an
+  explicit switch to built-in art. Completed images survive failures/retries.
+- 342/342 automated tests pass. Syntax, whitespace and standalone build checks
+  pass (937 KiB). Tests include cover queues/counts, import/asset retention,
+  request context, export/cache, cancellation/retry, stale responses, layout-only
+  edits, signed sketches and delayed uploads preserving their coordinate space.
+- Browser storyboard at separate origin4181: created The Shared Umbrella with
+  Mira and Leo from the graph; added action, dialogue and visual direction;
+  three timeline units produced three panels. Materials note connected directly
+  to Mira, resized from178px to380px, and one Undo restored178px.
+- Panned beyond the old top/left bounds, drew and labelled an Umbrella handle,
+  then Fit showed both distant ink and the stage at14%. Saved content survived
+  reload. Stage keyboard resize593->613px and move-20px each undid separately.
+  Fixed toolbar overflow found by this test; the header now stays in place.
+- Build dialog showed4images (1cover+3panels), scene3, cover1, all4. Cover menu
+  and inspector carried both custom character identities and the story premise.
+  Editing the cover title updated the project header. Browser error log empty.
+- No live paid image request or physical pinch/cancel-during-drag was performed.
+  Image generation and cancellation contracts were checked with controlled
+  provider responses. The user's story on4180 was not edited during QA.
+
+STAGER EXPRESSIONS INTO WRITING — 2026-12-05
+
+- Explicit on-stage character expressions now trigger graph-to-writing Sync and
+  travel as validated persona/expression pairs. Auto carries no override; Calm
+  is explicit neutral. Existing expression-free baselines stay compatible.
+- Prose instructions weave expressions and authored events into the right scene,
+  preserve the selected direction, and keep camera instructions out of literal
+  narration. Scene board edits still wait for Sync; they make no automatic calls.
+- Custom setting captions replace stale location presets in the text request;
+  automatically assigned image captions retain the correct character name.
+- 315/315 automated tests pass; syntax, whitespace and standalone build checks
+  pass (922 KiB). Mocked provider tests cover exact assignments, scoped complete
+  prose/dialogue rewrites, Auto, invalid requests, reopening, stale results and
+  cancellation. No live paid request was made; actual wording depends on the model.
+- Browser test at separate origin 4181: new relationship example starts Up to date;
+  choosing B -> Sad changes it to Sync (1) and adds only the first scene's badge.
+  The picker explains Sync -> writing. Undo clears the face and returns Up to
+  date. Console error log empty. User story at 4180 was not edited or reloaded.
+
+DIRECT CONNECTIONS, LEFT-TO-RIGHT BOOK, AND WRITING SYNC — 2026-12-05
+
+Validation: 301/301 tests pass; syntax, diff whitespace, and standalone build
+checks pass. Final build: 920 KiB, no external scripts or styles.
+
+- Added visible handles on notes, images, and stage characters. Dragging either
+  direction and click-then-target share the same stored assignment and Undo.
+- Fixed preview, full-screen reader, and HTML export to left-to-right Book mode.
+  Narrow panes show one page; wider readers show facing pages. Layout/order
+  switches are removed. Book options retain Full screen and Restore panels.
+- Book coverage checks walk all pages forward/backward, retain bookmarks across
+  resizing, handle odd final spreads, and account for 114 panels across four
+  duration-driven scenes; deleting the last panel leaves exactly 113.
+- Separate browser test origin 4181: note-to-character drag, character-to-note
+  drag, click-to-reassign an already linked note, disconnect, and Undo all worked
+  at 41% zoom. The visible note description changed from A to B correctly.
+- Traversed all four preview pages: 2 + 3 + 4 + 5 panels = 14, with no duplicate
+  panel identities. Full screen kept the selected page, showed page 1 left of
+  page 2, and returned to the matching single-page preview. Book options showed
+  only the fixed reading mode and Full screen. Browser error log was empty.
+- Added persisted semantic comparison for character facts and authored scene
+  guidance, including assigned notes. These can trigger an AI scene rewrite
+  without a relationship-label edit. Layout changes do not trigger prose Sync.
+- Final browser check: a note-only edit in Departure changed Sync (2) to Sync
+  (3), added only that scene’s graph badge, and survived a reload. The working
+  preview at 4180 was refreshed to the new build without story edits. Its older
+  artwork now needs a rebuild for the duration-based four-panel layout; the UI
+  correctly shows one outdated image and three built-in panels. Reload clears
+  the tab-only OpenAI connection, so generation requires reconnecting the key.
+- Live paid generation is not part of this check; automated provider responses
+  exercise the rewriting contract and failure/stale-result protection.
+
+COMBINED AUTHORING — 2026-12-05
+
+Based on GitHub a04d40e, on feature/combined-authoring. Original local checkout
+is preserved separately; this work does not push or merge into GitHub main.
+
+Validation:
+- 281 automated tests pass; npm run check and git diff --check pass.
+- npm run build passes and verifies the self-contained HTML (about 913 KiB).
+- Mocked AI requests cover both Sync directions, whole-scene/dialogue rewrites,
+  action-only changes after reload, chosen-direction conflicts, cancellation,
+  stale input/project rejection, source signatures, scoped rebuild dependencies,
+  reference assignments/limits, and oversized-prompt rejection before paid work.
+- Duration controls saved panels, built-in rendering, image plans and exports:
+  one timeline unit per panel, fractions rounded up, 1–100 per scene. Explicit
+  panel deletion is the count exception. Grouping keeps authored words and edit
+  addresses; extra panels are silent. Empty casts do not invent characters.
+- Import tests preserve both prior local setting assets and latest board-image
+  assignments, review baselines, generation sources and deleted-panel choices.
+
+Visible browser checks:
+- Header More contains Projects/Export; Build manga opens generation settings.
+- Help is a 720px dialog with 15px body text, visible Close and scrolling body.
+- Stager shows Cast/Dialogue/Details/Library; character and setting upload
+  controls are visible. Existing named drawing resolves to its character.
+- Zoom button changes to 120%; Fit works. Scene menus include Change duration.
+- Separate test origin 127.0.0.1:4181: set a scene to 10 units; timeline shows
+  10 panels and Build manga's selected-scene scope requests exactly 10.
+- Preview renders all 14 panels from that test's 2+2+10 timeline into four pages.
+- Context-menu Delete removes the test scene; its Undo toast restores all data
+  and the ten-unit duration. The existing user story at 4180 was not edited.
+- Browser error log was empty during the final checks. Temporary QA tab closed.
+
+Limits of this verification:
+- No paid live OpenAI text/image request was made during this integration.
+- File decoding/upload races and reference mapping are covered by automated
+  checks; the native file chooser was not exercised in this browser pass.
+- Cursor-anchored zoom/pan coordinate math is tested; a physical trackpad pinch
+  still needs a hardware check.
+- Very dense writing in a short scene scales lettering smaller. Lengthen the
+  scene to give it more panels. Prompts beyond 8,000 characters and required
+  references beyond four images block generation with an explanation.
+
+The older entries below document earlier versions and are retained as history.
+
 WRITING-ONLY WORKSPACE — 6.7 (2026-11-21)
 
 Validation:

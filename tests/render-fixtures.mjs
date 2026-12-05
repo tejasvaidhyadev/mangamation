@@ -45,12 +45,14 @@ function variety() {
 }
 export const OLD_PROJECTS = { example: exampleProject, figureOne: figureOneProject, figureOneAfterFlow, variety };
 
+const originalKey = key => key.replace(/x[a-z0-9]{7}$/, "");
+const visual = svg => svg.replace(/ data-scene="[^"]*"(?= transform=)/g, "").replace(/data-beat="([a-z0-9]+)x[a-z0-9]{7}"/g, 'data-beat="$1"');
 const sha = (v) => createHash("sha256").update(typeof v === "string" ? v : JSON.stringify(v)).digest("hex").slice(0, 16);
 export function renderDigest(p) {
   return {
-    beats: sha(chapterBeats(p)),
-    pages: sha(renderPages(p, { rtl: true }).join("")),
-    strip: sha(renderPages(p, { layout: "strip" }).join("")),
-    prompts: sha(artPlan(p).map((x) => [x.key, x.size, x.prompt, x.label])),
+    beats: sha(chapterBeats(p).map(({ key, ...beat }) => beat)),
+    pages: sha(visual(renderPages(p, { rtl: true }).join(""))),
+    strip: sha(visual(renderPages(p, { layout: "strip" }).join(""))),
+    prompts: sha(artPlan(p).map((x) => [originalKey(x.key), x.size, x.prompt, x.label])),
   };
 }

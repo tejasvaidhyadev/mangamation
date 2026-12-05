@@ -279,8 +279,11 @@ test("stopping after 3 of 6 scenes keeps all 6: 3 written, 3 to write with their
   assert.deepEqual(empty.map((s) => s.action), outline.scenes.slice(3).map((s) => s.summary));
   const beats = chapterBeats(p);
   for (const s of empty) {
-    assert.equal(beats.filter((b) => b.sceneId === s.id).length, 0, `${s.title}: no manga panels`);
-    assert.equal(s.panels.length, 0);
+    const placeholders = beats.filter((b) => b.sceneId === s.id);
+    assert.equal(placeholders.length, Math.ceil(s.duration), `${s.title}: timeline-sized visual placeholders`);
+    assert.ok(placeholders.every(beat => beat.visualOnly && !beat.text && !beat.dialogue.length));
+    assert.equal(s.panels.length, Math.ceil(s.duration));
+    assert.ok(s.panels.every(panel => !panel.caption && !panel.dialogue));
   }
   assert.equal(mangaStatus(p).text, "Up to date with your draft", "unwritten scenes are not out of sync");
   assert.deepEqual(unwrittenScenes(p).map((s) => s.title), outline.scenes.slice(3).map((s) => s.title));

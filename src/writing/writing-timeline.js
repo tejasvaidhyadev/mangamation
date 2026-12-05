@@ -5,6 +5,7 @@
 import { el, svg } from "./writing-dom.js";
 import { reconcileScenes, activeNet } from "../model.js";
 import { netName, netsByTime, scenesByTime, sceneEnd, round1, pruneWriting } from "./writing-model.js";
+import { scenePanelCount } from "./panel-count.js";
 
 const PAD_R = 22, RULER_Y = 30, NET_Y = 62, SCENE_Y = 88, TRACK_H = 30;
 let LABEL_W = 116;
@@ -133,10 +134,11 @@ export function createTimeline(w) {
       const room = x2 - x1 - 24;
       const badgeW = sizes.reduce((a, b) => a + b + 3, 0);
       const fits = want.length && badgeW <= room;
-      const words = [d?.unsynced && `${d.unsynced} paragraph${d.unsynced > 1 ? "s" : ""} not yet in the graph`, d?.pending && `${d.pending} graph change${d.pending > 1 ? "s" : ""} not yet written here`].filter(Boolean).join(", ");
+      const words = [d?.unsynced && `${d.unsynced} writing change${d.unsynced > 1 ? "s" : ""} awaiting Sync`, d?.pending && `${d.pending} graph change${d.pending > 1 ? "s" : ""} awaiting Sync`].filter(Boolean).join(", ");
       const titleRoom = Math.max(0, room - (fits ? badgeW : 0));
-      out.push(svg("g", { class: `w-bar${on ? " on" : ""}${on && st.leftMode === "stager" ? " staged" : ""}${missing ? " warn" : ""}${pv?.writeScenes.has(s.id) ? " preview-write" : ""}${pv?.readScenes.has(s.id) ? " preview-read" : ""}`, "data-w-scene": s.id, tabindex: "0", role: "button", "aria-label": `Scene ${s.title}, story time ${s.start} to ${round1(sceneEnd(s))}, reads ${netName(p, activeNet(p, s.start))}${words ? `; ${words}` : ""}` },
-        svg("title", {}, `${s.title} · t ${s.start}–${round1(sceneEnd(s))} · reads ${netName(p, activeNet(p, s.start))}${words ? ` · ${words}` : ""}`),
+      const count = scenePanelCount(s), panels = `${count} panel${count === 1 ? "" : "s"} before deletions`;
+      out.push(svg("g", { class: `w-bar${on ? " on" : ""}${on && st.leftMode === "stager" ? " staged" : ""}${missing ? " warn" : ""}${pv?.writeScenes.has(s.id) ? " preview-write" : ""}${pv?.readScenes.has(s.id) ? " preview-read" : ""}`, "data-w-scene": s.id, tabindex: "0", role: "button", "aria-label": `Scene ${s.title}, story time ${s.start} to ${round1(sceneEnd(s))}, ${panels}, reads ${netName(p, activeNet(p, s.start))}${words ? `; ${words}` : ""}` },
+        svg("title", {}, `${s.title} · t ${s.start}–${round1(sceneEnd(s))} · ${panels} · reads ${netName(p, activeNet(p, s.start))}${words ? ` · ${words}` : ""}`),
         svg("clipPath", { id: clip }, svg("rect", { x: x1 + 12, y, width: titleRoom, height: 26 })),
         svg("rect", { class: "w-bar-body", x: x1, y, width: Math.max(4, x2 - x1), height: 26 }),
         svg("text", { x: x1 + 12 + titleRoom / 2, y: y + 17, "text-anchor": "middle", "clip-path": `url(#${clip})` }, s.title),
@@ -233,10 +235,10 @@ export function createTimeline(w) {
     if (!s) return;
     const dt = t - drag.t0;
     if (drag.kind === "move") s.start = Math.max(0, snap(drag.start + dt));
-    if (drag.kind === "resize-end") s.duration = Math.max(0.25, round1(drag.duration + dt));
+    if (drag.kind === "resize-end") s.duration = Math.min(100, Math.max(0.25, round1(drag.duration + dt)));
     if (drag.kind === "resize-start") {
       const end = drag.start + drag.duration;
-      s.start = Math.min(end - 0.25, Math.max(0, snap(drag.start + dt)));
+      s.start = Math.min(end - 0.25, Math.max(0, end - 100, snap(drag.start + dt)));
       s.duration = round1(end - s.start);
     }
     if (dt) drag.moved = true;

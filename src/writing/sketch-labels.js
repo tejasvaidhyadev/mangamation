@@ -12,7 +12,7 @@ export function looseStrokeIndices(scene) {
 }
 
 export function strokeBounds(scene, indices) {
-  const bounds = { left: 100, top: 100, right: 0, bottom: 0 };
+  const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
   let found = false;
   for (const index of indices) {
     for (const [x, y] of scene.strokes[index] || []) {

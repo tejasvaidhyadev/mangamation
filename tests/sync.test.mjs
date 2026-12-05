@@ -151,14 +151,17 @@ test("a single named enemy is recognized and mentor direction respects lowercase
 
 test("inserting a paragraph preserves art on its matching panel, without duplicating it onto new prose", () => {
   const p = story(),
-    s = p.scenes[0],
-    original = s.panels[0];
+    s = p.scenes[0];
+  s.duration = 3;
+  s.panels = buildPanels(p, s);
+  const original = s.panels[0];
   original.artwork = "asset-test";
   p.assets["asset-test"] = {
     name: "Example",
     data: "data:image/png;base64,AAAA",
   };
   original.duration = 7;
+  s.duration = 4; // add one timeline unit for the added picture
   s.draft = "Clouds drift overhead.\n\n" + s.draft;
   const result = planSync(p, s.id).project.scenes[0];
   assert.notEqual(result.panels[0].artwork, "asset-test");
@@ -245,6 +248,7 @@ test("known persona renames propagate while names inside other words remain inta
 test("manga uses draft paragraphs and graph personas instead of unrelated staging placeholders", () => {
   const p = story(),
     s = p.scenes[0];
+  s.duration = 3;
   s.action = "OLD ACTION";
   s.dialogue = "OLD DIALOGUE";
   const panels = buildPanels(p, s);
@@ -370,11 +374,12 @@ test("Sync rebuilds missing panels but never resurrects deliberately cleared tex
     s = p.scenes[0];
   s.panels = [];
   assert.equal(needsSync(p, s), true);
-  assert.equal(planSync(p, s.id).project.scenes[0].panels.length, 3);
+  assert.equal(planSync(p, s.id).project.scenes[0].panels.length, Math.ceil(s.duration));
   s.action = "Outdated stage action.";
   s.dialogue = "Outdated dialogue.";
   s.draft = "";
   const next = planSync(p, s.id).project;
   assert.equal(next.scenes[0].draft, "");
-  assert.deepEqual(next.scenes[0].panels, []);
+  assert.equal(next.scenes[0].panels.length, Math.ceil(s.duration));
+  assert.ok(next.scenes[0].panels.every(panel => !panel.caption && !panel.dialogue), "timeline pictures stay silent after the text is cleared");
 });

@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { figureOneProject, setRelation, exampleProject, newProject } from "../src/model.js";
 import { initializeSync } from "../src/sync.js";
 import { graphChanges, addSuggestions, acceptSuggestion, unsyncedParagraphs, inferWithRules, buildProposal, ensureWriting, confirmProposal } from "../src/writing/writing-model.js";
+import { scenePanelCount } from "../src/writing/panel-count.js";
 import { chapterBeats, renderPages, layoutPages, renderCover } from "../src/writing/manga-render.js";
+
+const authored = beats => beats.flatMap(beat => beat.segments || [beat]).filter(beat => !beat.visualOnly);
 
 function figureOneAfterFlow() {
   const p = figureOneProject();
@@ -22,7 +25,7 @@ function figureOneAfterFlow() {
 
 test("beats follow the text, the visual note and the dialogue", () => {
   const p = figureOneAfterFlow();
-  const beats = chapterBeats(p);
+  const beats = authored(chapterBeats(p));
   const d = p.personas.find((x) => x.name === "D").id;
   assert.deepEqual(beats.map((b) => b.kind), ["establish", "hands", "two", "establish", "away", "reveal"]);
   const talk = beats[2];
@@ -39,6 +42,7 @@ test("beats follow the text, the visual note and the dialogue", () => {
 
 test("pages read right to left by default, and the strip is one panel per row", () => {
   const p = figureOneAfterFlow();
+  p.scenes.forEach(scene => { scene.duration = 3; });
   const [page] = layoutPages(chapterBeats(p), { rtl: true });
   const cx = (c) => c.pts.reduce((s, q) => s + q[0], 0) / 4;
   const [splash, first, second] = page.cells;
@@ -105,7 +109,7 @@ test("manga pages: quoted speech becomes balloons, pages use varied panels and s
   assert.match(svg.join(""), /data-edit="para" data-from="speech" data-scene="gate" data-index="2"/, "a balloon from the draft edits its paragraph");
 });
 
-test("one panel per sentence; a caption edits its own sentence", async () => {
+test("duration groups sentences into panels; each caption still edits its own sentence", async () => {
   const { sentences, setSentence } = await import("../src/writing/writing-model.js");
   assert.deepEqual(sentences("“I thought I was.” He looks up. “Perhaps I was wrong.”"), ["“I thought I was.”", "He looks up.", "“Perhaps I was wrong.”"]);
   assert.deepEqual(sentences("Ren takes her hand. “Thank you,” he says."), ["Ren takes her hand.", "“Thank you,” he says."], "a speech tag stays with its quote");
@@ -113,10 +117,10 @@ test("one panel per sentence; a caption edits its own sentence", async () => {
   const ex = exampleProject();
   initializeSync(ex);
   const beats = chapterBeats(ex);
-  const sentencesInDraft = ex.scenes.reduce((n, s) => n + s.draft.split(/\n\s*\n/).flatMap((p) => sentences(p)).length, 0);
-  assert.ok(beats.length >= sentencesInDraft - 4, "nearly every sentence gets a panel (speech can share one)");
-  assert.ok(beats.some((b) => b.kind === "ots" || (b.kind === "two" && b.variant === 2)), "some exchanges are drawn over the shoulder");
-  assert.ok(new Set(beats.filter((b) => b.kind === "two").map((b) => b.variant)).size > 1, "two-shots change composition");
+  assert.equal(beats.length, ex.scenes.reduce((n, s) => n + scenePanelCount(s), 0));
+  const originalBeats = authored(beats);
+  assert.ok(originalBeats.some((b) => b.kind === "ots" || (b.kind === "two" && b.variant === 2)), "some exchanges are drawn over the shoulder");
+  assert.ok(new Set(originalBeats.filter((b) => b.kind === "two").map((b) => b.variant)).size > 1, "two-shots change composition");
   const gate = ex.scenes.find((s) => s.id === "gate");
   assert.ok(setSentence(ex, "gate", 0, 1, "Past it, the road winds away."));
   assert.equal(gate.draft.split("\n\n")[0], "The village gate stands half open. Past it, the road winds away.");
@@ -159,9 +163,14 @@ import { readFileSync } from "node:fs";
 import { OLD_PROJECTS, renderDigest } from "./render-fixtures.mjs";
 import { explainShots, parseShots, settingFor, settingReason } from "../src/writing/manga-render.js";
 
-test("projects saved before the stager changes render exactly as before", () => {
-  const before = JSON.parse(readFileSync(new URL("./fixtures/render-before.json", import.meta.url), "utf8"));
-  for (const [name, make] of Object.entries(OLD_PROJECTS)) assert.deepEqual(renderDigest(make()), before[name], name);
+test("older projects adopt duration counts deterministically without changing their source writing", () => {
+  for (const make of Object.values(OLD_PROJECTS)) {
+    const p = make(), before = structuredClone(p);
+    const beats = chapterBeats(p);
+    for (const scene of p.scenes) assert.equal(beats.filter(beat => beat.sceneId === scene.id).length, scenePanelCount(scene));
+    assert.deepEqual(renderDigest(p), renderDigest(p));
+    assert.deepEqual(p, before, "planning and rendering never edit saved writing");
+  }
 });
 
 test("the Visual note reads over-the-shoulder in all its spellings", () => {
@@ -326,7 +335,7 @@ const cardOn = (s, fields) => { s.board ??= { pos: {}, notes: [], images: [] }; 
 test("a Sound effect card letters the scene's action panels instead of the guess; without one nothing changes", () => {
   const p = fightProject();
   const s = p.scenes.find((x) => x.id === "departure");
-  const action = () => chapterBeats(p).filter((b) => b.sceneId === "departure" && b.kind === "action");
+  const action = () => authored(chapterBeats(p)).filter((b) => b.sceneId === "departure" && b.kind === "action");
   const guessed = action().map((b) => b.sfx);
   assert.ok(guessed.length >= 2 && guessed.includes("SHHK!"), "the words give an action panel a guessed sound");
   const before = renderDigest(p);

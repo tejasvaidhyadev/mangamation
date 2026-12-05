@@ -95,7 +95,7 @@ function everyCount(p) {
   return { badges, count: syncPending(p, plans).count, status: mangaStatus(p, plans).text, plans };
 }
 
-test("a comma edit and a deleted sentence leave the badges, Sync (n) and the status line at Up to date", () => {
+test("punctuation-only edits stay quiet; deletion-only edits await directional Sync", () => {
   const p = fresh();
   assert.deepEqual((({ plans, ...x }) => x)(everyCount(p)), { badges: 0, count: 0, status: "Up to date with your draft" });
   // a comma (punctuation only)
@@ -105,7 +105,7 @@ test("a comma edit and a deleted sentence leave the badges, Sync (n) and the sta
   assert.deepEqual((({ plans, ...x }) => x)(everyCount(p)), { badges: 0, count: 0, status: "Up to date with your draft" });
   // and a deleted sentence (paragraph)
   s.draft = s.draft.split(/\n\s*\n/).slice(1).join("\n\n");
-  assert.deepEqual((({ plans, ...x }) => x)(everyCount(p)), { badges: 0, count: 0, status: "Up to date with your draft" });
+  assert.deepEqual((({ plans, ...x }) => x)(everyCount(p)), { badges: 1, count: 1, status: "1 scene has writing changes awaiting Sync" });
   assert.equal(syncPending(p).writing, 1, "Sync would still record the edit as its new baseline");
   // a new sentence moves all three together
   s.draft += "\n\nA lantern swings over the gate.";
@@ -244,13 +244,13 @@ test("the Drawings | AI art switch appears once a panel has AI art, and picks wh
   assert.equal(drawButton(artPlan(p)).missing, artPlan(p).length - 1);
 });
 
-test("deleting one sentence from a longer paragraph is silent too; changing one is not", () => {
+test("deleting or changing a sentence remains visible for directional Sync", () => {
   const p = fresh();
   const s = first(p);
   s.draft = "Rain falls on the gate. A arrives in the village and meets B at the well. The lanterns are lit.";
   s.sync.draft = s.draft;
   s.draft = "Rain falls on the gate. The lanterns are lit.";
-  assert.deepEqual((({ plans, ...x }) => x)(everyCount(p)), { badges: 0, count: 0, status: "Up to date with your draft" });
+  assert.deepEqual((({ plans, ...x }) => x)(everyCount(p)), { badges: 1, count: 1, status: "1 scene has writing changes awaiting Sync" });
   s.draft = "Rain falls on the gate. The lanterns are dark.";
   assert.equal(everyCount(p).status, "1 paragraph isn’t in the graph yet");
   s.draft = "The lanterns are lit. Rain falls on the gate.";

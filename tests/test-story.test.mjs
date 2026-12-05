@@ -22,16 +22,19 @@ test("the test story validates, renders every page and is in sync", () => {
   assert.equal(p.personas.length, 4);
   assert.ok(p.personas.some((x) => /rival/i.test(x.role)), "one of them is a rival");
   const pages = renderPages(p);
-  assert.ok(pages.length >= 6 && pages.length <= 10, `${pages.length} pages`);
+  assert.ok(pages.length > 0, "the timeline creates manga pages");
+  const beats = chapterBeats(p);
+  for (const scene of p.scenes) assert.equal(beats.filter(beat => beat.sceneId === scene.id).length, Math.ceil(scene.duration));
+  assert.equal((pages.join("").match(/data-beat="/g) || []).length, beats.length, "every timeline panel appears once in the book");
   assert.ok(pages.every((svg) => svg.startsWith("<svg") && !/NaN|undefined/.test(svg)));
   assert.ok(renderPages(p, { layout: "strip" }).length > 0);
   assert.ok(renderCover(p).startsWith("<svg"));
   assert.equal(mangaStatus(p).text, "Up to date with your draft");
 });
 
-test("the test story uses every shot kind, sound effects, feelings and a silhouette", () => {
+test("the test story retains every authored shot, sound effect and feeling when passages share a panel", () => {
   const p = load();
-  const beats = chapterBeats(p);
+  const beats = chapterBeats(p).flatMap(beat => beat.segments || [beat]).filter(beat => !beat.visualOnly);
   const kinds = new Set(beats.map((b) => b.kind));
   for (const k of ["establish", "two", "ots", "close", "hands", "action", "reveal", "away", "setting"])
     assert.ok(kinds.has(k), `a ${k} panel`);
@@ -67,7 +70,7 @@ test("the station's background photo slot is sent with the station's panels", ()
   assert.match(photo.data, /^data:image\/png;base64,/);
   const plan = artPlan(p);
   const mine = plan.filter((x) => x.sceneId === station.id);
-  assert.ok(mine.length >= 3);
+  assert.equal(mine.length, Math.ceil(station.duration));
   for (const item of mine) assert.equal(aiRequestFor(p, plan, item).references[0]?.data, photo.data);
   for (const item of plan.filter((x) => x.sceneId !== station.id))
     assert.ok(!aiRequestFor(p, plan, item).references.some((r) => r.role === "background"));

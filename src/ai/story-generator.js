@@ -392,8 +392,8 @@ function fill(p, scene, w, idOf = new Map(p.personas.map((x) => [x.name, x.id]))
   if (faces.length) scene.expressions = Object.fromEntries(faces);
   else delete scene.expressions;
 }
-// A scene not written yet has no panels and is not "out of sync": its What
-// happens text is a plan, not manga content.
+// An unwritten scene has silent timeline-sized pictures and is not out of sync:
+// What happens remains a plan, and Continue still identifies it by its empty draft.
 function settle(p, s) {
   if (!s.draft.trim() && s.sync) s.sync.ready = true;
   refreshPanels(p, s);

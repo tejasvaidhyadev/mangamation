@@ -4,7 +4,7 @@ import { figureOneProject, setRelation, copy } from "../src/model.js";
 import { initializeSync } from "../src/sync.js";
 import { ensureWriting } from "../src/writing/writing-model.js";
 import { prepareSync, applySyncPlan } from "../src/writing/writing-sync.js";
-import { planWritingUpdate, planGraphUpdate, divergence, previewSummary } from "../src/writing/writing-plan.js";
+import { planWritingUpdate, planGraphUpdate, divergence, previewSummary, planDirectionalUpdate } from "../src/writing/writing-plan.js";
 import { logEvent, summary, studyLog } from "../src/writing/study-log.js";
 
 function fresh() {
@@ -46,7 +46,7 @@ test("changing A–B to Allies gives exactly one pending change, inserted in Dep
   const d = divergence(p, { writing, graph });
   assert.deepEqual([d.get("departure").pending, d.get("departure").unsynced], [1, 0]);
   assert.deepEqual([d.get("village-encounter").pending, d.get("village-encounter").unsynced], [0, 0]);
-  assert.deepEqual(previewSummary(p, { writing, graph }).lines, ["Graph → text: 1 new sentence (Departure)"]);
+  assert.deepEqual(previewSummary(p, { writing, graph }).lines, ["Graph → writing: the graph guides this update", "AI revises prose and dialogue in 1 scene: Departure"]);
 });
 
 test("a sentence typed into the draft that names a new character counts as unsynced", () => {
@@ -60,9 +60,9 @@ test("a sentence typed into the draft that names a new character counts as unsyn
   assert.equal(d.get("departure").unsynced, 1);
   assert.deepEqual(d.get("departure").unsyncedItems, [{ index: 1 }]);
   const s = previewSummary(p, { writing, graph }, { ai: false });
-  assert.deepEqual(s.lines, ["Text → graph: 1 paragraph in 1 scene"]);
-  assert.deepEqual(s.extra, ["Offline rules: detects names and a few relationship verbs"]);
-  assert.deepEqual(previewSummary(p, { writing, graph }, { ai: true }).extra, []);
+  assert.deepEqual(s.lines, ["Writing → graph: your writing guides this update", "AI revises prose and dialogue in 1 scene: Departure"]);
+  assert.match(s.extra[0], /Connect OpenAI.*No offline/);
+  assert.ok(previewSummary(p, { writing, graph }, { ai: true }).extra.some(t => /Conflicts follow this direction/.test(t)));
 });
 
 test("an existing statement is rewritten, and Sync rewrites exactly that sentence", async () => {
@@ -127,7 +127,7 @@ test("a deletion alone has nothing to read but is still reported", () => {
   assert.deepEqual(graph.editedOnly, ["village-encounter"]);
   const s = previewSummary(p, { writing, graph });
   assert.equal(s.inSync, false);
-  assert.match(s.lines[0], /nothing new to read.*Village encounter/);
+  assert.match(s.lines[1], /AI revises.*Village encounter/);
 });
 
 test("planning is fast enough to run on every hover", () => {
@@ -149,4 +149,24 @@ test("the study log counts previews, badges and Sync reviews", () => {
   const after = summary();
   for (const k of ["previews_shown", "badge_clicks", "syncs_opened", "syncs_applied"]) assert.equal(after[k], before[k] + 1, k);
   assert.equal(studyLog().events.at(-4).trigger, "hover");
+});
+
+
+test("hover scope matches full-scene AI targets across graph intervals and dialogue edits", async () => {
+  const p = fresh();
+  const later = { ...copy(scene(p, "departure")), id: "later", start: 5, title: "Road" };
+  p.scenes.push(later);
+  setRelation(p, g2(p), "pa", "pb", "Allies");
+  scene(p, "village-encounter").dialogue += "\nA: Wait.";
+  const before = copy(p), scope = planDirectionalUpdate(p, { direction: "graph" });
+  const plan = await prepareSync(p, { direction: "graph", revise: async (context, options) => {
+    assert.deepEqual(options.sceneIds, scope.sceneIds);
+    return { scenes: options.sceneIds.map(id => { const s = context.scenes.find(x => x.id === id); return { id, draft: s.draft, dialogue: s.dialogue }; }) };
+  } });
+  assert.deepEqual(scope.sceneIds, ["village-encounter", "departure", "later"]);
+  const summary = previewSummary(p, plans(p), { ai: true, direction: "graph" });
+  assert.match(summary.lines.join(" "), /prose and dialogue in 3 scenes/);
+  assert.doesNotMatch(summary.lines.join(" "), /new sentence|removed sentence|insert/);
+  assert.deepEqual(p, before);
+  assert.equal(applySyncPlan(plan).project.writing.syncDirection, "graph");
 });

@@ -89,7 +89,7 @@ test("every panel of the scene gets the photo; close-ups and hands keep the plac
 });
 
 test("board photos are scene references unless chosen as the background", async () => {
-  for (const p of [withPhoto({ use: false }), withPhoto({ use: false, pinToSetting: true })]) {
+  for (const p of [withPhoto({ use: false })]) {
     const plan = artPlan(p);
     for (const item of plan) {
       const req = aiRequestFor(p, plan, item);
@@ -101,7 +101,8 @@ test("board photos are scene references unless chosen as the background", async 
     assert.equal(call.method, "edit");
     assert.deepEqual(await bytes(call.params.image[0]), PHOTO_BYTES);
   }
-  assert.equal(backgroundPhoto(withPhoto({ use: false, pinToSetting: true }), withPhoto({ use: false, pinToSetting: true }).scenes[0]), null);
+  const pinned = withPhoto({ use: false, pinToSetting: true });
+  assert.equal(backgroundPhoto(pinned, pinned.scenes[0]).data, PHOTO, "explicit Setting assignment is also a background");
 });
 
 test("photo and character design go together, photo first, each labelled (no one-reference rule)", async () => {
@@ -113,7 +114,7 @@ test("photo and character design go together, photo first, each labelled (no one
   const item = plan.find((x) => x.sceneId === s.id && x.main === "pa");
   const req = aiRequestFor(p, plan, item);
   assert.deepEqual(req.references.map((r) => [r.role, r.label]), [["background", "Background photo"], ["character", "Design of A"]]);
-  assert.match(req.prompt, /^Image 2 shows the design of A: keep their face, hair and clothes the same\.$/m);
+  assert.match(req.prompt, /^Image 2 shows the design of A: keep their face, hair and clothes the same\./m);
   const body = serviceBody(req, OPTS);
   assert.deepEqual(body.references, [PHOTO, DESIGN]);
   assert.equal(body.reference, undefined);
@@ -141,8 +142,10 @@ test("requests without new board context still use the original single-design or
       const ref = referenceFor(project, plan, item);
       if (ref) { legacy.reference = ref; withRef++; } else without++;
       const now = serviceBody(aiRequestFor(project, plan, item), OPTS);
-      assert.equal(JSON.stringify(now), JSON.stringify(legacy), item.label);
-      assert.equal(JSON.stringify(validateImageRequest(now)), JSON.stringify(validateImageRequest(legacy)));
+      assert.ok(now.prompt.startsWith(legacy.prompt), item.label);
+      if (ref) assert.match(now.prompt, /Image 1 shows the design/);
+      assert.deepEqual({ ...now, prompt: legacy.prompt }, legacy);
+      validateImageRequest(now);
       const [a, b] = [await send(now), await send(legacy)];
       assert.equal(a.method, b.method);
       if (a.method === "edit") {
