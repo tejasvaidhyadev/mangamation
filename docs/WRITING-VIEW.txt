@@ -248,6 +248,43 @@ Draw with AI     src/writing/manga-ai-art.js + manga-ai-plan.js: "✦ Draw with 
                  AI art switches between the two. Lettering stays editable on top.
                  An edited panel has a new key, so it counts as missing again; its
                  old picture stays in the project (and through the asset clean-up).
+Background photo An image card's "Use as background" makes that photo the scene's
+                 setting for AI drawing (scene.backgroundImage: a board image id;
+                 optional, validated, cleared when the image is removed; one undo
+                 step; "✓ Background photo" or the Setting card's "Stop using the
+                 photo" undoes it). The Setting card and the stage show the photo, a
+                 string ties it to the Setting card, and its card says it is sent to
+                 OpenAI with the scene's panels. Only this explicit choice sends a
+                 photo: an image merely pinned to the Setting card is not sent. The
+                 built-in manga keeps drawing the preset setting.
+AI requests      manga-ai-plan.js aiRequestFor(project, plan, item) builds what a
+                 panel sends, for drawing and for showing it: the prompt, then the
+                 images in order: (1) the scene's background photo, for every panel
+                 of the scene, with a line asking the model to use it as the place,
+                 matching its layout, landmarks and light but redrawn as black-and-
+                 white manga ink, never as a photo (close-ups and hands: "keep the
+                 place soft and out of focus behind the character / the hands");
+                 (2) the main character's design (an image pinned to them, else an
+                 earlier AI panel of them), "Image 2 shows the design of ⟨name⟩".
+                 Without a photo, the request is byte for byte what it was (one
+                 reference, no extra lines). src/ai/image-service.js takes either
+                 `reference` or `references` (1–4 images, PNG/JPEG/WebP under 3 MB
+                 each) and sends a list to images.edit. The Draw sheet adds
+                 "includes n background photo(s)": attached images add input cost
+                 and are sent to OpenAI.
+                 Why no one-reference rule: the image edit endpoint takes up to 16
+                 input images for these models (SDK 7.44 ImageEditParams.image), so
+                 every panel can carry both the place and the character. Sending the
+                 place with close-ups too keeps light and background tones the same
+                 across a scene; the prompt keeps it soft there so the face leads.
+What was sent    The panel tap menu's "What was sent to AI" shows the panel's last
+                 request in this session (time, model, size, quality, outcome, the
+                 exact prompt and every attached image, labelled Background photo /
+                 Design of ⟨name⟩) and the request Draw would send now. The last
+                 requests live in view state (st.aiSent) only: never saved, gone on
+                 reload.
+Test story       docs/test-stories/: "Open test story" in the story title menu, or
+                 Projects → Import project. See its README.txt.
 Edit in manga    Tap a caption, speech balloon, scene title or the chapter label on the
                  cover to edit it in place. Captions edit their sentence of the draft
                  (which then shows as not yet in the graph), balloons edit the scene's
@@ -387,6 +424,10 @@ Show what the AI will do, and its cost, before it runs. Amershi et al. (2019, G1
    drawing and the count goes up by one.
 
 KNOWN LIMITS AND OPEN DESIGN QUESTIONS
+- Background photo: one per scene, used for every panel of it, whatever words in
+  the draft pick as the backdrop (an indoor sentence in a scene with a street photo
+  still gets the street). The built-in drawings do not use the photo.
+- What was sent to AI keeps one request per panel, for this session only.
 - Manga: the button counts panels without AI art; it cannot say "n changed". An
   AI drawing is stored under a key made from its panel's words and people, so
   after an edit the old key is orphaned, and which panel it belonged to cannot be

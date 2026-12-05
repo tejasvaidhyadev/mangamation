@@ -11,7 +11,8 @@ import { buildTestStory, STORY_FILE } from "../scripts/make-test-story.mjs";
 const load = () => validateProject(JSON.parse(readFileSync(STORY_FILE, "utf8")));
 
 test("the test story file is what the script builds", () => {
-  assert.equal(readFileSync(STORY_FILE, "utf8"), JSON.stringify(buildTestStory(), null, 2) + "\n",
+  // (line endings may be CRLF in a Windows checkout)
+  assert.equal(readFileSync(STORY_FILE, "utf8").replace(/\r\n/g, "\n"), JSON.stringify(buildTestStory(), null, 2) + "\n",
     "run node scripts/make-test-story.mjs after changing the story");
 });
 
