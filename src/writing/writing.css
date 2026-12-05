@@ -1024,6 +1024,30 @@ body.w-resizing-y * {
   padding: 4px 20px 16px;
   background: #f1f1f3;
 }
+/* Manga tab: the ⋯ menu (layout and reading order) */
+.w-manga-more { min-width: 34px; font-weight: 700; letter-spacing: 1px; }
+.w-manga-menu { display: flex; flex-direction: column; gap: 2px; min-width: 210px; }
+.w-manga-menu .w-pop-title { font-size: 12px; color: var(--w-muted); margin: 6px 6px 2px; }
+.w-manga-menu .w-pop-title:first-child { margin-top: 0; }
+.w-menu-item {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  column-gap: 6px;
+  text-align: left;
+  font: inherit;
+  font-size: 13.5px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 8px;
+  min-height: 36px;
+  cursor: pointer;
+  color: var(--w-ink);
+}
+.w-menu-item small { grid-column: 2; color: var(--w-muted); font-size: 11.5px; }
+.w-menu-item:hover, .w-menu-item:focus-visible { background: var(--w-accent); outline: none; }
+.w-menu-item.on { font-weight: 600; }
+.w-menu-check { color: var(--w-accent-ink); }
 /* Manga tab: one status line, never a dialog */
 .w-manga-status {
   display: flex;
@@ -1998,6 +2022,8 @@ body.w-resizing-y * {
 }
 .w-art {
   width: min(520px, calc(100vw - 48px));
+  box-sizing: border-box;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;

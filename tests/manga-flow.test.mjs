@@ -194,3 +194,15 @@ test("an old project's AI art is still shown after opening, and after an unrelat
   assert.equal(artPlan(saved).filter((x) => x.hasArt).length, plan.length);
   assert.ok(renderPages(saved).join("").includes(PNG));
 });
+
+// ---------------------------------------------------------------- the toolbar
+test("the Drawings | AI art switch appears once a panel has AI art, and picks what is drawn", () => {
+  const p = fresh();
+  assert.equal(artPlan(p).some((x) => x.hasArt), false, "no AI art yet: no switch");
+  drawn(p, artPlan(p).slice(0, 1));
+  assert.equal(artPlan(p).some((x) => x.hasArt), true, "one drawing: the switch shows");
+  assert.ok(renderPages(p, { art: true }).join("").includes(PNG), "AI art");
+  assert.ok(!renderPages(p, { art: false }).join("").includes(PNG), "Drawings");
+  // the switch is view state: the count on the button does not depend on it
+  assert.equal(drawButton(artPlan(p)).missing, artPlan(p).length - 1);
+});

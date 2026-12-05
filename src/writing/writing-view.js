@@ -56,6 +56,7 @@ export function mountWriting(root, api) {
   // ---------------------------------------------------------------- layout
   const art = createArtTools(w);
   w.artButton = art.button;
+  w.artHasAny = art.hasAny;
   w.panelMenu = art.panelMenu;
   const netView = createNetView(w);
   const board = createBoard(w);

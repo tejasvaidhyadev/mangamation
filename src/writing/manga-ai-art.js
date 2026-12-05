@@ -62,9 +62,6 @@ export function createArtTools(w) {
     const scene = w.rightScene();
     const only = dialog.only ? all.filter((x) => dialog.only.includes(x.key)) : null;
     const head = el("h2", {}, "Draw with AI");
-    const show = el("input", { type: "checkbox", checked: st.showArt });
-    show.addEventListener("change", () => { st.showArt = show.checked; w.refresh(); });
-    const showRow = el("label", { class: "w-check" }, show, " Show AI artwork in the preview");
     const close = (label = "Cancel") => el("button", { type: "button", class: "w-btn", onclick: () => dialog.close() }, label);
     if (run) {
       box.replaceChildren(head,
@@ -121,7 +118,7 @@ export function createArtTools(w) {
       err,
       el("details", { class: "w-art-options" }, el("summary", {}, "Options"),
         el("div", { class: "w-row" }, el("label", {}, "Model ", model), el("label", {}, "Quality ", quality)),
-        scopes, showRow),
+        scopes),
       el("div", { class: "w-row w-end" }, close(), draw));
     requestAnimationFrame(() => (key || draw).focus());
   }
@@ -197,5 +194,5 @@ export function createArtTools(w) {
       el("p", { class: "w-hint" }, "Tap a caption or balloon to edit its words.")));
   }
 
-  return { button, open, panelMenu, isRunning: () => !!run, destroy() { stop(); dialog?.close(); } };
+  return { button, open, panelMenu, hasAny: () => plan().some((x) => x.hasArt), isRunning: () => !!run, destroy() { stop(); dialog?.close(); } };
 }
