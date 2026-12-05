@@ -6,7 +6,7 @@ import { el, svg } from "./writing-dom.js";
 import { reconcileScenes, activeNet } from "../model.js";
 import { netName, netsByTime, scenesByTime, sceneEnd, round1, pruneWriting } from "./writing-model.js";
 
-const PAD_R = 22, RULER_Y = 40, NET_Y = 80, SCENE_Y = 108, TRACK_H = 30;
+const PAD_R = 22, RULER_Y = 30, NET_Y = 62, SCENE_Y = 88, TRACK_H = 30;
 let LABEL_W = 116;
 
 export function createTimeline(w) {
@@ -14,10 +14,34 @@ export function createTimeline(w) {
   const svgEl = svg("svg", { class: "w-tl-svg", role: "group", "aria-label": "Story timeline" });
   const addNet = el("button", { type: "button", class: "w-btn w-small", onclick: () => act.addNetAt(st.playhead) }, "+ Relation net");
   const addScene = el("button", { type: "button", class: "w-btn w-small", onclick: () => act.openStager(null) }, "+ Scene");
+  const collapse = el("button", { type: "button", class: "w-tl-collapse", "aria-expanded": "true", title: "Hide or show the story timeline",
+    onclick: () => act.toggleTimeline() }, el("span", { class: "w-tl-chevron", "aria-hidden": "true" }, "▾"), el("h2", {}, "Story timeline"));
+  const context = el("span", { class: "w-tl-context", "aria-live": "polite" });
+  const prevBtn = el("button", { type: "button", class: "w-btn w-small w-tl-step", "aria-label": "Previous scene", title: "Previous scene", onclick: () => step(-1) }, "‹");
+  const nextBtn = el("button", { type: "button", class: "w-btn w-small w-tl-step", "aria-label": "Next scene", title: "Next scene", onclick: () => step(1) }, "›");
+  const wrap = el("div", { class: "w-tl-wrap" }, svgEl);
   const root = el("section", { class: "w-timeline", "aria-label": "Story timeline" },
-    el("div", { class: "w-pane-head" }, el("h2", {}, "Story timeline"), el("div", { class: "w-head-actions", role: "group", "aria-label": "Add to timeline" }, addNet, addScene)),
-    el("div", { class: "w-tl-wrap" }, svgEl),
+    el("div", { class: "w-pane-head w-tl-head" }, collapse, context,
+      el("div", { class: "w-head-actions", role: "group", "aria-label": "Timeline actions" }, prevBtn, nextBtn, addNet, addScene)),
+    wrap,
   );
+  /** Step to the previous or next scene in story order (stays in the Stager if open). */
+  function step(d) {
+    const list = scenesByTime(api.project);
+    if (!list.length) return;
+    const i = list.findIndex((s) => s.id === w.currentScene()?.id);
+    const next = list[Math.max(0, Math.min(list.length - 1, (i < 0 ? 0 : i + d)))];
+    if (!next) return;
+    if (st.leftMode === "stager") act.openStager({ sceneId: next.id });
+    else w.selectScene(next.id);
+  }
+  let collapsed = false;
+  function setCollapsed(on) {
+    collapsed = on;
+    wrap.hidden = on;
+    collapse.setAttribute("aria-expanded", String(!on));
+    root.classList.toggle("is-collapsed", on);
+  }
 
   let geo = null;
   const tracksOf = (p) => Math.max(1, ...p.scenes.map((s) => s.track + 1));
@@ -30,8 +54,22 @@ export function createTimeline(w) {
   }
   const snap = (t) => Math.max(0, round1(t));
 
+  function renderContext(p) {
+    const list = scenesByTime(p);
+    const cur = w.currentScene();
+    const i = list.findIndex((s) => s.id === cur?.id);
+    const net = activeNet(p, st.playhead);
+    context.replaceChildren(
+      el("span", { class: "w-tl-ctx-time" }, `t ${round1(st.playhead)}`),
+      net ? el("span", { class: "w-tl-ctx-net" }, `◆ ${netName(p, net)}${net.label ? ` · ${net.label}` : ""}`) : "",
+      cur ? el("span", { class: "w-tl-ctx-scene" }, `Scene ${i + 1} of ${list.length} · ${cur.title || "Untitled"}`) : el("span", { class: "w-tl-ctx-scene" }, "No scenes yet"));
+    prevBtn.disabled = i <= 0;
+    nextBtn.disabled = i < 0 || i >= list.length - 1;
+  }
   function render() {
     const p = api.project;
+    renderContext(p);
+    if (collapsed) return;
     const W = Math.max(320, svgEl.parentElement?.clientWidth || 600);
     LABEL_W = W < 520 ? 76 : 116;
     root.classList.toggle("narrow", W < 520);
@@ -260,5 +298,5 @@ export function createTimeline(w) {
   svgEl.setAttribute("tabindex", "0");
   const resize = new ResizeObserver(() => render());
   resize.observe(root);
-  return { el: root, render, destroy: () => resize.disconnect() };
+  return { el: root, render, setCollapsed, destroy: () => resize.disconnect() };
 }

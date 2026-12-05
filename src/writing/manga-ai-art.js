@@ -1,16 +1,12 @@
 // AI artwork for the Writing view's manga: the panels are drawn by the image model
-// directly in the browser (your own OpenAI key), one at a
-// time. Each prompt carries the panel's shot, moment and setting and every
-// character's definition (with notes pinned to them on the scene's board). Images
-// go along in order: the scene's background photo (only one chosen with "Use as
-// background"), then the main character's design (an image pinned to them on the
-// board, or else an earlier AI panel of them). aiRequestFor() builds the request,
-// for drawing and for "What was sent to AI" alike. Lettering stays editable on top.
+// directly in the browser with scene board context. Drawing and the prompt
+// preview both use the same request builder. Lettering stays editable on top.
 
 import { el, modal, popover, closePopover } from "./writing-dom.js";
 import { readArtwork, addArtwork } from "../media.js";
 import { artPlan } from "./manga-render.js";
 import { drawButton, drawQueue, drawSummary, aiRequestFor, serviceBody, photosIn } from "./manga-ai-plan.js";
+import { sketchLabels, strokeBounds } from "./sketch-labels.js";
 
 import { connectKey, imageStatus, generateImage } from "./writing-ai.js";
 
@@ -30,11 +26,55 @@ export function createArtTools(w) {
   // toolbar asks for it on every render)
   let planCache = { key: "", plan: [] };
   const plan = () => {
-    const p = api.project, rtl = st.mangaRtl ?? true;
+    const p = api.project, rtl = st.mangaRtl ?? false;
     const key = JSON.stringify([rtl, p.personas, p.nets, p.scenes.map(({ board, strokes, sync, ...rest }) => rest)]);
     if (key !== planCache.key) planCache = { key, plan: artPlan(p, { rtl }) };
     return planCache.plan;
   };
+  function requestFor(item) {
+    const p = api.project;
+    const scene = p.scenes.find((s) => s.id === item.sceneId);
+    const strokes = scene?.strokes || [];
+    let sketch = null;
+    if (strokes.some((stroke) => stroke.length > 1)) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 768;
+      canvas.height = 576;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = "#252525";
+        ctx.lineWidth = 3;
+        ctx.lineCap = ctx.lineJoin = "round";
+        for (const stroke of strokes) {
+          if (stroke.length < 2) continue;
+          ctx.beginPath();
+          ctx.moveTo(stroke[0][0] * canvas.width / 100, stroke[0][1] * canvas.height / 100);
+          for (const [x, y] of stroke.slice(1)) ctx.lineTo(x * canvas.width / 100, y * canvas.height / 100);
+          ctx.stroke();
+        }
+        ctx.font = "bold 16px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        sketchLabels(scene).forEach((label, i) => {
+          const bounds = strokeBounds(scene, label.strokes);
+          if (!bounds) return;
+          const x = Math.max(16, Math.min(canvas.width - 16, bounds.left * canvas.width / 100));
+          const y = Math.max(16, bounds.top * canvas.height / 100 - 13);
+          ctx.fillStyle = "#eef4ed";
+          ctx.fillRect(x - 14, y - 11, 28, 22);
+          ctx.strokeStyle = "#25594d";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x - 14, y - 11, 28, 22);
+          ctx.fillStyle = "#183f35";
+          ctx.fillText(String(i + 1), x, y);
+        });
+        sketch = canvas.toDataURL("image/png");
+      }
+    }
+    return aiRequestFor(p, plan(), item, { sketch });
+  }
 
   /** The toolbar button: "✦ Draw with AI (n)", or progress while panels are being drawn. */
   function button() {
@@ -117,14 +157,15 @@ export function createArtTools(w) {
     scopes?.addEventListener("change", update);
     quality.addEventListener("change", update);
     update();
-    box.replaceChildren(head, summary,
-      el("p", { class: "w-hint" }, "Each panel’s sentence, its characters’ definitions, the scene’s background photo if you chose one, and, for consistent designs, an earlier panel of the same character are sent to OpenAI. Attached images add input cost. Your captions and balloons stay on top and stay editable; Undo removes a drawing. Tap a panel → What was sent to AI to see a request."),
+    // el() skips null children; the DOM's replaceChildren would print "null"
+    box.replaceChildren(...[head, summary,
+      el("p", { class: "w-hint" }, "Drawing sends the scene’s notes, image captions, and up to four visual references to OpenAI. References can include the background photo, character design, sketch, and board images. Attached images add input cost. Choose What was sent to AI from a panel’s menu to inspect the request."),
       key ? el("label", { class: "w-art-key" }, el("span", {}, "Your OpenAI key (kept in this tab’s memory only, never in projects)"), key) : null,
       err,
       el("details", { class: "w-art-options" }, el("summary", {}, "Options"),
         el("div", { class: "w-row" }, el("label", {}, "Model ", model), el("label", {}, "Quality ", quality)),
         scopes),
-      el("div", { class: "w-row w-end" }, close(), draw));
+      el("div", { class: "w-row w-end" }, close(), draw)].filter(Boolean));
     requestAnimationFrame(() => (key || draw).focus());
   }
 
@@ -148,7 +189,7 @@ export function createArtTools(w) {
       run.label = item.label;
       paint();
       w.refresh();
-      const sent = aiRequestFor(api.project, plan(), item);
+      const sent = requestFor(item);
       const request = serviceBody(sent, { model: st.artModel || status?.models?.[0]?.id, quality: st.artQuality });
       const record = st.aiSent[key] = { time: Date.now(), model: request.model, size: request.size, quality: request.quality, prompt: sent.prompt, references: sent.references, outcome: "sending" };
       try {
@@ -179,7 +220,10 @@ export function createArtTools(w) {
     const error = run.error;
     run = null;
     w.refresh();
-    paint();
+    // done: the message below says what happened, so the sheet closes instead of
+    // falling back to "Draw 0 panels"; it stays open only to show an error
+    if (error && !stopped) paint();
+    else dialog?.close();
     api.notify(stopped ? `Stopped. ${made} panel${made === 1 ? "" : "s"} drawn; the provider may still bill a request in progress.` : error && !made ? error : `${made} panel${made === 1 ? "" : "s"} drawn with AI. Tap a panel to redraw it or go back to the built-in drawing.`);
   }
   function stop() { run?.abort.abort(); }
@@ -213,7 +257,7 @@ export function createArtTools(w) {
     const item = plan().find((i) => i.key === key);
     if (!item) return;
     const last = st.aiSent[key];
-    const next = aiRequestFor(api.project, plan(), item);
+    const next = requestFor(item);
     const model = st.artModel || status?.models?.[0]?.id || imageStatus().models?.[0]?.id || "";
     const block = (title, r, meta) => el("section", { class: "w-sent-block", "aria-label": title },
       el("h3", {}, title), el("p", { class: "w-hint" }, meta),
@@ -222,6 +266,7 @@ export function createArtTools(w) {
           el("figure", { class: "w-sent-ref", role: "listitem" }, el("img", { src: x.data, alt: `Image ${i + 1}: ${x.label}` }), el("figcaption", {}, `Image ${i + 1} · ${x.label}`))))
         : el("p", { class: "w-hint" }, "No images attached: the prompt alone."),
       el("pre", { class: "w-sent-prompt", tabindex: "0", "aria-label": `${title}: the prompt` }, r.prompt));
+    const trigger = document.activeElement;
     const dlg = modal(el("div", { class: "w-art w-sent" },
       el("h2", {}, "What was sent to AI"),
       el("p", { class: "w-hint" }, item.label),
@@ -229,9 +274,16 @@ export function createArtTools(w) {
         : el("p", { class: "w-hint" }, "Nothing has been sent for this panel in this session. Requests are kept until you reload, never in the project."),
       block(last ? "Next request, if you draw it again" : "Next request, if you draw it", next, `${model} · ${next.size} · ${st.artQuality}`),
       el("div", { class: "w-row w-end" }, el("button", { type: "button", class: "w-btn", onclick: () => dlg.close() }, "Close"))),
-    { label: "What was sent to AI" });
+    { label: "What was sent to AI", onClose: () => {
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    } });
     requestAnimationFrame(() => dlg.box.querySelector(".w-btn")?.focus());
   }
+  function showScenePrompt(sceneId) {
+    const first = plan().find((item) => item.sceneId === sceneId);
+    if (first) showSent(first.key);
+    else api.notify("Write a line in this scene to preview its first manga prompt.");
+  }
 
-  return { button, open, panelMenu, showSent, hasAny: () => plan().some((x) => x.hasArt), isRunning: () => !!run, destroy() { stop(); dialog?.close(); } };
+  return { button, open, panelMenu, showSent, showScenePrompt, hasAny: () => plan().some((x) => x.hasArt), isRunning: () => !!run, destroy() { stop(); dialog?.close(); } };
 }

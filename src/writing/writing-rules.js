@@ -82,7 +82,7 @@ const STOP = new Set(
 const NEGATED = /\b(not|never|no longer|aren['’]t|isn['’]t|cannot|can['’]t|won['’]t)\b/iu;
 const PLURAL_OBJECT = /^\S+(?:\s+\w+){0,2}?\s+(them|both|the two|the pair)\b/iu;
 
-function findMentions(people, sentence) {
+export function findMentions(people, sentence) {
   const found = [];
   for (const p of people) {
     const re = new RegExp(`(?<![\\p{L}\\p{N}_])(${escapeRe(p.name)})(?![\\p{L}\\p{N}_])`, "gu");

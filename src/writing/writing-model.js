@@ -134,7 +134,7 @@ export function markParagraphsSynced(p, sceneId, texts) {
 }
 
 // ------------------------------------------------------------------ graph → text
-function diffAgainst(net, base) {
+export function diffAgainst(net, base) {
   const changes = [];
   const baseIds = new Set(base?.personaIds || (base?.relations || []).flatMap(r => [r.from, r.to]));
   for (const id of net.personaIds) if (!baseIds.has(id)) changes.push({ type: "persona_added", personaId: id });
@@ -603,7 +603,29 @@ export function setSceneTitle(p, sceneId, title) {
   return true;
 }
 
-// ------------------------------------------------------------------ onion skin
+// ------------------------------------------------------------------ cast
+/** Reuse a named character across scenes, including when the active graph changes. */
+export function addToCast(p, scene, { id, name, position }) {
+  const net = activeNet(p, scene.start);
+  if (!id) {
+    const clean = name?.trim().slice(0, 80);
+    if (!clean) return false;
+    id = (p.personas.find((q) => q.name.toLowerCase() === clean.toLowerCase()) || newPersona(p, { name: clean })).id;
+  }
+  if (scene.cast.includes(id) || !p.personas.some((q) => q.id === id)) return false;
+  if (!net.personaIds.includes(id)) {
+    net.nodes[id] = net.personaIds.length ? placeNewNodes(net, [{ tempId: id }], [])[id] : [50, 50];
+    net.personaIds.push(id);
+  }
+  const occupied = scene.cast.map((other) => stagePlace(scene, other));
+  const spots = [50, 67, 33].flatMap((y) => [50, 25, 75, 15, 85].map((x) => ({ x, y })));
+  const space = ({ x, y }) => Math.min(...occupied.map((q) => Math.hypot(q.x - x, q.y - y)));
+  const free = spots.reduce((best, spot) => space(spot) > space(best) ? spot : best);
+  scene.cast.push(id);
+  if (!scene.placements.some((v) => v.id === id)) scene.placements.push({ id, ...(position || free), scale: 1 });
+  return true;
+}
+
 /** Where a persona stands on a scene's stage: their placement, or the default spot for their place in the cast. */
 export function stagePlace(scene, id) {
   const v = scene.placements.find((x) => x.id === id);
@@ -655,7 +677,9 @@ export function ensureBoard(scene) {
 export const cardPos = (scene, key) => scene.board?.pos?.[key] || BOARD_LAYOUT[key];
 /** A new, empty scene over [start, end]; its stager opens next. */
 export function newSceneAt(p, start, end) {
-  return addStagedScene(p, { title: "Untitled scene", start, end, cast: [], placements: {}, what: "", dialogue: "", notes: "" });
+  const scene = addStagedScene(p, { title: "Untitled scene", start, end, cast: [], placements: {}, what: "", dialogue: "", notes: "" });
+  scene.background = "blank";
+  return scene;
 }
 /** Free slot on the first track that starts at or after `t`. */
 export function freeSlot(p, t, length = 1) {

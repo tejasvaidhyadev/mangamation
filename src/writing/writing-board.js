@@ -1,96 +1,131 @@
 // Notes, references, sketches and the optional stage share one scene board.
 
-import { el, svg, icon, ICONS, popover, closePopover } from "./writing-dom.js";
-import { activeNet, EXPRESSIONS, okUrl } from "../model.js";
-import { scenery } from "../art.js";
+import { el, svg, icon, ICONS, popover, closePopover, positionPopover } from "./writing-dom.js";
+import { activeNet, EXPRESSIONS, okUrl, uid } from "../model.js";
 import { readArtwork, addArtwork } from "../media.js";
 import { lookOf, palette, toneDefs, bust } from "./manga-art.js";
-import { explainShots, SHOT_LABELS, settingReason, chapterBeats, nearer, CARD_USE, placeDetails } from "./manga-render.js";
+import { explainShots, SHOT_LABELS, chapterBeats, nearer, CARD_USE } from "./manga-render.js";
 import {
-  isMutual, netName, round1, sceneEnd, ensureBoard, addBoardNote, addBoardImage, writeActionIntoDraft,
+  MAX_SKETCH_LABELS, MAX_SKETCH_LABEL, MAX_SKETCH_PROMPT,
+  sketchLabels, looseStrokeIndices, strokeBounds, selectSketchStrokes, deleteSketchDrawing, eraseSketchStrokes,
+} from "./sketch-labels.js";
+import {
+  addToCast, isMutual, netName, round1, sceneEnd, scenesByTime, addBoardNote, addBoardImage, writeActionIntoDraft,
   NOTE_COLORS, dialogueRows, setDialogueRow, stagePlace, previousStage, carryOverPositions,
   saveToLibrary, addFromLibrary, addDropped,
 } from "./writing-model.js";
 
 const NOTE_FILL = { yellow: "#fff3a6", pink: "#ffd9e3", blue: "#d8ecff", green: "#dcf5d3" };
-const BACKGROUNDS = ["village", "forest", "station", "rooftop", "city", "blank"];
-const TITLES = { cast: "Characters", stage: "Stage", background: "Setting", action: "What happens", dialogue: "Dialogue", notes: "Visual notes" };
+const TITLES = { action: "What happens", dialogue: "Dialogue", notes: "Visual notes" };
 // One-tap shots for the Visual note: only shots the renderer can draw.
 const SHOT_CHIPS = [["Establishing", "establishing shot"], ["Wide", "wide shot"], ["Two-shot", "two-shot"], ["Over-the-shoulder", "over the shoulder"], ["Close-up", "close-up"], ["Hands", "close-up of hands"], ["Shadow", "in shadow"]];
-// The kinds of thing the + Add drawer offers. Everything but Image is a sticky card (note.kind).
+// Image is a visual reference. The other materials are editable cards.
 const KINDS = {
-  note: { label: "Note", icon: "📝", color: "yellow", hint: "Pin to a persona: joins their AI prompt", placeholder: "A detail that belongs to this scene…" },
-  image: { label: "Image", icon: "🖼️", hint: "A reference picture; pin to a persona for their AI panels" },
-  prop: { label: "Prop", icon: "🧰", color: "blue", hint: "Pin to who has it: joins their AI prompt", placeholder: "An object in the scene, e.g. a red umbrella" },
-  place: { label: "Place detail", icon: "📍", color: "green", hint: "Joins the setting in the AI prompts", placeholder: "A detail of the place, e.g. paper lanterns over the gate" },
-  outfit: { label: "Outfit", icon: "👕", color: "pink", hint: "Pin to who wears it: joins their AI prompt", placeholder: "What someone wears here, e.g. a torn school blazer" },
+  note: { label: "Note", icon: "📝", color: "yellow", hint: "Adds context to the scene prompt", placeholder: "A detail that belongs to this scene…" },
+  image: { label: "Image", icon: "🖼️", hint: "A visual reference" },
+  prop: { label: "Prop", icon: "🧰", color: "blue", hint: "An object in the scene", placeholder: "An object in the scene, e.g. a red umbrella" },
+  place: { label: "Visual detail", icon: "📍", color: "green", hint: "A visual detail for the AI prompt", placeholder: "e.g. Paper lanterns over the gate" },
+  outfit: { label: "Outfit", icon: "👕", color: "pink", hint: "What someone wears", placeholder: "What someone wears here, e.g. a torn school blazer" },
   sfx: { label: "Sound effect", icon: "💥", color: "yellow", hint: "Lettered in this scene’s action panels", placeholder: "The sound, e.g. KRAK!" },
-  mood: { label: "Mood", icon: "🌙", color: "blue", hint: "Private: just for you", placeholder: "How the scene should feel" },
-  quote: { label: "Quote", icon: "❝", color: "yellow", hint: "Private: just for you", placeholder: "A line to keep in mind" },
-  link: { label: "Link", icon: "🔗", color: "blue", hint: "Private: a web page to come back to", placeholder: "What this link is for" },
+  mood: { label: "Mood", icon: "🌙", color: "blue", hint: "Describe how the scene should feel", placeholder: "How the scene should feel" },
+  quote: { label: "Quote", icon: "❝", color: "yellow", hint: "Keep a line with the scene", placeholder: "A line to keep in mind" },
+  link: { label: "Link", icon: "🔗", color: "blue", hint: "AI uses your description without opening the link", placeholder: "What this link is for" },
 };
 const kindOf = (n) => (KINDS[n?.kind] && n.kind !== "image" ? n.kind : "note");
+const CHARACTER_MATERIALS = new Set(["note", "image", "prop", "outfit"]);
 const FACE_NAMES = { neutral: "Calm", smile: "Smiling", grin: "Grinning", determined: "Determined", sad: "Sad", shock: "Shocked", angry: "Angry", menace: "Menacing" };
-const SETTING_NAMES = { gate: "village gate", road: "road", forest: "forest", interior: "indoors", plain: "blank" };
-const settingName = (k) => SETTING_NAMES[k] || k.replace(/^scenery:/, "");
 const tilt = (id) => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0; return ((h % 5) - 2) * 0.7; };
 
 export function createBoard(w) {
   const { api, st, act } = w;
   const title = el("input", { class: "w-board-title", maxlength: 160, "aria-label": "Scene title", placeholder: "Untitled scene" });
   const menuBtn = el("button", { type: "button", class: "w-icon-btn", "aria-label": "Scene options", title: "Scene options" }, icon(ICONS.more, 18));
-  const back = el("button", { type: "button", class: "w-stage-back", onclick: () => act.leaveStager() }, icon(ICONS.left, 16), "Writing");
+  const { tabs: leftTabs } = w.leftTabs("stager");
+  // scene navigation: ‹ 2 / 5 › in story order
+  const prevScene = el("button", { type: "button", class: "w-icon-btn w-stager-step", "aria-label": "Previous scene", title: "Previous scene (Alt+←)", onclick: () => stepScene(-1) }, "‹");
+  const nextScene = el("button", { type: "button", class: "w-icon-btn w-stager-step", "aria-label": "Next scene", title: "Next scene (Alt+→)", onclick: () => stepScene(1) }, "›");
+  const sceneCount = el("span", { class: "w-stager-count", "aria-live": "polite" });
+  const sceneNav = el("div", { class: "w-stager-nav", role: "group", "aria-label": "Scenes" }, prevScene, sceneCount, nextScene);
+  const timeChip = el("button", { type: "button", class: "w-stager-chip", title: "Open the relationship graph this scene reads", onclick: () => { const sc = scene(); if (sc) act.showNet(sc.start); } });
+  const panelBtn = el("button", { type: "button", class: "w-btn w-small w-stager-panel-btn", "aria-controls": "w-stage-editor" }, "Scene panel");
   const fileIn = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true });
-  const tool = (label, glyph, attrs = {}) => el("button", { type: "button", class: "w-scene-tool", ...attrs },
-    el("span", { class: "w-tool-symbol", "aria-hidden": "true" }, glyph), label);
-  const sketchBtn = tool("Sketch", "✎", { "aria-pressed": "false" });
-  const clearBtn = el("button", { type: "button", class: "w-scene-tool" }, "Clear sketch");
-  const drawer = el("aside", { class: "w-drawer", id: "w-add-drawer", hidden: true, "aria-label": "Things to add to the board" });
-  const addBtn = tool("Materials", "✦", { "aria-expanded": "false", "aria-controls": "w-add-drawer", onclick: () => toggleDrawer() });
-  const editor = el("section", { id: "w-stage-editor", class: "w-stage-editor", "aria-labelledby": "w-stage-editor-title", hidden: true });
-  const editorTitle = el("h3", { id: "w-stage-editor-title" });
-  const editorBody = el("div", { class: "w-stage-editor-body" });
-  const toolButtons = new Map();
-  for (const [key, label, glyph] of [["cast", "Characters", "♙"], ["background", "Setting", "▧"], ["dialogue", "Dialogue", "▤"], ["action", "Scene details", "✎"]]) {
-    toolButtons.set(key, tool(label, glyph, { "aria-expanded": "false", "aria-controls": editor.id,
-      onclick: () => setEditor(editorKey === key ? null : key) }));
+  const tool = (label, glyph, attrs = {}) => el("button", {
+    type: "button", class: "w-scene-tool", "aria-label": label,
+    "data-tool-tip": attrs["aria-keyshortcuts"] ? `${label} · ${attrs["aria-keyshortcuts"]}` : label,
+    ...attrs,
+  }, icon(glyph, 20));
+  const moveBtn = tool("Move", ICONS.select, { "aria-pressed": "true", "aria-keyshortcuts": "V",
+    onclick: () => { st.linkFrom = null; chooseCanvasTool("move"); } });
+  const sketchBtn = tool("Sketch", ICONS.pencil, { "aria-pressed": "false", "aria-keyshortcuts": "P",
+    onclick: () => chooseCanvasTool(st.sketching ? "move" : "sketch") });
+  const eraseBtn = tool("Erase strokes", ICONS.eraser, { hidden: true, "aria-pressed": "false", "aria-keyshortcuts": "E",
+    onclick: () => chooseCanvasTool(eraseMode ? "move" : "erase") });
+  const labelBtn = tool("Label by area", ICONS.marquee, { hidden: true, "aria-pressed": "false", "aria-keyshortcuts": "L",
+    onclick: () => chooseCanvasTool(labelMode ? "move" : "label") });
+  const sketchHint = el("span", { class: "w-sketch-hint", role: "status", hidden: true });
+  // The scene panel: docked beside the canvas on wide screens, over it on narrow ones.
+  const editor = el("aside", { id: "w-stage-editor", class: "w-stage-editor w-inspector", "aria-label": "Scene panel" });
+  const editorBody = el("div", { class: "w-stage-editor-body", role: "tabpanel" });
+  const drawer = el("div", { class: "w-drawer w-inspector-materials", id: "w-add-drawer", role: "tabpanel", hidden: true, "aria-label": "Saved materials" });
+  const addBtn = tool("Materials", ICONS.add, { "aria-haspopup": "dialog", "aria-expanded": "false",
+    onclick: () => { if (addBtn.getAttribute("aria-expanded") === "true") closePopover(); else openAddMenu(); } });
+  const PANEL_TABS = [["cast", "Cast", "♙"], ["dialogue", "Dialogue", "▤"], ["action", "Details", "✎"], ["materials", "Library", "✦"]];
+  const tabButtons = new Map();
+  const tabList = el("div", { class: "w-inspector-tabs", role: "tablist", "aria-label": "Scene panel" });
+  for (const [key, label, glyph] of PANEL_TABS) {
+    const b = el("button", { type: "button", role: "tab", class: "w-inspector-tab", "data-tab": key, "aria-selected": "false",
+      onclick: () => setEditor(key, b) }, el("span", { class: "w-tool-symbol", "aria-hidden": "true" }, glyph), el("span", { class: "w-inspector-tab-label" }, label));
+    tabButtons.set(key, b);
+    tabList.append(b);
   }
-  const editorDone = el("button", { type: "button", class: "w-btn w-small", onclick: () => setEditor(null) }, "Done");
-  editor.append(el("div", { class: "w-stage-editor-head" }, editorTitle, editorDone), editorBody);
+  tabList.addEventListener("keydown", (e) => {
+    const keys = [...tabButtons.keys()];
+    const i = keys.indexOf(editorKey);
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    setEditor(keys[(i + d + keys.length) % keys.length]);
+  });
+  const editorDone = el("button", { type: "button", class: "w-x w-inspector-close", "aria-label": "Hide the scene panel", title: "Hide the scene panel", onclick: () => setEditor(null) }, "×");
+  const editorTitle = el("h3", { id: "w-stage-editor-title", class: "w-inspector-title" });
+  editor.append(el("div", { class: "w-inspector-head" }, tabList, editorDone), editorTitle, editorBody, drawer);
   editorBody.addEventListener("focusout", () => requestAnimationFrame(() => { if (!editor.hidden && root.isConnected) render(); }));
-  const viewButton = tool("Stage", "▣", { "aria-pressed": "false", "aria-controls": "scene-stage",
-    onclick: () => toggleStage(!stageOpen) });
-  const noteButton = tool("Sticky note", "▤", { class: "w-scene-tool w-add-sticky", onclick: () => addKind("note") });
-  const imageButton = tool("Image", "▨", { onclick: () => addKind("image") });
-  const materials = el("div", { class: "w-canvas-tools", role: "group", "aria-label": "Make things" },
-    noteButton, imageButton, sketchBtn, clearBtn, addBtn, fileIn);
-  const stageTools = el("div", { class: "w-canvas-tools w-canvas-scene-tools", role: "group", "aria-label": "Arrange the scene" },
-    viewButton, ...toolButtons.values());
-  const tools = el("div", { class: "w-board-tools w-scene-tools", role: "region", "aria-label": "Scene toolbox" }, materials, stageTools);
+  const noteButton = tool("Sticky note", ICONS.note, { "aria-keyshortcuts": "N", onclick: () => addKind("note") });
+  const imageButton = tool("Add image", ICONS.image, { "aria-keyshortcuts": "I", onclick: () => addKind("image") });
+  const tools = el("div", { class: "w-scene-tools", role: "group", "aria-label": "Scene tools" },
+    el("div", { class: "w-scene-tool-group" }, moveBtn, sketchBtn, eraseBtn, labelBtn),
+    el("div", { class: "w-scene-tool-group" }, noteButton, imageButton, addBtn), fileIn);
   const banner = el("div", { class: "w-board-banner", hidden: true });
   const board = el("div", { class: "w-board" });
   const links = svg("svg", { class: "w-board-links" });
   const sketch = svg("svg", { class: "w-board-sketch", viewBox: "0 0 100 100", preserveAspectRatio: "none" });
+  const sketchTags = el("div", { class: "w-sketch-tags", "aria-label": "Sketch labels" });
   const stage = el("div", { class: "w-scene-stage", id: "scene-stage", hidden: true });
   const scrapHint = el("div", { class: "w-scrapbook-hint" },
-    el("h3", {}, "Start with a note"),
-    el("p", {}, "Double-click anywhere to write, or drop an image on the board."));
-  board.append(stage, scrapHint);
+    el("p", {}, "Double-click to write a note, or drop or paste an image here."));
+  board.append(links, stage, scrapHint, sketchTags, sketchHint);
   const scroll = el("div", { class: "w-board-scroll", tabindex: "0", role: "region", "aria-label": "Scene canvas" }, board);
-  const area = el("div", { class: "w-board-area w-stager-area" }, scroll, editor, drawer);
+  const area = el("div", { class: "w-board-area w-stager-area" }, tools, scroll, editor);
   const empty = el("div", { class: "w-board-empty", hidden: true },
     el("h3", {}, "No scene here yet"),
+    el("p", { class: "w-hint" }, "Drag across the Scenes row of the timeline, or start one here."),
     el("button", { type: "button", class: "w-btn w-primary", onclick: () => act.openStager() }, "+ Scene"));
-  const root = el("section", { class: "w-board-pane w-stager", "aria-label": "Stager" },
-    el("div", { class: "w-pane-head w-stager-head" }, back, title, menuBtn),
-    tools, banner, area, empty);
+  const root = el("section", { class: "w-board-pane w-stager", "aria-label": "Stager", id: "workspace-stager" },
+    el("div", { class: "w-pane-head w-stager-head" }, leftTabs, sceneNav, title, timeChip, panelBtn, menuBtn),
+    banner, area, empty);
 
   const cards = new Map();
   const scene = () => w.currentScene();
   const sid = () => scene()?.id;
-  let editorKey = null;
+  let editorKey = "cast";
   let editorReturn = null;
-  let stageOpen = false;
+  let stageOpen = true;
+  let panelPref = false;
+  let labelMode = false;
+  let eraseMode = false;
+  let erasure = null;
+  const overlayMode = () => root.clientWidth > 0 && root.clientWidth < 860;
+  const panelVisible = () => panelPref;
   let selectedCard = null;
   const inScene = (fn, label) => {
     return editScene(sid(), fn, label);
@@ -99,30 +134,84 @@ export function createBoard(w) {
     return api.commit(() => { const s = api.project.scenes.find((x) => x.id === id); if (s) fn(s, api.project); }, null, label);
   };
 
-  function setEditor(key, trigger = toolButtons.get(key)) {
-    if (!key && editor.hidden) return;
-    if (editor.contains(document.activeElement)) document.activeElement.blur();
-    editorKey = key;
-    if (key) {
-      toggleDrawer(false);
-      editorReturn = trigger;
-      stageOpen = true;
-      st.sketching = false;
-      scroll.scrollTop = 0;
+  /** Show a tab of the scene panel (null hides the panel). */
+  function setEditor(key, trigger = null) {
+    if (!key) {
+      if (editor.contains(document.activeElement)) document.activeElement.blur();
+      panelPref = false;
+      render();
+      (editorReturn?.isConnected ? editorReturn : panelBtn).focus({ preventScroll: true });
+      return;
     }
+    if (editor.contains(document.activeElement) && key !== editorKey) document.activeElement.blur();
+    editorKey = key;
+    editorReturn = trigger && !editor.contains(trigger) ? trigger : editorReturn;
+    panelPref = true;
+    if (key === "cast") stageOpen = true;
+    setCanvasTool("move");
     render();
-    if (key) editorDone.focus();
-    else if (editorReturn?.isConnected) editorReturn.focus({ preventScroll: true });
-    else toolButtons.get("cast").focus({ preventScroll: true });
+    tabButtons.get(key)?.focus({ preventScroll: true });
   }
+  panelBtn.addEventListener("click", () => {
+    if (panelVisible()) setEditor(null); else setEditor(editorKey, panelBtn);
+  });
   function toggleStage(open) {
-    setEditor(null);
-    toggleDrawer(false);
-    st.sketching = false;
+    setCanvasTool("move");
     stageOpen = open;
     render();
     if (open) scroll.scrollTop = 0;
   }
+  function openAddMenu(point = null) {
+    if (st.sketching || st.linkFrom || labelMode || eraseMode) {
+      setCanvasTool("move");
+      st.linkFrom = null;
+      render();
+    }
+    const rect = addBtn.getBoundingClientRect();
+    const clickSpot = point ? spotAt(point.x, point.y) : null;
+    const returnTo = point ? scroll : addBtn;
+    const add = (kind, spot) => { closePopover(); addKind(kind, spot); };
+    const tiles = Object.entries(KINDS).filter(([kind]) => kind !== "note" && kind !== "image").map(([kind, material]) => {
+      const label = material.label;
+      const button = el("button", { type: "button", class: "w-material-sample", title: material.hint,
+        style: { "--sample-paper": NOTE_FILL[material.color] || "#e3ebe6" },
+        onclick: () => add(kind, clickSpot) },
+      el("span", { class: "w-material-paper", "aria-hidden": "true" }, material.icon),
+      el("span", {}, label));
+      makeMaterialDraggable(button, kind, (spot) => add(kind, spot));
+      return button;
+    });
+    const option = (label, run) => el("button", { type: "button", class: "w-btn w-small",
+      onclick: () => { closePopover(); run(); } }, label);
+    const pop = popover(point?.x ?? rect.left + rect.width / 2, point?.y ?? rect.bottom,
+      el("div", { class: "w-material-tray" },
+        el("h3", {}, "Materials"),
+        el("div", { class: "w-material-grid", role: "group", "aria-label": "Choose a material" }, ...tiles),
+        el("div", { class: "w-material-tray-footer" }, option("Saved materials", () => setEditor("materials", addBtn)))),
+      { className: "w-material-popover", trigger: addBtn, onClose: () => {
+        clearMaterialPreview();
+        addBtn.setAttribute("aria-expanded", "false");
+        returnTo.focus({ preventScroll: true });
+      } });
+    if (!point && getComputedStyle(tools).flexDirection === "column") {
+      positionPopover(pop, rect.right + pop.offsetWidth / 2 + 10, rect.top - 12);
+    }
+    pop.setAttribute("aria-label", "Materials");
+    addBtn.setAttribute("aria-expanded", "true");
+    focusContextMenu(pop);
+  }
+  function stepScene(d) {
+    const list = scenesByTime(api.project);
+    const i = list.findIndex((x) => x.id === sid());
+    const next = list[i + d];
+    if (next) act.openStager({ sceneId: next.id });
+  }
+  root.addEventListener("keydown", (e) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    if (e.target.closest?.("input,textarea,select,[contenteditable]")) return;
+    e.preventDefault();
+    stepScene(e.key === "ArrowLeft" ? -1 : 1);
+  });
 
   // ---------------------------------------------------------------- header
   title.addEventListener("blur", () => {
@@ -145,10 +234,15 @@ export function createBoard(w) {
   function visibleSpot(h = 130) {
     const W = board.clientWidth || 800, H = board.clientHeight || 700;
     const cw = cardWidth(W);
-    const rects = [...cards.values()].map((c) => [c.offsetLeft - 8, c.offsetTop - 8, c.offsetWidth + 16, c.offsetHeight + 16]);
-    if (!stage.hidden) rects.push([stage.offsetLeft - 8, stage.offsetTop - 8, stage.offsetWidth + 16, stage.offsetHeight + 16]);
-    const free = (x, y) => !rects.some(([rx, ry, rw, rh]) => x < rx + rw && x + cw > rx && y < ry + rh && y + h > ry);
     const br = board.getBoundingClientRect(), sr = scroll.getBoundingClientRect();
+    const rects = [...cards.values()].map((c) => [c.offsetLeft - 8, c.offsetTop - 8, c.offsetWidth + 16, c.offsetHeight + 16]);
+    if (!stage.hidden) {
+      for (const item of stage.querySelectorAll("[data-token], .w-stage-start, .w-stage-caption")) {
+        const r = item.getBoundingClientRect();
+        rects.push([r.left - br.left - 8, r.top - br.top - 8, r.width + 16, r.height + 16]);
+      }
+    }
+    const free = (x, y) => !rects.some(([rx, ry, rw, rh]) => x < rx + rw && x + cw > rx && y < ry + rh && y + h > ry);
     const x0 = Math.max(8, sr.left - br.left + 8), y0 = Math.max(8, sr.top - br.top + 8);
     const x1 = Math.min(W - cw - 4, sr.right - br.left - cw - 8);
     const y1 = Math.min(H - h - 4, sr.bottom - br.top - h - 8);
@@ -160,25 +254,35 @@ export function createBoard(w) {
   }
   /** Add one thing of a kind at a spot (default: the first free place in view). */
   function addKind(kind, spot = null) {
+    if (st.sketching || labelMode || eraseMode) {
+      setCanvasTool("move");
+      render();
+    }
     if (kind === "image") { pendingImage = { spot, sceneId: sid() }; fileIn.click(); return; }
     const k = KINDS[kind] ? kind : "note";
     let id = null;
     const at = spot || visibleSpot();
-    try {
-      inScene((s) => { id = addBoardNote(s, { ...at, kind: k, color: k === "note" ? NOTE_COLORS[(s.board?.notes.length || 0) % NOTE_COLORS.length] : KINDS[k].color }).id; }, `Add ${KINDS[k].label.toLowerCase()}`);
-    } catch (err) { api.notify(err.message); return; }
+    inScene((s) => {
+      const note = addBoardNote(s, { x: at.x, y: at.y, kind: k,
+        color: k === "note" ? NOTE_COLORS[(s.board?.notes.length || 0) % NOTE_COLORS.length] : KINDS[k].color });
+      attachMaterial(s, note, at);
+      id = note.id;
+    }, `Add ${KINDS[k].label.toLowerCase()}`);
     if (!id) return;
-    toggleDrawer(false);
     requestAnimationFrame(() => editCard("note:" + id));
   }
   function addLibraryItem(itemId, spot = null) {
     let id = null;
     const at = spot || visibleSpot();
-    try { inScene((s, p) => { id = addFromLibrary(p, s, itemId, at).id; }, "Add from library"); } catch (err) { api.notify(err.message); return; }
-    if (id) {
-      toggleDrawer(false);
-      requestAnimationFrame(() => editCard("note:" + id));
-    }
+    inScene((s, p) => {
+      const note = addFromLibrary(p, s, itemId, { x: at.x, y: at.y });
+      attachMaterial(s, note, at);
+      id = note.id;
+    }, "Add from library");
+    if (id) requestAnimationFrame(() => editCard("note:" + id));
+  }
+  function attachMaterial(s, card, spot) {
+    if (spot.persona && s.cast.includes(spot.persona)) card.link = { kind: "persona", id: spot.persona };
   }
   let pendingImage = null;
   fileIn.addEventListener("change", async () => {
@@ -197,15 +301,31 @@ export function createBoard(w) {
         if (ok) api.notifyUndo("Image replaced.");
       } else {
         const spot = request.spot || (request.sceneId === sid() ? visibleSpot(200) : { x: 4, y: 4 });
-        editScene(request.sceneId, (s, p) => addBoardImage(s, addArtwork(p, asset), { ...spot, caption: asset.name.replace(/\.\w+$/, "").slice(0, 300) }), "Add image");
-        if (request.sceneId === sid()) toggleDrawer(false);
+        let id = null;
+        const ok = editScene(request.sceneId, (s, p) => {
+          const image = addBoardImage(s, addArtwork(p, asset), { x: spot.x, y: spot.y, caption: asset.name.replace(/\.\w+$/, "").slice(0, 300) });
+          attachMaterial(s, image, spot);
+          id = image.id;
+        }, "Add image");
+        if (ok && request.sceneId === sid()) selectCard("img:" + id, true);
       }
     } catch (err) { api.notify(err.message); }
   });
-  sketchBtn.addEventListener("click", () => { st.sketching = !st.sketching; render(); });
-  clearBtn.addEventListener("click", () => {
-    if (inScene((s) => (s.strokes = []), "Clear sketch")) api.notifyUndo("Sketch cleared.");
-  });
+  function setCanvasTool(tool) {
+    st.sketching = tool === "sketch";
+    labelMode = tool === "label";
+    eraseMode = tool === "erase";
+    erasure = null;
+    if (tool !== "move") st.linkFrom = null;
+  }
+  function chooseCanvasTool(tool) {
+    setCanvasTool(tool);
+    render();
+    scroll.focus({ preventScroll: true });
+  }
+  function clearSketch() {
+    if (inScene((s) => { s.strokes = []; delete s.sketchLabels; }, "Clear sketch")) api.notifyUndo("Sketch cleared.");
+  }
   function writeIntoDraft() {
     let n = 0;
     inScene((s) => { n = writeActionIntoDraft(s); }, "Write into draft");
@@ -233,9 +353,9 @@ export function createBoard(w) {
       const q = p.personas.find((x) => x.id === id);
       if (!q) return null;
       const add = (position) => {
-        addPersona(id, position);
+        inScene((sc, project) => addToCast(project, sc, { id, position }), "Add character to scene");
         editorBody.querySelector(".w-cast-choice")?.focus();
-        if (!editorBody.contains(document.activeElement)) editorDone.focus();
+        if (!editorBody.contains(document.activeElement)) tabButtons.get("cast").focus();
       };
       const button = el("button", { type: "button", class: "w-cast-choice", onclick: () => add() },
         el("span", { class: "w-pchip-face", html: portraitHTML(q, idx(id)) }), `Add ${q.name}`);
@@ -249,10 +369,24 @@ export function createBoard(w) {
     });
     const nm = (id) => p.personas.find((x) => x.id === id)?.name || "?";
     const rels = net.relations.filter((r) => s.cast.includes(r.from) && s.cast.includes(r.to)).map((r) => `${nm(r.from)}${isMutual(r.label) ? "–" : "→"}${nm(r.to)} ${r.label}`);
+    const name = el("input", { type: "text", maxlength: 80, placeholder: "Character name", required: true,
+      "aria-label": "Character name", oninput: () => name.setCustomValidity("") });
+    const create = el("form", { class: "w-cast-add", onsubmit: (e) => {
+      e.preventDefault();
+      const value = name.value.trim();
+      if (!value || s.cast.some((id) => nm(id).toLowerCase() === value.toLowerCase())) {
+        name.setCustomValidity(value ? "Already in this scene." : "Enter a name.");
+        name.reportValidity();
+        return;
+      }
+      name.blur();
+      inScene((sc, project) => addToCast(project, sc, { name: value }), "Add character to scene");
+      editorBody.querySelector(".w-cast-add input")?.focus({ preventScroll: true });
+    } }, name, el("button", { type: "submit", class: "w-btn w-primary w-small" }, "Add"));
     return [chips.length ? el("div", { class: "w-pchips" }, ...chips.filter(Boolean)) : null,
       rels.length ? el("p", { class: "w-hint" }, rels.join(" · ")) : null,
       available.length ? el("div", { class: "w-cast-choices" }, ...available) : null,
-      !net.personaIds.length ? el("p", {}, "Add characters to the relationship graph first.") : null,
+      create,
       el("button", { type: "button", class: "w-scene-link", onclick: () => act.showNet(s.start) }, `Open relationship graph · ${netName(p, net)}`)];
   }
   function stageCoordinates(rect, x, y) {
@@ -263,9 +397,7 @@ export function createBoard(w) {
   }
   function stageBody(s) {
     const p = api.project;
-    const box = el("div", { class: "w-stage w-playground", role: "group", "aria-label": "Stage. Drag characters to place them." },
-      el("button", { type: "button", class: "w-stage-art", "aria-label": "Change scene setting",
-        onclick: (e) => setEditor("background", e.currentTarget), html: settingArtHTML(s) }));
+    const box = el("div", { class: "w-stage w-playground", role: "group", "aria-label": "Stage. Drag characters to place them." });
     const [a, b] = s.cast;
     const ahead = nearer(s, a, b);
     const spoken = dialogueRows(p, s).find((row) => row.text && s.cast.includes(row.speakerId || a));
@@ -325,9 +457,8 @@ export function createBoard(w) {
       });
       box.appendChild(tok);
     });
-    if (!s.cast.length) box.appendChild(el("div", { class: "w-stage-start" },
-      el("h3", {}, "Who’s in this scene?"), el("p", {}, "Add a character, then drag them into place."),
-      el("button", { type: "button", class: "w-btn w-primary", onclick: () => setEditor("cast") }, "Choose characters")));
+    if (!s.cast.length) box.appendChild(el("button", { type: "button", class: "w-btn w-stage-start",
+      onclick: (e) => setEditor("cast", e.currentTarget) }, "Choose characters"));
     // onion skin: where the people this scene shares with the one before stood there
     const prev = previousStage(api.project, s.id);
     if (!prev?.shared.length) return [box];
@@ -345,8 +476,8 @@ export function createBoard(w) {
       inScene((sc, p) => { n = carryOverPositions(p, sc.id); }, "Carry over positions");
       api.notify(n ? `${n === 1 ? "1 person stands" : `${n} people stand`} where they did in “${prev.scene.title}”. Undo puts them back.` : "They already stand where they did.");
     } }, "Carry over positions");
-    return [box, el("div", { class: "w-row w-stage-prev" }, show, carry),
-      st.showPrevious ? el("p", { class: "w-hint" }, `Dashed: where ${prev.shared.map(nm).join(" and ")} stood in “${prev.scene.title}”.`) : null];
+    show.title = `Show positions from “${prev.scene.title}”`;
+    return [box, el("div", { class: "w-stage-caption" }, show, st.showPrevious ? carry : null)];
   }
   function faceHTML(persona, id, emotion) {
     const pid = "fc" + id.replace(/\W/g, "").slice(-10) + emotion;
@@ -378,69 +509,8 @@ export function createBoard(w) {
       btn("", "Auto (from the text)"),
       el("div", { class: "w-face-grid" }, ...EXPRESSIONS.map((v) => btn(v, FACE_NAMES[v], faceHTML(q, id, v)))),
       el("button", { type: "button", class: "w-btn w-small", onclick: () => { closePopover(); w.addDialogueLine(id, tok); } }, `Add a line for ${q.name}`),
-      el("button", { type: "button", class: "w-scene-link", onclick: () => { closePopover(); removePersona(id); toolButtons.get("cast").focus(); } }, "Remove from scene")));
+      el("button", { type: "button", class: "w-scene-link", onclick: () => { closePopover(); removePersona(id); tabButtons.get("cast").focus(); } }, "Remove from scene")));
     (pop.querySelector('[aria-pressed="true"]') || pop.querySelector("button"))?.focus();
-  }
-  /** The scene's background photo (chosen with "Use as background"), or null. */
-  const backgroundPhoto = (s) => {
-    const img = s.backgroundImage && s.board?.images.find((i) => i.id === s.backgroundImage);
-    const a = img && api.project.assets?.[img.asset];
-    return a ? { img, data: a.data } : null;
-  };
-  function settingArtHTML(s) {
-    const photo = backgroundPhoto(s);
-    if (photo) return `<img class="w-setting-photo" src="${photo.data}" alt="">`;
-    return `<svg viewBox="0 0 800 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${scenery(s.background)}</svg>`;
-  }
-  function settingBody(s) {
-    const choices = BACKGROUNDS.map((key) => {
-      const name = key[0].toUpperCase() + key.slice(1);
-      return el("button", { type: "button", class: "w-setting-choice", "data-setting": key,
-        "aria-pressed": String(key === s.background && !s.backgroundImage), onclick: () => {
-          if (key === "blank") removeBackground();
-          else inScene((sc) => { sc.background = key; delete sc.backgroundImage; }, "Change setting");
-          editorBody.querySelector(`[data-setting="${key}"]`)?.focus();
-        } }, el("span", { class: "w-setting-thumb", html: settingArtHTML({ background: key }) }), name);
-    });
-    const lock = el("input", { type: "checkbox", checked: s.settingLocked === true });
-    const use = el("p", { class: "w-hint w-setting-use", "aria-live": "polite" }, settingUse(s));
-    // (a focused control keeps its card from rebuilding, so refresh the line here)
-    lock.addEventListener("change", () => {
-      inScene((sc) => { if (lock.checked) sc.settingLocked = true; else delete sc.settingLocked; }, lock.checked ? "Always use this setting" : "Let words pick the setting");
-      if (scene()) use.textContent = settingUse(scene());
-    });
-    const photo = backgroundPhoto(s);
-    const photoLine = photo ? el("p", { class: "w-hint w-setting-photo-use" },
-      `Background photo: sent to OpenAI with this scene’s panels when drawn with AI. The built-in manga uses the ${s.background} drawing. `,
-      el("button", { type: "button", class: "w-scene-link", onclick: () => inScene((sc) => { delete sc.backgroundImage; }, "Stop using the background photo") }, "Stop using the photo")) : null;
-    return [el("div", { class: "w-setting-choices" }, ...choices), photoLine, use,
-      el("label", { class: "w-check w-small-check" }, lock, " Always use this setting")];
-  }
-  function removeBackground() {
-    if (inScene((sc) => {
-      sc.background = "blank";
-      sc.settingLocked = true;
-      delete sc.backgroundImage;
-    }, "Remove background")) api.notifyUndo("Background removed.");
-  }
-  /** What this scene's panels will really use as backdrop, and why (from the renderer). */
-  function settingUse(s) {
-    const p = api.project;
-    const beats = chapterBeats(p).filter((b) => b.sceneId === s.id);
-    if (!beats.length) return `Panels use: ${settingName(settingReason(s, "").setting)} (the Setting card).`;
-    // per backdrop: how many panels, and each reason once
-    const groups = new Map();
-    const why = (r) => r.from === "setting" ? (s.settingLocked ? "always" : "the Setting card") : `“${r.context}” in the ${r.from === "text" ? "draft" : "Visual note"}`;
-    for (const b of beats) {
-      const r = settingReason(s, b.text || "");
-      const g = groups.get(r.setting) || { n: 0, why: new Set() };
-      g.n++;
-      g.why.add(why(r));
-      groups.set(r.setting, g);
-    }
-    const parts = [...groups].sort((a, b) => b[1].n - a[1].n).map(([k, g]) =>
-      `${settingName(k)}${groups.size > 1 ? ` in ${g.n} panel${g.n > 1 ? "s" : ""}` : ""} (${[...g.why].join("; ")})`);
-    return `Panels use: ${parts.join(", ")}.`;
   }
   function textBody(key, s, hint, rows = 3) {
     const ta = el("textarea", { class: "w-card-text", rows, maxlength: 4000, "data-field": key, placeholder: hint, "aria-label": TITLES[key] });
@@ -448,10 +518,12 @@ export function createBoard(w) {
     ta.addEventListener("blur", () => {
       const v = ta.value;
       if (v === (api.project.scenes.find((sc) => sc.id === s.id)?.[key] || "")) return;
-      editScene(s.id, (sc, p) => {
+      const saved = editScene(s.id, (sc, p) => {
         sc[key] = v.slice(0, 4000);
         if (editorBody.contains(ta)) editor.dataset.sig = editorSignature(sc, activeNet(p, sc.start));
       }, `Edit ${TITLES[key].toLowerCase()}`);
+      // the → arrow carries an edited "What happens" into the draft
+      if (saved && key === "action") (st.actionEdited ??= new Set()).add(s.id);
     });
     const out = [ta];
     if (key === "notes") out.push(...shotHelp(ta));
@@ -491,7 +563,7 @@ export function createBoard(w) {
     editorBody.querySelector(".w-dlg-toggle")?.focus();
   } }, st.dialogueAsText ? "Edit as rows" : "Edit as text");
   /** Open an empty row (saved once it has words) and focus it. */
-  w.addDialogueLine = (speakerId, trigger = editorReturn || toolButtons.get("dialogue")) => {
+  w.addDialogueLine = (speakerId, trigger = editorReturn) => {
     const s = scene();
     if (!s) return;
     st.dialogueAsText = false;
@@ -530,7 +602,7 @@ export function createBoard(w) {
       text.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); text.blur(); } });
       const del = el("button", { type: "button", class: "w-btn w-small w-card-delete", "aria-label": `Delete line ${i + 1}`, onclick: () => {
         if (inScene((sc, pp) => setDialogueRow(pp, sc.id, i, { text: "" }), "Delete dialogue line")) {
-          editorDone.focus();
+          tabButtons.get("dialogue").focus();
           api.notifyUndo("Dialogue line deleted.");
         }
       } }, "Delete");
@@ -563,8 +635,7 @@ export function createBoard(w) {
     const add = el("button", { type: "button", class: "w-btn w-small", onclick: () => w.addDialogueLine(s.cast[0] || "") }, "+ Line");
     return [list, el("div", { class: "w-row w-dlg-foot" }, add, dialogueToggle())];
   }
-  // What a note or image does for the manga: only one pinned to a persona reaches the
-  // panels (the AI prompts and reference picture); say so on the card.
+  // A pin adds a target to material that already belongs to the scene.
   let beatsMemo = null;
   const sceneBeats = (s) => (beatsMemo ??= chapterBeats(api.project)).filter((b) => b.sceneId === s.id);
   function pinUse(s, item, isImage) {
@@ -577,20 +648,19 @@ export function createBoard(w) {
       const n = sceneBeats(s).length;
       return n ? `Background photo: sent to OpenAI with this scene’s ${panels(n)} when drawn with AI` : "Background photo: this scene has no panels yet";
     }
-    if (use === "private") return "Private, not used in panels";
+    if (use === "private") return "Included as scene context when drawing with AI";
     if (use === "sfx") {
       if (!String(item.text || "").trim()) return "Write the sound to letter it in action panels";
       const n = count((b) => b.kind === "action");
       return n ? `Used in ${panels(n)}, lettered as the sound effect` : "No action panel in this scene yet";
     }
     if (use === "setting") {
-      if (link && !(link.kind === "card" && link.id === "background")) return "Not used in panels: leave it unpinned or pin it to Setting";
       if (!String(item.text || "").trim()) return "Write the detail to use it in panels";
       const n = sceneBeats(s).length;
-      return n ? `Used in ${panels(n)}, with the setting when drawn with AI` : "This scene has no panels yet";
+      return n ? `Included as context for ${panels(n)} when drawing with AI` : "This scene has no panels yet";
     }
-    if (!link) return "Private, not used in panels";
-    if (link.kind !== "persona") return "Pinned to a card, not used in panels";
+    if (!link) return "Included as scene context when drawing with AI";
+    if (link.kind !== "persona") return "Pinned to a card · included as scene context";
     const who = api.project.personas.find((q) => q.id === link.id)?.name || "?";
     if (!isImage && !String(item.text || "").trim()) return `Pinned to ${who}; write something to use it in panels`;
     const n = sceneBeats(s).filter((b) => (isImage ? b.cast[0] === link.id : b.cast.includes(link.id))).length;
@@ -653,8 +723,8 @@ export function createBoard(w) {
       onclick: () => { closePopover(); run(); } }, label);
     const actions = image ? [
       option("Replace image", () => { pendingImage = { sceneId: s.id, replaceKey: key }; fileIn.click(); }),
-      api.project.assets?.[item.asset] ? option(isBg ? "Remove as scene background" : "Use as scene background", () => {
-        editScene(s.id, (sc) => { if (isBg) delete sc.backgroundImage; else sc.backgroundImage = item.id; }, "Change scene background");
+      isBg ? option("Use as ordinary reference", () => {
+        editScene(s.id, (sc) => { delete sc.backgroundImage; }, "Use as ordinary reference");
       }) : null,
     ] : [
       el("div", { class: "w-card-colours", role: "group", "aria-label": "Note colour" }, ...NOTE_COLORS.map((color) =>
@@ -704,7 +774,7 @@ export function createBoard(w) {
       }
     }, `Delete ${label.toLowerCase()}`);
     if (ok) {
-      (isNote ? noteButton : imageButton).focus({ preventScroll: true });
+      scroll.focus({ preventScroll: true });
       api.notifyUndo(`${label} deleted.`);
     }
   }
@@ -725,9 +795,8 @@ export function createBoard(w) {
     if (k === "stage") {
       const prev = previousStage(p, s.id);
       return JSON.stringify([s.id, s.cast, s.placements, p.personas.filter((q) => s.cast.includes(q.id)),
-        s.expressions, s.dialogue, s.background, backgroundPhoto(s)?.img.asset, st.showPrevious, prev?.scene.title, prev?.places]);
+        s.expressions, s.dialogue, st.showPrevious, prev?.scene.title, prev?.places]);
     }
-    if (k === "background") return JSON.stringify([s.background, s.settingLocked === true, s.notes, s.draft, s.backgroundImage || null, !!backgroundPhoto(s)]);
     if (k === "dialogue") return JSON.stringify([s.dialogue || "", !!st.dialogueAsText, st.newDialogue?.sceneId === s.id, s.cast, p.personas.map((q) => [q.id, q.name])]);
     if (k === "action") return JSON.stringify([s.action, s.notes, p.personas.map((q) => q.name)]);
     const item = spec.item;
@@ -774,28 +843,40 @@ export function createBoard(w) {
     if (!status.hidden) status.textContent = pinUse(s, item, image);
   }
   const editorSignature = (s, net) => JSON.stringify([s.id, editorKey, signature({ key: editorKey }, s, net)]);
+  const PANEL_TITLES = { cast: "Who is in this scene", background: "Where it happens", dialogue: "What they say", action: "What happens", materials: "Library" };
   function renderEditor(s, net) {
-    for (const [key, button] of toolButtons) {
-      button.setAttribute("aria-expanded", String(key === editorKey));
+    const visible = panelVisible();
+    editor.hidden = !visible;
+    editor.classList.toggle("overlay", overlayMode());
+    root.classList.toggle("w-panel-open", visible);
+    panelBtn.setAttribute("aria-expanded", String(visible));
+    panelBtn.setAttribute("aria-pressed", String(visible));
+    for (const [key, button] of tabButtons) {
+      button.setAttribute("aria-selected", String(key === editorKey));
+      button.tabIndex = key === editorKey ? 0 : -1;
     }
-    editor.hidden = !editorKey;
-    if (!editorKey) return;
+    if (!visible) return;
+    editorTitle.textContent = PANEL_TITLES[editorKey];
+    editorTitle.hidden = editorKey === "action" || editorKey === "materials";
+    const materials = editorKey === "materials";
+    drawer.hidden = !materials;
+    editorBody.hidden = materials;
+    if (materials) { editor.dataset.sig = ""; return; }
     const sig = editorSignature(s, net);
     if (editor.dataset.sig === sig || editorBody.contains(document.activeElement) &&
       document.activeElement.matches("input, textarea, select") && editor.dataset.key === editorKey) return;
     editor.dataset.sig = sig;
     editor.dataset.key = editorKey;
-    editorTitle.textContent = editorKey === "action" ? "Scene details" : TITLES[editorKey];
     let content;
     if (editorKey === "cast") content = castBody(s, net);
-    else if (editorKey === "background") content = settingBody(s);
     else if (editorKey === "dialogue") {
       content = st.dialogueAsText
         ? [...textBody("dialogue", s, "One line per speech bubble", 4), dialogueToggle()]
         : dialogueBody(s);
     } else {
-      content = [el("h4", {}, "What happens"), ...textBody("action", s, "Describe the action in this scene", 4),
-        el("h4", {}, "Visual notes"), ...textBody("notes", s, "For example, close-up of hands", 3)];
+      content = [el("h4", {}, "What happens"), ...textBody("action", s, "Describe the action in this scene", 5),
+        el("h4", {}, "Visual notes"), ...textBody("notes", s, "For example, close-up of hands", 3),
+        el("p", { class: "w-hint w-scene-time" }, `Story time ${s.start}–${round1(sceneEnd(s))} · reads ${netName(api.project, net)}`)];
     }
     editorBody.replaceChildren(...content.filter(Boolean));
   }
@@ -806,15 +887,17 @@ export function createBoard(w) {
     empty.hidden = !!s;
     scroll.hidden = !s;
     area.hidden = !s;
-    tools.hidden = !s;
-    title.hidden = menuBtn.hidden = !s;
+    title.hidden = menuBtn.hidden = sceneNav.hidden = timeChip.hidden = panelBtn.hidden = !s;
     if (!s) { cards.forEach((c) => c.remove()); cards.clear(); return; }
     const net = activeNet(p, s.start);
     if (document.activeElement !== title) title.value = s.title;
-    sketchBtn.classList.toggle("w-primary", !!st.sketching);
+    const order = scenesByTime(p);
+    const at = order.findIndex((x) => x.id === s.id);
+    sceneCount.textContent = `Scene ${at + 1} / ${order.length}`;
+    prevScene.disabled = at <= 0;
+    nextScene.disabled = at >= order.length - 1;
+    timeChip.replaceChildren(el("span", { class: "w-stager-chip-t" }, `t ${s.start}–${round1(sceneEnd(s))}`), el("span", {}, `◆ ${netName(p, net)}`));
     sketchBtn.setAttribute("aria-pressed", String(!!st.sketching));
-    clearBtn.disabled = !s.strokes.length;
-    clearBtn.hidden = !st.sketching;
     if (st.linkFrom && !itemOf(s, st.linkFrom)) st.linkFrom = null;
     banner.hidden = !st.linkFrom;
     if (st.linkFrom) banner.replaceChildren(...linkBanner(s));
@@ -823,15 +906,18 @@ export function createBoard(w) {
       cards.forEach((c) => c.remove());
       cards.clear();
       selectedCard = null;
-      editorKey = null;
+      setCanvasTool("move");
+      recentSketch = null;
+      highlightedStrokes = [];
+      if (!s.cast.length && editorKey !== "materials") editorKey = "cast";
+      else if (editorKey === "cast" && s.cast.length) editorKey = "action";
+      if (overlayMode()) panelPref = false;
       st.showPrevious = false;
-      toggleDrawer(false);
-      stageOpen = s.cast.length > 0 || !!s.backgroundImage;
+      stageOpen = true;
       board.dataset.scene = sceneKey;
       scroll.scrollTo(0, 0);
     }
     stage.hidden = !stageOpen;
-    viewButton.setAttribute("aria-pressed", String(stageOpen));
     // Preserve the coordinate space of saved cards and sketches.
     const W = Math.max(1, scroll.clientWidth);
     const H = Math.max(760, scroll.clientHeight);
@@ -870,10 +956,23 @@ export function createBoard(w) {
       c.classList.toggle("selected", spec.key === selectedCard);
       refreshCardFields(c, spec, s);
     }
-    board.prepend(links);
-    board.appendChild(sketch);
-    scrapHint.hidden = stageOpen || want.length > 0 || s.strokes.length > 0 || st.sketching;
+    if (sketch.parentNode !== board) board.appendChild(sketch);
+    const hasInk = s.strokes.length > 0;
+    if (eraseMode && !hasInk) setCanvasTool("move");
+    eraseBtn.hidden = !hasInk;
+    eraseBtn.setAttribute("aria-pressed", String(eraseMode));
+    labelBtn.hidden = !labelMode && !looseStrokeIndices(s).length;
+    labelBtn.setAttribute("aria-pressed", String(labelMode));
+    moveBtn.setAttribute("aria-pressed", String(!st.sketching && !labelMode && !eraseMode && !st.linkFrom));
+    sketchHint.hidden = !labelMode && !eraseMode;
+    const hint = eraseMode ? "Drag across strokes to erase." : "Drag around the ink.";
+    if (sketchHint.textContent !== hint) sketchHint.textContent = hint;
+    const occupied = want.length > 0 || hasInk || s.cast.length > 0;
+    board.classList.toggle("has-content", occupied);
+    scrapHint.hidden = occupied || st.sketching || labelMode;
     board.classList.toggle("sketching", !!st.sketching);
+    board.classList.toggle("labeling", labelMode);
+    board.classList.toggle("erasing", eraseMode);
     board.classList.toggle("linking", !!st.linkFrom);
     drawSketch(s);
     requestAnimationFrame(drawLinks);
@@ -985,7 +1084,6 @@ export function createBoard(w) {
     const options = [
       ...s.cast.map((id) => [`persona:${id}`, `Character · ${p.personas.find((x) => x.id === id)?.name || "?"}`]),
       ["card:stage", "Scene"],
-      ["card:background", "Setting"],
       ...(s.board?.notes || []).map((n, i) => [n, i]).filter(([n]) => "note:" + n.id !== from).map(([n, i]) => [`note:${n.id}`, `${KINDS[kindOf(n)].label} ${i + 1}: ${(n.text || n.url || "").slice(0, 24) || "(empty)"}`]),
       ...(s.board?.images || []).filter((n) => "img:" + n.id !== from).map((n, i) => [`card:img:${n.id}`, `Image ${i + 1}: ${n.caption.slice(0, 24) || "(no caption)"}`]),
     ];
@@ -1003,51 +1101,99 @@ export function createBoard(w) {
   }
 
   // ---------------------------------------------------------------- the + Add drawer
-  // Tap (or Enter) on a kind adds one in view; drag it onto the board to drop it
-  // where you let go. Pointer events, so touch and pen work the same as a mouse.
-  function toggleDrawer(open = drawer.hidden) {
-    const hadFocus = drawer.contains(document.activeElement);
-    drawer.hidden = !open;
-    st.drawerOpen = open;
-    addBtn.setAttribute("aria-expanded", String(open));
-    addBtn.classList.toggle("w-primary", open);
-    if (open) { renderDrawer(); requestAnimationFrame(() => drawer.querySelector(".w-drawer-item")?.focus({ preventScroll: true })); }
-    else if (hadFocus) addBtn.focus({ preventScroll: true });
-  }
-  drawer.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); toggleDrawer(false); } });
+  // Materials and saved cards can be placed with a mouse, touch or pen.
+  editor.addEventListener("keydown", (e) => { if (e.key === "Escape" && overlayMode() && !e.target.closest("input,textarea,select")) { e.stopPropagation(); setEditor(null); } });
   /** Board percent for a point on screen, so the card's corner lands a little up-left of it. */
   function spotAt(clientX, clientY) {
     const r = board.getBoundingClientRect();
     return { x: round1(Math.min(95, Math.max(0, ((clientX - r.left - 24) / r.width) * 100))), y: round1(Math.min(95, Math.max(0, ((clientY - r.top - 14) / r.height) * 100))) };
   }
   const boardDropPoint = (x, y) => board.contains(document.elementFromPoint(x, y)) ? spotAt(x, y) : null;
-  draggable(noteButton, "Note", (spot) => addKind("note", spot));
-  draggable(imageButton, "Image", (spot) => addKind("image", spot));
-  function draggable(btn, label, drop, dropPoint = boardDropPoint) {
+  const materialPreview = el("div", { class: "w-material-placement", "aria-hidden": "true", hidden: true });
+  board.append(materialPreview);
+  let highlightedCharacter = null;
+  function clearMaterialPreview() {
+    highlightedCharacter?.classList.remove("w-material-target");
+    highlightedCharacter = null;
+    materialPreview.hidden = true;
+  }
+  function materialDropPoint(kind, x, y, movingCard = null) {
+    const element = movingCard
+      ? document.elementsFromPoint(x, y).find((node) => !movingCard.contains(node))
+      : document.elementFromPoint(x, y);
+    if (!element || !board.contains(element)) return null;
+    const spot = spotAt(x, y);
+    const target = CHARACTER_MATERIALS.has(kind) ? element.closest("[data-token]") : null;
+    const width = cardWidth(board.clientWidth) * (kind === "image" ? 0.95 : 1);
+    if (target) {
+      const r = target.getBoundingClientRect();
+      const br = board.getBoundingClientRect();
+      const adjoiningX = r.right - br.left + 10;
+      const left = r.left - br.left - width - 10;
+      if (adjoiningX + width < board.clientWidth) spot.x = round1(adjoiningX / br.width * 100);
+      else if (left >= 0) spot.x = round1(left / br.width * 100);
+      else spot.y = round1(Math.min(95, (r.bottom - br.top + 10) / br.height * 100));
+      spot.persona = target.dataset.token;
+      spot.target = target;
+    }
+    return spot;
+  }
+  function showMaterialPlacement(kind, spot, moving = false) {
+    clearMaterialPreview();
+    if (!spot) return;
+    highlightedCharacter = spot.target || null;
+    highlightedCharacter?.classList.add("w-material-target");
+    const name = spot.persona && api.project.personas.find((p) => p.id === spot.persona)?.name;
+    const { label, color } = KINDS[kind] || KINDS.note;
+    const width = cardWidth(board.clientWidth) * (kind === "image" ? 0.95 : 1);
+    const left = Math.max(0, Math.min(board.clientWidth - width - 8, board.clientWidth * spot.x / 100));
+    materialPreview.textContent = name ? `${label} for ${name}` : label;
+    materialPreview.classList.toggle("w-material-moving", moving);
+    Object.assign(materialPreview.style, { width: moving ? "auto" : width + "px", left: left + "px",
+      top: moving ? `max(0px, calc(${spot.y}% - 32px))` : spot.y + "%",
+      backgroundColor: NOTE_FILL[color] || "#f1f4ee" });
+    materialPreview.hidden = false;
+  }
+  function makeMaterialDraggable(button, kind, drop) {
+    const { label } = KINDS[kind] || KINDS.note;
+    draggable(button, label, drop, (x, y) => materialDropPoint(kind, x, y), (spot) => showMaterialPlacement(kind, spot),
+      (dragging) => button.closest(".w-material-popover")?.classList.toggle("w-placing", dragging));
+  }
+  makeMaterialDraggable(noteButton, "note", (spot) => addKind("note", spot));
+  function draggable(btn, label, drop, dropPoint = boardDropPoint, preview = null, onDrag = null) {
     let start = null, ghost = null, dragged = false;
     btn.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
-      start = [e.clientX, e.clientY];
+      start = { x: e.clientX, y: e.clientY, sceneId: sid() };
       dragged = false;
       btn.setPointerCapture(e.pointerId);
     });
     btn.addEventListener("pointermove", (e) => {
       if (!start) return;
-      if (!ghost && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 6) return;
-      if (!ghost) { ghost = el("div", { class: "w-drag-ghost", "aria-hidden": "true" }, label); document.body.appendChild(ghost); dragged = true; }
+      if (!dragged && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) return;
+      if (!dragged) onDrag?.(true);
+      dragged = true;
+      const point = start.sceneId === sid() ? dropPoint(e.clientX, e.clientY) : null;
+      preview?.(point);
+      if (preview && point) { ghost?.remove(); ghost = null; return; }
+      if (!ghost) { ghost = el("div", { class: "w-drag-ghost", "aria-hidden": "true" }, label); document.body.appendChild(ghost); }
       Object.assign(ghost.style, { left: e.clientX + "px", top: e.clientY + "px" });
-      ghost.classList.toggle("ok", !!dropPoint(e.clientX, e.clientY));
+      ghost.classList.toggle("ok", !!point);
     });
     const end = (e) => {
       if (!start) return;
+      const sceneId = start.sceneId;
       start = null;
-      if (!ghost) return;
-      ghost.remove(); ghost = null;
-      const point = e.type === "pointerup" && dropPoint(e.clientX, e.clientY);
+      ghost?.remove();
+      ghost = null;
+      preview?.(null);
+      const point = dragged && e.type === "pointerup" && sceneId === sid() && dropPoint(e.clientX, e.clientY);
+      if (dragged) onDrag?.(false);
       if (point) drop(point);
     };
     btn.addEventListener("pointerup", end);
     btn.addEventListener("pointercancel", end);
+    btn.addEventListener("lostpointercapture", end);
     // a drag is not also a tap
     btn.addEventListener("click", (e) => { if (dragged) { e.preventDefault(); e.stopImmediatePropagation(); dragged = false; } }, true);
   }
@@ -1057,20 +1203,13 @@ export function createBoard(w) {
     const sig = JSON.stringify(lib);
     if (drawer.dataset.sig === sig) return;
     drawer.dataset.sig = sig;
-    const items = Object.entries(KINDS).filter(([k]) => k !== "note" && k !== "image").map(([k, m]) => {
-      const b = el("button", { type: "button", class: "w-drawer-item", "aria-label": `Add ${m.label.toLowerCase()}: ${m.hint}`, onclick: () => addKind(k) },
-        el("span", { class: "w-drawer-icon", "aria-hidden": "true" }, m.icon),
-        el("span", { class: "w-drawer-text" }, el("strong", {}, m.label), el("small", {}, m.hint)));
-      draggable(b, `${m.icon} ${m.label}`, (spot) => addKind(k, spot));
-      return b;
-    });
     const libItems = lib.map((x) => {
       const m = KINDS[x.kind] || KINDS.note;
       const what = (x.kind === "link" && x.url) || x.text || "(empty)";
       const b = el("button", { type: "button", class: "w-drawer-item w-lib-item", "aria-label": `Add a copy of ${m.label.toLowerCase()} “${what.slice(0, 60)}”`, onclick: () => addLibraryItem(x.id) },
         el("span", { class: "w-drawer-icon", "aria-hidden": "true" }, m.icon),
         el("span", { class: "w-drawer-text" }, el("strong", {}, m.label), el("small", {}, what.slice(0, 80))));
-      draggable(b, `${m.icon} ${what.slice(0, 24)}`, (spot) => addLibraryItem(x.id, spot));
+      makeMaterialDraggable(b, x.kind || "note", (spot) => addLibraryItem(x.id, spot));
       const rm = el("button", { type: "button", class: "w-x", "aria-label": `Remove “${what.slice(0, 40)}” from the library`, onclick: () => {
         api.commit(() => { api.project.library = (api.project.library || []).filter((q) => q.id !== x.id); if (!api.project.library.length) delete api.project.library; }, null, "Remove from library");
         renderDrawer();
@@ -1078,11 +1217,7 @@ export function createBoard(w) {
       return el("div", { class: "w-lib-row" }, b, rm);
     });
     drawer.replaceChildren(
-      el("div", { class: "w-drawer-head" }, el("span", { class: "w-h4" }, "Materials"),
-        el("button", { type: "button", class: "w-x", "aria-label": "Close the add drawer", onclick: () => toggleDrawer(false) }, "×")),
-      el("p", { class: "w-hint" }, "Tap to add in view, or drag onto the board."),
-      el("div", { class: "w-drawer-list", role: "group", "aria-label": "Kinds" }, ...items),
-      el("div", { class: "w-drawer-head" }, el("span", { class: "w-h4" }, `Library (${lib.length})`)),
+      lib.length ? el("p", { class: "w-hint" }, "Tap a saved card or drag it onto the board.") : "",
       lib.length ? el("div", { class: "w-drawer-list", role: "group", "aria-label": "Library" }, ...libItems)
         : el("p", { class: "w-hint" }, "Save a card to the library from its ⋯ menu to reuse it in any scene."));
   }
@@ -1118,11 +1253,35 @@ export function createBoard(w) {
     if (!e.target.closest("[data-ckey], [data-token], button, input, textarea, select, a")) scroll.focus({ preventScroll: true });
   });
   board.addEventListener("dblclick", (e) => {
-    if (!st.sketching && !st.linkFrom && e.target === board) addKind("note", spotAt(e.clientX, e.clientY));
+    if (!st.sketching && !labelMode && !eraseMode && !st.linkFrom && (e.target === board || e.target.matches(".w-playground"))) {
+      addKind("note", spotAt(e.clientX, e.clientY));
+    }
     const card = e.target.closest("[data-ckey]");
     if (!st.sketching && !st.linkFrom && card && !e.target.closest("button,input,textarea,a")) editCard(card.dataset.ckey);
   });
   function canvasMenu(target, point) {
+    const quickLabel = target.closest("[data-recent-sketch]");
+    if (quickLabel) {
+      editSketchLabel(recentStrokeIndices(scene()), null, quickLabel);
+      return;
+    }
+    const tag = target.closest("[data-sketch-label]");
+    if (tag) {
+      const s = scene();
+      const item = sketchLabels(s).find((entry) => entry.id === tag.dataset.sketchLabel);
+      if (!item) return;
+      const pop = popover(point.x, point.y, el("div", { class: "w-ghost-menu w-context-actions" },
+        el("button", { type: "button", class: "w-btn w-small", onclick: () => {
+          closePopover();
+          editSketchLabel(item.strokes, item, tag);
+        } }, "Edit label"),
+        el("button", { type: "button", class: "w-btn w-small w-card-delete", onclick: () => {
+          closePopover();
+          deleteDrawing(s.id, item);
+        } }, "Delete drawing")), { onClose: () => tag.focus({ preventScroll: true }) });
+      focusContextMenu(pop);
+      return;
+    }
     const card = target.closest("[data-ckey]");
     if (card) {
       selectCard(card.dataset.ckey);
@@ -1131,16 +1290,17 @@ export function createBoard(w) {
     }
     const token = target.closest("[data-token]");
     if (token) { openFaces(token, token.dataset.token); return; }
-    const spot = spotAt(point.x, point.y);
+    const onBoard = board.contains(target);
+    const spot = onBoard ? spotAt(point.x, point.y) : null;
     const option = (label, run, danger = false) => el("button", { type: "button", class: danger ? "w-btn w-small w-card-delete" : "w-btn w-small",
       onclick: () => { closePopover(); run(); } }, label);
     const pop = popover(point.x, point.y, el("div", { class: "w-ghost-menu w-context-actions" },
-      option("Add sticky note here", () => addKind("note", spot)),
-      option("Add image here", () => addKind("image", spot)),
-      stage.contains(target) ? option("Change setting", () => setEditor("background")) : null,
-      stage.contains(target) && (scene()?.background !== "blank" || scene()?.backgroundImage || !scene()?.settingLocked)
-        ? option("Remove background", removeBackground) : null,
+      stage.contains(target) ? option("Choose characters", () => setEditor("cast")) : null,
+      option(onBoard ? "Add sticky note here" : "Add sticky note", () => addKind("note", spot)),
+      option(onBoard ? "Add image here" : "Add image", () => addKind("image", spot)),
+      option("Choose material…", () => openAddMenu(onBoard ? point : null)),
       option(st.sketching ? "Stop sketching" : "Sketch", () => sketchBtn.click()),
+      looseStrokeIndices(scene()).length ? option("Label by area", () => chooseCanvasTool("label")) : null,
       option("Delete scene", () => act.deleteScene(sid()), true)),
     { onClose: () => scroll.focus({ preventScroll: true }) });
     focusContextMenu(pop);
@@ -1160,22 +1320,59 @@ export function createBoard(w) {
   board.addEventListener("contextmenu", (e) => {
     if (e.shiftKey) return; // Preserve access to the browser menu with Shift.
     e.preventDefault();
-    canvasMenu(e.target, { x: e.clientX, y: e.clientY });
+    // The drawing surface captures strokes above cards. Right-click still targets the object underneath.
+    const target = sketch.contains(e.target)
+      ? document.elementsFromPoint(e.clientX, e.clientY).find((node) =>
+        board.contains(node) && node.closest("[data-ckey],[data-token],[data-sketch-label]"))
+      : null;
+    canvasMenu(target || e.target, { x: e.clientX, y: e.clientY });
   });
   scroll.addEventListener("focusin", (e) => {
     const card = e.target.closest("[data-ckey]");
     if (card) selectCard(card.dataset.ckey);
   });
-  scroll.addEventListener("keydown", (e) => {
+  root.addEventListener("keydown", (e) => {
+    if (!scene() || editor.contains(e.target) || e.target.closest("input,select,[contenteditable]")) return;
     const card = e.target.closest("[data-ckey]");
     const key = card?.dataset.ckey;
-    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+    if (scroll.contains(e.target) && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) {
       e.preventDefault();
       const r = e.target.getBoundingClientRect();
       canvasMenu(e.target, { x: r.left + Math.min(24, r.width / 2), y: r.top + Math.min(24, r.height / 2) });
       return;
     }
-    if (!key || typing()) return;
+    if (labelMode && e.target === scroll && e.key === "Enter") {
+      e.preventDefault();
+      const last = looseStrokeIndices(scene()).at(-1);
+      if (last !== undefined) editSketchLabel([last]);
+      return;
+    }
+    const sketchTag = e.target.closest("[data-sketch-label]");
+    if (sketchTag && e.key === "Delete" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const s = scene();
+      const item = sketchLabels(s).find((entry) => entry.id === sketchTag.dataset.sketchLabel);
+      if (item) {
+        e.preventDefault();
+        deleteDrawing(s.id, item);
+      }
+      return;
+    }
+    if (key?.startsWith("note:") && typing() && e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      if (e.repeat) return;
+      e.preventDefault();
+      document.activeElement.blur();
+      addKind("note");
+      return;
+    }
+    if (typing() || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    if (e.shiftKey) return;
+    const shortcut = { n: noteButton, i: imageButton, p: sketchBtn, v: moveBtn, e: eraseBtn, l: labelBtn }[e.key.toLowerCase()];
+    if (shortcut && !shortcut.hidden && !e.repeat) {
+      e.preventDefault();
+      shortcut.click();
+      return;
+    }
+    if (!key) return;
     if (e.key === "Delete" || e.key === "F2") {
       e.preventDefault();
       if (e.key === "Delete") deleteCard(key);
@@ -1216,33 +1413,298 @@ export function createBoard(w) {
     putOnBoard({ files, texts }, onScrapbook ? spotAt(e.clientX, e.clientY) : null, "Drop on board");
   });
 
-  // ---------------------------------------------------------------- sketch
-  function drawSketch(s) {
-    sketch.replaceChildren(...s.strokes.map((st2) => svg("polyline", { points: st2.map((pt) => pt.join(",")).join(" "), class: "w-stroke" })));
-  }
+  // ---------------------------------------------------------------- sketch and labels
   let stroke = null;
+  let selection = null;
+  let highlightedStrokes = [];
+  let recentSketch = null;
+
+  function recentStrokeIndices(s) {
+    if (!recentSketch || recentSketch.scene !== s) return [];
+    const recent = new Set(recentSketch.strokes);
+    return looseStrokeIndices(s).filter((index) => recent.has(s.strokes[index]));
+  }
+
+  function rememberStroke(s, index) {
+    const now = performance.now();
+    const recent = recentStrokeIndices(s);
+    const previous = recent.at(-1);
+    const priorBounds = previous === undefined ? null : strokeBounds(s, [previous]);
+    const next = strokeBounds(s, [index]);
+    // Join nearby, consecutive pen strokes. The area tool can select a different group.
+    const join = priorBounds && now - recentSketch.time < 1600 &&
+      Math.max(0, next.left - priorBounds.right, priorBounds.left - next.right) * board.clientWidth / 100 < 24 &&
+      Math.max(0, next.top - priorBounds.bottom, priorBounds.top - next.bottom) * board.clientHeight / 100 < 24;
+    const strokes = join ? [...recent, index] : [index];
+    recentSketch = { scene: s, time: now, strokes: strokes.map((i) => s.strokes[i]) };
+  }
+
+  function deleteDrawing(sceneId, item) {
+    if (editScene(sceneId, (s) => deleteSketchDrawing(s, item.id), "Delete labelled drawing")) {
+      scroll.focus({ preventScroll: true });
+      api.notifyUndo(`Deleted “${item.label}”.`);
+    }
+  }
+
+  function drawSketch(s) {
+    const marked = new Set(highlightedStrokes);
+    const drawing = s.strokes.map((line, index) => {
+      const path = svg("polyline", { points: line.map((pt) => pt.join(",")).join(" "), class: "w-stroke" });
+      path.classList.toggle("w-stroke-marked", marked.has(index));
+      path.classList.toggle("w-stroke-erased", erasure?.indices.has(index) ?? false);
+      return path;
+    });
+    sketch.replaceChildren(...drawing);
+    if (eraseMode) sketch.append(svg("g", { "aria-hidden": "true" }, ...drawing.map((path, index) => svg("polyline", {
+      points: path.getAttribute("points"), "data-erase-stroke": index,
+      class: erasure?.indices.has(index) ? "w-erase-hit w-stroke-erased" : "w-erase-hit",
+    }))));
+    if (stroke?.sceneId === s.id) sketch.append(stroke.el);
+    if (selection?.sceneId === s.id) sketch.append(selection.el);
+    const labels = sketchLabels(s);
+    const indices = labelMode || eraseMode || labels.length >= MAX_SKETCH_LABELS ? [] : recentStrokeIndices(s);
+    const recent = strokeBounds(s, indices);
+    const sig = JSON.stringify([s.id, labels, s.strokes.length, indices, recent]);
+    if (sketchTags.dataset.sig === sig) return;
+    sketchTags.dataset.sig = sig;
+    sketchTags.replaceChildren(...labels.map((item, index) => {
+      const bounds = strokeBounds(s, item.strokes);
+      if (!bounds) return null;
+      return el("button", { type: "button", class: "w-sketch-tag", "data-sketch-label": item.id,
+        "aria-label": `Edit sketch label ${item.label}`, "aria-haspopup": "dialog", title: item.label,
+        style: { left: `clamp(8px, ${bounds.left}%, calc(100% - 136px))`, top: Math.max(2, bounds.top) + "%" },
+        onclick: (e) => editSketchLabel(item.strokes, item, e.currentTarget) },
+      el("span", { class: "w-sketch-tag-number", "aria-hidden": "true" }, index + 1), el("span", {}, item.label));
+    }).filter(Boolean));
+    if (recent) sketchTags.append(el("button", {
+      type: "button", class: "w-sketch-tag w-sketch-tag-new", "data-recent-sketch": "",
+      "aria-label": "Label recent drawing", "aria-haspopup": "dialog",
+      style: {
+        left: `clamp(8px, calc(${recent.right}% + 9px), calc(100% - 88px))`,
+        top: `clamp(18px, calc(${recent.bottom}% + 14px), calc(100% - 22px))`,
+      },
+      onclick: (e) => editSketchLabel(indices, null, e.currentTarget),
+    }, el("span", {}, "+ Label")));
+  }
+  function editSketchLabel(indices, item = null, returnTo = scroll) {
+    const s = scene();
+    if (!s || !indices.length) return;
+    if (!item && sketchLabels(s).length >= MAX_SKETCH_LABELS) {
+      api.notify(`A scene can have up to ${MAX_SKETCH_LABELS} sketch labels.`);
+      return;
+    }
+    const bounds = strokeBounds(s, indices);
+    if (!bounds) return;
+    closePopover();
+    labelMode = false;
+    const name = el("input", { type: "text", maxlength: MAX_SKETCH_LABEL, required: true,
+      value: item?.label || "", placeholder: "e.g. Lantern over the door" });
+    const direction = el("textarea", { rows: 3, maxlength: MAX_SKETCH_PROMPT,
+      placeholder: "e.g. Cast a soft pool of light across the doorstep." }, item?.prompt || "");
+    const directions = el("details", { open: !!item?.prompt },
+      el("summary", {}, "Direction for AI"), el("label", {},
+        el("span", { class: "sr-only" }, "Direction for AI (optional)"), direction));
+    const id = item?.id || uid("sketch");
+    const form = el("form", { class: "w-sketch-label-form" },
+      el("label", {}, "Sketch label", name), directions);
+    const inkRect = () => {
+      const rect = board.getBoundingClientRect();
+      return {
+        left: rect.left + rect.width * bounds.left / 100,
+        right: rect.left + rect.width * bounds.right / 100,
+        top: rect.top + rect.height * bounds.top / 100,
+        bottom: rect.top + rect.height * bounds.bottom / 100,
+      };
+    };
+    const updatePosition = () => {
+      const ink = inkRect();
+      const view = scroll.getBoundingClientRect();
+      const width = pop.offsetWidth;
+      const right = ink.right + 12;
+      const left = ink.left - width - 12;
+      const fitsRight = right + width + 8 <= Math.min(window.innerWidth, view.right);
+      const fitsLeft = left >= Math.max(8, view.left);
+      if (fitsRight || fitsLeft) {
+        const top = Math.max(view.top, ink.top);
+        pop.style.left = (fitsRight ? right : left) + "px";
+        pop.style.top = Math.max(8, Math.min(top, window.innerHeight - pop.offsetHeight - 8)) + "px";
+      } else {
+        positionPopover(pop, (ink.left + ink.right) / 2, Math.min(view.bottom, Math.max(view.top, ink.bottom)));
+      }
+    };
+    const ink = inkRect();
+    const pop = popover((ink.left + ink.right) / 2, ink.bottom, form, { className: "w-sketch-label-popover", onClose: () => {
+      scroll.removeEventListener("scroll", updatePosition);
+      window.removeEventListener("resize", updatePosition);
+      highlightedStrokes = [];
+      render();
+      const trigger = [...sketchTags.children].find((button) => button.dataset.sketchLabel === id);
+      (trigger || (returnTo.isConnected ? returnTo : scroll)).focus({ preventScroll: true });
+    } });
+    pop.setAttribute("aria-label", item ? "Edit sketch label" : "Label drawing");
+    form.append(el("div", { class: "w-row w-sketch-label-actions" },
+      el("button", { type: "button", class: "w-btn w-small", onclick: closePopover }, "Cancel"),
+      el("button", { type: "submit", class: "w-btn w-primary w-small" }, "Save")));
+    if (item) form.append(el("div", { class: "w-row w-sketch-label-actions w-sketch-label-secondary" },
+      el("button", { type: "button", class: "w-btn w-small", onclick: () => {
+        closePopover();
+        const changed = editScene(s.id, (sc) => {
+          sc.sketchLabels = sketchLabels(sc).filter((label) => label.id !== id);
+          if (!sc.sketchLabels.length) delete sc.sketchLabels;
+        }, "Remove sketch label");
+        if (changed) api.notifyUndo("Label removed. The drawing stays on the board.");
+      } }, "Remove label"),
+      el("button", { type: "button", class: "w-btn w-small w-card-delete", onclick: () => {
+        closePopover();
+        deleteDrawing(s.id, item);
+      } }, "Delete drawing")));
+    directions.addEventListener("toggle", updatePosition);
+    scroll.addEventListener("scroll", updatePosition);
+    window.addEventListener("resize", updatePosition);
+    name.addEventListener("input", () => name.setCustomValidity(""));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const label = name.value.trim();
+      if (!label) { name.setCustomValidity("Enter a name for this drawing."); name.reportValidity(); return; }
+      if (scene() !== s) { closePopover(); return; }
+      editScene(s.id, (sc) => {
+        const prompt = direction.value.trim();
+        const existing = sketchLabels(sc).find((entry) => entry.id === id);
+        if (existing) { existing.label = label; existing.prompt = prompt; }
+        else if (!item) {
+          const loose = new Set(looseStrokeIndices(sc));
+          const strokes = indices.filter((index) => loose.has(index));
+          if (strokes.length) (sc.sketchLabels ??= []).push({ id, label, prompt, strokes });
+        }
+      }, item ? "Edit sketch label" : "Label sketch");
+      closePopover();
+    });
+    highlightedStrokes = indices;
+    render();
+    updatePosition();
+    name.focus();
+  }
+  const sketchPoint = (e) => {
+    const r = board.getBoundingClientRect();
+    return [round1(Math.min(100, Math.max(0, (e.clientX - r.left) / r.width * 100))),
+      round1(Math.min(100, Math.max(0, (e.clientY - r.top) / r.height * 100)))];
+  };
   function startStroke(e) {
+    if (stroke || selection) return;
     e.preventDefault();
     sketch.setPointerCapture(e.pointerId);
-    stroke = { pts: [], el: svg("polyline", { class: "w-stroke" }) };
+    stroke = { pts: [], sceneId: sid(), pointerId: e.pointerId, el: svg("polyline", { class: "w-stroke" }) };
     sketch.appendChild(stroke.el);
     addPoint(e);
   }
-  sketch.addEventListener("pointerdown", (e) => { if (st.sketching && e.button === 0) startStroke(e); });
+  // A tap edits the label. A drag continues the drawing through it.
+  sketchTags.addEventListener("pointerdown", (down) => {
+    const tag = down.target.closest("button");
+    if (!tag || down.button !== 0 || !st.sketching || stroke || selection) return;
+    tag.setPointerCapture(down.pointerId);
+    const move = (e) => {
+      if (e.pointerId !== down.pointerId || Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 5) return;
+      tag.removeEventListener("pointermove", move);
+      startStroke(down);
+      addPoint(e);
+    };
+    tag.addEventListener("pointermove", move);
+    tag.addEventListener("lostpointercapture", () => tag.removeEventListener("pointermove", move), { once: true });
+  });
+  sketch.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || stroke || selection || erasure) return;
+    if (eraseMode) {
+      e.preventDefault();
+      sketch.setPointerCapture(e.pointerId);
+      erasure = { scene: scene(), pointerId: e.pointerId, x: e.clientX, y: e.clientY, indices: new Set() };
+      traceEraser(e);
+    } else if (labelMode) {
+      e.preventDefault();
+      sketch.setPointerCapture(e.pointerId);
+      selection = { sceneId: sid(), pointerId: e.pointerId, start: sketchPoint(e),
+        el: svg("rect", { class: "w-sketch-selection" }) };
+      sketch.append(selection.el);
+    } else if (st.sketching) startStroke(e);
+  });
+  function traceEraser(e) {
+    const dx = e.clientX - erasure.x, dy = e.clientY - erasure.y;
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 8));
+    for (let step = 1; step <= steps; step++) {
+      const hit = document.elementFromPoint(erasure.x + dx * step / steps, erasure.y + dy * step / steps);
+      if (!hit?.hasAttribute("data-erase-stroke") || !sketch.contains(hit)) continue;
+      const index = Number(hit.getAttribute("data-erase-stroke"));
+      erasure.indices.add(index);
+      hit.classList.add("w-stroke-erased");
+      sketch.children[index]?.classList.add("w-stroke-erased");
+    }
+    erasure.x = e.clientX;
+    erasure.y = e.clientY;
+  }
   function addPoint(e) {
-    const r = board.getBoundingClientRect();
-    const pt = [round1(Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100))), round1(Math.min(100, Math.max(0, ((e.clientY - r.top) / r.height) * 100)))];
+    const pt = sketchPoint(e);
     const last = stroke.pts.at(-1);
     if (!last || Math.hypot(last[0] - pt[0], last[1] - pt[1]) > 0.25) stroke.pts.push(pt);
     stroke.el.setAttribute("points", stroke.pts.map((q) => q.join(",")).join(" "));
   }
-  sketch.addEventListener("pointermove", (e) => { if (stroke && stroke.pts.length < 3000) addPoint(e); });
-  sketch.addEventListener("pointercancel", () => { stroke?.el.remove(); stroke = null; });
-  sketch.addEventListener("pointerup", () => {
-    if (!stroke) return;
-    const pts = stroke.pts;
+  const selectionBox = (a, b) => ({ left: Math.min(a[0], b[0]), top: Math.min(a[1], b[1]),
+    right: Math.max(a[0], b[0]), bottom: Math.max(a[1], b[1]) });
+  sketch.addEventListener("pointermove", (e) => {
+    if (erasure?.pointerId === e.pointerId) traceEraser(e);
+    if (stroke?.pointerId === e.pointerId && stroke.pts.length < 3000) addPoint(e);
+    if (selection?.pointerId !== e.pointerId) return;
+    const box = selectionBox(selection.start, sketchPoint(e));
+    selection.el.setAttribute("x", box.left);
+    selection.el.setAttribute("y", box.top);
+    selection.el.setAttribute("width", box.right - box.left);
+    selection.el.setAttribute("height", box.bottom - box.top);
+  });
+  const cancelSketchGesture = (e) => {
+    if (erasure?.pointerId === e.pointerId) {
+      erasure = null;
+      render();
+    }
+    if (stroke?.pointerId === e.pointerId) { stroke.el.remove(); stroke = null; }
+    if (selection?.pointerId === e.pointerId) { selection.el.remove(); selection = null; }
+  };
+  sketch.addEventListener("pointercancel", cancelSketchGesture);
+  sketch.addEventListener("lostpointercapture", cancelSketchGesture);
+  sketch.addEventListener("pointerup", (e) => {
+    if (erasure?.pointerId === e.pointerId) {
+      if (e.clientX !== erasure.x || e.clientY !== erasure.y) traceEraser(e);
+      const { scene: drawnScene, indices } = erasure;
+      erasure = null;
+      if (drawnScene === scene() && indices.size &&
+        inScene((s) => eraseSketchStrokes(s, indices), "Erase strokes")) api.notifyUndo("Strokes erased.");
+      else render();
+      return;
+    }
+    if (selection?.pointerId === e.pointerId) {
+      const pending = selection;
+      selection = null;
+      pending.el.remove();
+      const s = scene();
+      if (s?.id !== pending.sceneId || !labelMode) return;
+      const box = selectionBox(pending.start, sketchPoint(e));
+      box.left -= 1;
+      box.top -= 1;
+      box.right += 1;
+      box.bottom += 1;
+      const indices = selectSketchStrokes(s, box);
+      if (indices.length) editSketchLabel(indices);
+      else api.notify("No unlabelled strokes here. Drag across the lines you drew.");
+      return;
+    }
+    if (stroke?.pointerId !== e.pointerId) return;
+    const pending = stroke;
     stroke = null;
-    if (pts.length > 1) inScene((s) => { if (s.strokes.length < 300) s.strokes.push(pts); }, "Sketch");
+    pending.el.remove();
+    if (pending.pts.length > 1 && pending.sceneId === sid()) {
+      inScene((s) => {
+        if (s.strokes.length >= 300) return;
+        const index = s.strokes.push(pending.pts) - 1;
+        rememberStroke(s, index);
+      }, "Sketch");
+    }
   });
 
   // ---------------------------------------------------------------- dragging cards, pinning
@@ -1257,7 +1719,7 @@ export function createBoard(w) {
       if (link) { st.linkFrom = null; pin(from, link); } else cancelPin();
       return;
     }
-    if (st.sketching || !board.contains(e.target)) return;
+    if (st.sketching || labelMode || eraseMode || !board.contains(e.target)) return;
     const selected = e.target.closest("[data-ckey]");
     selectCard(selected?.dataset.ckey || null,
       !!selected && !e.target.closest("button,input,select,textarea,a"));
@@ -1270,49 +1732,54 @@ export function createBoard(w) {
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
     const W = board.clientWidth, H = board.clientHeight;
-    drag = { key: card.dataset.ckey, card, sx: e.clientX, sy: e.clientY, x0: card.offsetLeft / W * 100, y0: parseFloat(card.style.top), W, H, moved: false };
+    const key = card.dataset.ckey;
+    const kind = key.startsWith("img:") ? "image" : kindOf(itemOf(scene(), key));
+    drag = { key, kind, card, sceneId: sid(), sx: e.clientX, sy: e.clientY,
+      x0: card.offsetLeft / W * 100, y0: parseFloat(card.style.top), W, H, moved: false, target: null };
     card.classList.add("dragging");
   });
   board.addEventListener("pointermove", (e) => {
     if (!drag) return;
     const dx = ((e.clientX - drag.sx) / drag.W) * 100, dy = ((e.clientY - drag.sy) / drag.H) * 100;
     if (Math.abs(dx) + Math.abs(dy) > 0.3) drag.moved = true;
+    if (!drag.moved) return;
+    const spot = materialDropPoint(drag.kind, e.clientX, e.clientY, drag.card);
+    drag.target = spot?.persona ? spot : null;
+    showMaterialPlacement(drag.kind, drag.target, true);
     const right = Math.min(95, Math.max(0, (1 - drag.card.offsetWidth / drag.W) * 100));
-    drag.x = round1(Math.min(right, Math.max(0, drag.x0 + dx)));
-    drag.y = round1(Math.min(95, Math.max(0, drag.y0 + dy)));
+    drag.x = round1(Math.min(right, Math.max(0, drag.target?.x ?? drag.x0 + dx)));
+    drag.y = round1(Math.min(95, Math.max(0, drag.target?.y ?? drag.y0 + dy)));
     drag.card.style.left = drag.x + "%";
     drag.card.style.top = drag.y + "%";
     drawLinks();
   });
-  const endDrag = () => {
+  const endDrag = (e) => {
     if (!drag) return;
     const d = drag;
     drag = null;
     d.card.classList.remove("dragging");
+    clearMaterialPreview();
     if (!d.moved) return;
-    inScene((s) => {
-      const b = ensureBoard(s);
-      if (d.key.startsWith("note:")) { const n = b.notes.find((q) => "note:" + q.id === d.key); if (n) { n.x = d.x; n.y = d.y; } }
-      else if (d.key.startsWith("img:")) { const n = b.images.find((q) => "img:" + q.id === d.key); if (n) { n.x = d.x; n.y = d.y; } }
-    }, "Move card");
+    if (e.type !== "pointerup" || d.sceneId !== sid()) { render(); return; }
+    const previousOwner = itemOf(scene(), d.key)?.link;
+    const changed = editScene(d.sceneId, (s) => {
+      const item = itemOf(s, d.key);
+      if (!item) return;
+      item.x = d.x;
+      item.y = d.y;
+      if (d.target) attachMaterial(s, item, d.target);
+    }, d.target ? "Attach card to character" : "Move card");
+    if (changed) selectCard(d.key, true);
+    if (changed && d.target && (previousOwner?.kind !== "persona" || previousOwner.id !== d.target.persona)) {
+      const character = api.project.personas.find((p) => p.id === d.target.persona);
+      if (character) api.notifyUndo(`Pinned to ${character.name}.`);
+    }
   };
   board.addEventListener("pointerup", endDrag);
   board.addEventListener("pointercancel", endDrag);
+  board.addEventListener("lostpointercapture", endDrag);
 
   // ---------------------------------------------------------------- personas
-  function addPersona(id, position) {
-    inScene((s, p) => {
-      if (!activeNet(p, s.start).personaIds.includes(id) || s.cast.includes(id)) return;
-      const occupied = s.cast.map((other) => stagePlace(s, other));
-      const openSpots = [50, 67, 33].flatMap((y) => [50, 25, 75, 15, 85].map((x) => ({ x, y })));
-      const space = ({ x, y }) => Math.min(...occupied.map((q) => Math.hypot(q.x - x, q.y - y)));
-      const firstFree = openSpots.reduce((best, spot) => space(spot) > space(best) ? spot : best);
-      s.cast.push(id);
-      if (!s.placements.some((v) => v.id === id)) {
-        s.placements.push({ id, ...(position || firstFree), scale: 1 });
-      }
-    }, "Add character to scene");
-  }
   function removePersona(id) {
     const changed = inScene((s) => {
       s.cast = s.cast.filter((x) => x !== id);
@@ -1328,9 +1795,15 @@ export function createBoard(w) {
   resize.observe(scroll);
   const onEscape = (e) => { if (e.key === "Escape" && st.linkFrom && root.isConnected) cancelPin(); };
   document.addEventListener("keydown", onEscape);
-  return { el: root, render, closeEditor: () => setEditor(null),
+  return { el: root, render,
+    /** Esc: hide the scene panel when it covers the canvas. */
+    closeOverlay() {
+      if (st.leftMode !== "stager" || !overlayMode() || !panelVisible()) return false;
+      setEditor(null);
+      return true;
+    },
     clearCanvasMode() {
-      if (st.sketching) { sketchBtn.click(); return true; }
+      if (labelMode || eraseMode || st.sketching) { chooseCanvasTool("move"); return true; }
       if (selectedCard && scroll.contains(document.activeElement)) { selectCard(null); scroll.focus(); return true; }
       return false;
     },
@@ -1338,6 +1811,13 @@ export function createBoard(w) {
       const active = document.activeElement;
       if (root.contains(active) && active.matches("input, textarea, select")) active.blur();
     },
-    closeTools() { setEditor(null); toggleDrawer(false); },
+    closeTools() { setCanvasTool("move"); if (overlayMode()) panelPref = false; },
+    sceneActions(id) {
+      const s = scene();
+      if (st.leftMode !== "stager" || s?.id !== id) return [];
+      const options = [[stageOpen ? "Hide stage" : "Show stage", () => toggleStage(!stageOpen)]];
+      if (s.strokes.length) options.push(["Clear sketch", clearSketch, true]);
+      return options;
+    },
     destroy: () => { resize.disconnect(); document.removeEventListener("keydown", onEscape); document.removeEventListener("paste", onPaste); } };
 }

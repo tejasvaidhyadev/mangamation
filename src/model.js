@@ -1,4 +1,5 @@
 import { scopeSchema, matchesSchema } from "./story-schema.js";
+import { MAX_SKETCH_LABELS, MAX_SKETCH_LABEL, MAX_SKETCH_PROMPT } from "./writing/sketch-labels.js";
 // Version-two story model. All views refer to the same personas and time-anchored nets.
 /** Faces a persona can be given on the stage (scene.expressions); the manga art draws each. */
 export const EXPRESSIONS = ["neutral", "smile", "grin", "determined", "sad", "shock", "angry", "menace"];
@@ -799,6 +800,21 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
         ),
       "invalid sketch",
     );
+    if (s.sketchLabels !== undefined) {
+      const ids = new Set();
+      const claimed = new Set();
+      s.sketchLabels = (Array.isArray(s.sketchLabels) ? s.sketchLabels : []).slice(0, MAX_SKETCH_LABELS).filter((item) => {
+        if (!record(item) || typeof item.id !== "string" || !/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(item.id) ||
+          ids.has(item.id) || !text(item.label, MAX_SKETCH_LABEL) || !item.label.trim() ||
+          !text(item.prompt ?? "", MAX_SKETCH_PROMPT) || !array(item.strokes, s.strokes.length) ||
+          !item.strokes.length || new Set(item.strokes).size !== item.strokes.length ||
+          !item.strokes.every((index) => Number.isInteger(index) && s.strokes[index]?.length && !claimed.has(index))) return false;
+        ids.add(item.id);
+        for (const index of item.strokes) claimed.add(index);
+        return true;
+      });
+      if (!s.sketchLabels.length) delete s.sketchLabels;
+    }
     check(
       s.canvas === undefined ||
         (record(s.canvas) &&

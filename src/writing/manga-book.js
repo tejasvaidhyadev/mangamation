@@ -54,11 +54,8 @@ export function createBook(o) {
   function measure() {
     if (o.mode === "reader") return { W: window.innerWidth - 110, H: window.innerHeight - 76 };
     const pane = root.closest(".w-doc-pane") || root.parentElement;
-    const head = pane?.querySelector(".w-manga-head");
-    const W = Math.max(260, (root.clientWidth || pane?.clientWidth || 600) - 92);
-    // stacked layout (portrait tablets, phones): the page scrolls, so let the book be tall
-    const stacked = window.innerWidth <= 980;
-    const H = stacked ? Math.max(420, window.innerHeight * 0.8) : Math.max(360, (pane?.clientHeight || 700) - (head?.offsetHeight || 60) - 70);
+    const W = Math.max(140, (root.clientWidth || pane?.clientWidth || 600) - 92);
+    const H = Math.max(150, root.clientHeight - bar.offsetHeight - 28);
     return { W, H };
   }
   function build() {

@@ -11,6 +11,7 @@ import { initializeSync, refreshChangedPanels } from "./sync.js";
 import { esc } from "./art.js";
 import { renderHeader, button, field } from "./app-ui.js";
 import { ProjectLibrary } from "./library.js";
+import { newSceneAt } from "./writing/writing-model.js";
 import { mountWriting } from "./writing/writing-view.js";
 import { mangaHTML } from "./writing/manga-export.js";
 import { openStoryGenerator, openContinueStory } from "./writing/story-generator-ui.js";
@@ -387,6 +388,7 @@ const actions = {
         p.title = f.get("title").trim();
         if (!p.title) throw new Error("Enter a title.");
         p.subtitle = f.get("subtitle");
+        newSceneAt(p, 0, 1);
         await createStory(p);
       },
       { submit: "Create story" },

@@ -4,6 +4,9 @@
 
 import { el, svg, icon, ICONS, popover, closePopover } from "./writing-dom.js";
 import { isMutual, nodeLabel, netName, netEnd, pairKey, proposalSummary, round1 } from "./writing-model.js";
+import { netChanges } from "./writing-link.js";
+
+const CHANGE_MS = 1800; // how long a relationship that changed with the net keeps pulsing
 
 const SX = 8, SY = 5; // preserve the coordinates of existing saved projects
 const PRESETS = ["Allies", "Mentor", "Unknown", "Strangers", "Rivals", "Pursues", "Friends", "Family", "Protects", "Betrays", "Enemies", "Distrust"];
@@ -31,9 +34,7 @@ export function createNetView(w) {
   const propBox = el("div", { class: "w-prop-actions" }, propCaption, el("div", { class: "w-prop-buttons" }, confirmBtn, discardBtn));
   const root = el("section", { class: "w-net", "aria-label": "Relation net" },
     el("div", { class: "w-pane-head" },
-      el("div", { class: "w-ptabs", role: "tablist", "aria-label": "Left pane" },
-        el("button", { type: "button", role: "tab", class: "w-ptab on", "aria-selected": "true" }, "Relation net"),
-        el("button", { type: "button", role: "tab", class: "w-ptab", "aria-selected": "false", title: "The selected scene’s collage board", onclick: () => act.openStager({ sceneId: w.currentScene()?.id }), ondblclick: () => act.toggleFocus(true) }, "Stager")),
+      w.leftTabs("net").tabs,
       badge),
     el("div", { class: "w-net-body" }, toolbar, canvasWrap),
     propBox,
@@ -49,6 +50,14 @@ export function createNetView(w) {
   // ---------------------------------------------------------------- geometry
   const project = () => api.project;
   const net = () => w.viewedNet();
+  const fittedMembers = new Map();
+  // Moving the playhead across a ◆ swaps the net: what differs from the previous
+  // one pulses for a moment, so the change is seen rather than hunted for.
+  let shownNet = null;
+  let changed = null;
+  const snapshot = (n) => ({ id: n.id, personaIds: [...n.personaIds], relations: n.relations.map(({ from, to, label }) => ({ from, to, label })) });
+  /** Pulse an element that changed with the net, continuing the animation across re-renders. */
+  const pulse = (node, age) => { node.classList.add("w-changed"); node.style.animationDelay = `-${Math.round(age)}ms`; return node; };
   const view = () => {
     const n = net();
     if (!n) return { x: 0, y: 0, k: 1 };
@@ -97,6 +106,17 @@ export function createNetView(w) {
     if (prop) propCaption.textContent = `Proposed from text: ${proposalSummary(prop)}`;
 
     if (!n) { canvasSvg.replaceChildren(); return; }
+    if (shownNet && shownNet.id !== n.id && p.nets.some((x) => x.id === shownNet.id)) {
+      const c = netChanges(shownNet, n);
+      changed = c.pairs.size || c.nodes.size ? { ...c, netId: n.id, at: performance.now() } : null;
+    }
+    shownNet = snapshot(n);
+    const age = changed?.netId === n.id ? performance.now() - changed.at : Infinity;
+    const fresh = age < CHANGE_MS;
+    // Characters can be added from Cast while the graph is hidden.
+    const previous = fittedMembers.get(n.id);
+    if (previous && n.personaIds.some((id) => !previous.has(id))) w.refit();
+    fittedMembers.set(n.id, new Set(n.personaIds));
     const end = netEnd(p, n);
     badge.replaceChildren(
       el("span", { class: "w-diamond-mini" }, "◆"),
@@ -121,11 +141,12 @@ export function createNetView(w) {
       if (!n.nodes[r.from] || !n.nodes[r.to]) continue;
       const sel = st.selection?.kind === "edge" && st.selection.id === r.id;
       const re = relabel.get(k);
-      g.appendChild(edge(n, r.from, r.to, re ? `${r.label} → ${re.label}` : r.label, isMutual(re?.label || r.label), {
+      const line = edge(n, r.from, r.to, re ? `${r.label} → ${re.label}` : r.label, isMutual(re?.label || r.label), {
         cls: (sel ? "sel " : "") + (re ? "relabel " : "") + (removed.has(k) ? "removed" : ""),
         data: { "data-w-edge": r.id, ...(re ? { "data-w-ghost": re.id } : {}) },
         flipped: re && !isMutual(re.label) && re.from !== r.from,
-      }));
+      });
+      g.appendChild(fresh && changed.pairs.has(k) ? pulse(line, age) : line);
       groups.set(k, true);
     }
     // ghost edges
@@ -144,12 +165,13 @@ export function createNetView(w) {
       const wdt = displayWidth(label);
       const sel = st.selection?.kind === "node" && st.selection.id === id;
       const pending = st.connectFrom === id;
-      g.appendChild(svg("g", { class: `w-node${sel ? " sel" : ""}${pending ? " connecting" : ""}`, "data-w-node": id, transform: `translate(${c.x - wdt / 2} ${c.y - displayHeight() / 2})` },
+      const nodeEl = svg("g", { class: `w-node${sel ? " sel" : ""}${pending ? " connecting" : ""}`, "data-w-node": id, transform: `translate(${c.x - wdt / 2} ${c.y - displayHeight() / 2})` },
         svg("rect", { width: wdt, height: displayHeight(), rx: 3 }),
         svg("rect", { class: "w-node-color", width: 5, height: displayHeight() - 10, x: 6, y: 5, rx: 2, fill: persona.color }),
         svg("text", { x: wdt / 2 + 3, y: displayHeight() / 2 + 5, "text-anchor": "middle", style: `font-size:${16 * readableScale()}px` }, label),
         ...[[wdt / 2, displayHeight()], [0, displayHeight() / 2], [wdt, displayHeight() / 2]].map(([cx, cy]) => svg("circle", { class: "w-port", cx, cy, r: 4 })),
-      ));
+      );
+      g.appendChild(fresh && changed.nodes.has(id) ? pulse(nodeEl, age) : nodeEl);
     }
     // ghost nodes
     for (const it of ghosts) {

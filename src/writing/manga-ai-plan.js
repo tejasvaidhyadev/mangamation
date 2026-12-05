@@ -6,6 +6,8 @@
 // told reliably, so there is one count: panels without AI art.
 
 import { referenceFor } from "./manga-render.js";
+import { sceneBoardText } from "./scene-board-context.js";
+import { sketchLabels } from "./sketch-labels.js";
 
 /** Seconds one panel usually takes at each quality, for the estimate in the sheet. */
 export const SECONDS_PER_PANEL = { low: 20, medium: 40, high: 75 };
@@ -61,13 +63,10 @@ export function backgroundPhoto(project, scene) {
 
 /**
  * Exactly what drawing this plan item sends: { prompt, size, references }, each
- * reference { role: "background" | "character", label, data }. The scene's
- * background photo comes first, for every panel of the scene (close-ups and hands
- * ask for the place soft and out of focus); then the main character's design
- * (referenceFor). Lines saying what each image is are added only when a background
- * photo is attached, so requests without one are byte for byte what they were.
+ * References are prioritized as background photo, main character design, scene
+ * sketch, and other board images. Card text and captions can also guide the shot.
  */
-export function aiRequestFor(project, plan, item) {
+export function aiRequestFor(project, plan, item, { sketch = null } = {}) {
   const scene = project.scenes.find((s) => s.id === item.sceneId);
   const name = (id) => project.personas.find((p) => p.id === id)?.name || "the main character";
   const references = [];
@@ -84,7 +83,35 @@ export function aiRequestFor(project, plan, item) {
     if (design) lines.push(`Image 2 shows the design of ${name(item.main)}: keep their face, hair and clothes the same.`);
     prompt = `${prompt}\n${lines.join("\n")}`;
   }
-  return { prompt, size: item.size, references };
+  const addReference = (role, label, data, instruction) => {
+    if (!data || references.length >= MAX_REFERENCES || references.some((r) => r.data === data)) return;
+    if (!photo && design && references.length === 1) {
+      prompt += `\nImage 1 shows the design of ${name(item.main)}: keep their face, hair and clothes the same.`;
+    }
+    references.push({ role, label, data });
+    prompt += `\nImage ${references.length} ${instruction}`;
+  };
+  const hasLabels = sketchLabels(scene).length > 0;
+  addReference("sketch", "Scene sketch", sketch,
+    "is the author's freehand scene sketch. Use it as a visual guide and redraw its strokes as finished manga art." +
+    (hasLabels ? " Numbered markers match the sketch descriptions below. Do not draw the markers or labels in the final art." : ""));
+  for (const image of scene?.board?.images || []) {
+    const person = image.link?.kind === "persona" ? image.link.id : null;
+    if (person && !item.cast.includes(person)) continue;
+    const label = person ? `Reference for ${name(person)}` : "Scene reference";
+    addReference("scene", label, project.assets?.[image.asset]?.data,
+      person ? `is a visual reference for ${name(person)}.` : "is a visual reference for this scene. Use the details that fit the current panel.");
+  }
+  if (scene?.settingLocked && scene.background === "blank" && !photo && references.length) {
+    prompt += hasLabels
+      ? "\nUse the author's labelled sketches and keep the rest of the backdrop simple."
+      : "\nKeep the backdrop blank. Use attached images for characters, objects or composition only.";
+  }
+  const text = sceneBoardText(project, scene);
+  const heading = "\nScene board context (use the details relevant to this shot):\n";
+  const remaining = 8000 - prompt.length - heading.length;
+  if (text && remaining > 0) prompt += heading + text.slice(0, remaining);
+  return { prompt: prompt.slice(0, 8000), size: item.size, references };
 }
 
 /**

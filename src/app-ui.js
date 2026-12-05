@@ -38,7 +38,7 @@ export const field = (label, name, value = "", type = "text", extra = "") =>
 export function renderHeader(p, u) {
   return `<header class="topbar w-topbar">
     <a class="brand" href="" aria-label="Mangamation home">${icon("graph")}</a>
-    <span class="w-brand-name">Mangamation</span><span class="app-version">Writing</span>
+    <span class="w-brand-name">Mangamation</span>
     <div class="project-name">${button("project", esc(p.title), "", "project-button", 'title="Story title, chapter and examples"')}</div>
     <div class="w-chapter" aria-label="Chapter">${esc(p.subtitle.split("·")[0].trim() || "Chapter 1")}</div>
     <span class="save-state ${u.saveError ? "error" : ""}" role="status">${u.saveError ? "Save failed" : u.saving ? "Saving…" : "Saved locally"}</span>

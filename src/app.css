@@ -559,10 +559,3 @@ button .icon {
 [hidden] {
   display: none !important;
 }
-.app-version {
-  color: #1d7469;
-  background: #e1f2ee;
-  padding: 3px 7px;
-  border-radius: 4px;
-  font-size: 12px;
-}

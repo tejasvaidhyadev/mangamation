@@ -19,7 +19,7 @@ export function startSession(participant, condition) { log = fresh(participant, 
 export function summary(l = log) {
   const ev = l.events;
   const count = (...types) => ev.filter((e) => types.includes(e.type)).length;
-  const edits = ev.filter((e) => ["text_edit", "graph_edit", "scene_added", "scene_edited", "suggestion_accepted", "proposal_confirmed", "chat_insert", "sync_applied"].includes(e.type));
+  const edits = ev.filter((e) => ["text_edit", "graph_edit", "scene_added", "scene_edited", "suggestion_accepted", "proposal_confirmed", "chat_insert", "sync_applied", "sync_one_way"].includes(e.type));
   return {
     participant: l.participant || "—",
     condition: l.condition,
@@ -42,6 +42,7 @@ export function summary(l = log) {
     badge_clicks: count("badge_clicked"),
     syncs_opened: count("sync_opened"),
     syncs_applied: count("sync_applied"),
+    arrows_applied: count("sync_one_way"),
     manga_tabs_opened: count("manga_tab_opened"),
     ai_draws_started: count("ai_draw_started"),
     stories_generate_started: count("story_generate_started"),

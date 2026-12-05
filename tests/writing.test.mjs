@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { figureOneProject, setRelation, validateProject, activeNet, exampleProject } from "../src/model.js";
+import { newProject, figureOneProject, setRelation, validateProject, activeNet, exampleProject } from "../src/model.js";
 import { initializeSync } from "../src/sync.js";
 import {
-  graphChanges, addSuggestions, acceptSuggestion, rejectSuggestion, paragraphStatus, unsyncedParagraphs,
+  newSceneAt, addToCast, graphChanges, addSuggestions, acceptSuggestion, rejectSuggestion, paragraphStatus, unsyncedParagraphs,
   inferWithRules, buildProposal, proposalSummary, confirmProposal, discardProposal, setItemStatus,
   ensureWriting, paragraphs, netName, addStagedScene, scenesOfNet,
 } from "../src/writing/writing-model.js";
@@ -337,4 +337,22 @@ test("paste and drop: a lone web address is a link card, other text a note; limi
   assert.equal(s.board.images.length, 20);
   assert.equal(s.board.notes.length, 60);
   assert.equal(addDropped(p, s, { texts: ["  "] }).added, 0, "blank text adds nothing");
+});
+
+test("Stager adds a named character to the scene and graph once and reuses them across graph changes", () => {
+  const p = newProject();
+  const a = newSceneAt(p, 0, 1);
+  assert.equal(addToCast(p, a, { name: "  " }), false);
+  assert.equal(addToCast(p, a, { name: "  Mina " }), true);
+  assert.equal(addToCast(p, a, { name: "mina" }), false);
+  const id = a.cast[0];
+  assert.deepEqual(p.nets[0].personaIds, [id]);
+  assert.deepEqual(p.nets[0].nodes[id], [50, 50]);
+  p.nets.push({ ...p.nets[0], id: "next", time: 1, personaIds: [], nodes: {}, relations: [] });
+  const b = newSceneAt(p, 1, 2);
+  assert.ok(addToCast(p, b, { name: "Mina", position: { x: 18, y: 45 } }));
+  assert.equal(p.personas.length, 1);
+  assert.deepEqual(b.placements, [{ id, x: 18, y: 45, scale: 1 }]);
+  assert.deepEqual(p.nets[1].personaIds, [id]);
+  validateProject(p);
 });

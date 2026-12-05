@@ -6,6 +6,7 @@ import {
   ensureWriting, initializeNetBase, paragraphs, paragraphTime,
   scenesOfNet, pairKey, isMutual, inferWithRules, buildProposal,
   confirmProposal, settleChange, describeChange, nameOf,
+  diffAgainst, markParagraphsSynced, paragraphStatus, paragraphKey, sentences,
 } from "./writing-model.js";
 import { inferFromText, normLabel, sentenceForChange, escapeRe } from "./writing-rules.js";
 import { planWritingUpdate, planGraphUpdate } from "./writing-plan.js";
@@ -127,7 +128,7 @@ export async function prepareSync(project, { infer, suggest } = {}) {
       sentenceForChange(nameOf(source), c),
   }));
   return { source, fingerprint: syncFingerprint(project), graph, edits, conflicts,
-    warnings: [...new Set(warnings)], usedModel };
+    warnings: [...new Set(warnings)], usedModel, previousSuggestions };
 }
 
 function remapInference(p, inferred) {
@@ -266,4 +267,63 @@ export function applySyncPlan(plan, resolutions = {}) {
     JSON.stringify(activeNet(plan.source, s.start).relations) !== JSON.stringify(activeNet(next, s.start).relations)).map(s => s.title);
   return { project: next, graphEdits, textEdits: [...textEdits], affectedScenes,
     changes: plan.graph.map(c => describeChange(plan.source, c)) };
+}
+
+/**
+ * Apply one side of a Sync plan, with no review (the arrows between the panes):
+ *   "graph"  graph → text: writes the graph changes into the draft
+ *   "text"   text → graph: reads the draft's new paragraphs into the graph
+ * The other side's pending work stays pending: only the sentences written
+ * (or the paragraphs read) and the graph changes they carry are recorded in
+ * the baselines, so the Sync button, the badges and the Manga status line
+ * still show what is left. A plan with conflicts cannot go one way: the
+ * author chooses in the Sync review.
+ */
+export function applyOneWay(plan, direction) {
+  if (plan.conflicts.length)
+    throw new Error("Both sides changed the same relationship. Choose which version to keep in Sync.");
+  const next = copy(plan.source);
+  const w = ensureWriting(next);
+  const graphEdits = [];
+  const textEdits = new Set();
+  if (direction === "text") {
+    // graph changes not yet in the draft keep their pending suggestions
+    w.suggestions = copy(plan.previousSuggestions || []);
+    for (const edit of plan.edits) {
+      const inferred = remapInference(next, edit.inferred);
+      const prop = buildProposal(next, { paras: [edit.para], time: edit.para.time, inferred });
+      if (!prop) { markParagraphsSynced(next, edit.para.sceneId, [edit.para.text]); continue; }
+      const before = copy(next.nets.find(n => n.id === prop.targetNetId) || activeNet(next, prop.time));
+      w.proposal = prop;
+      const net = confirmProposal(next);
+      // record only what the draft changed; the author's own graph edits stay pending
+      for (const change of diffAgainst(net, before)) settleChange(next, net.id, change);
+      graphEdits.push({ sceneId: edit.para.sceneId, netId: net.id, time: net.time,
+        items: prop.items.map(i => ({ ...i })) });
+    }
+    // deletion-only edits have nothing to read: the draft is the new baseline
+    for (const scene of next.scenes) markParagraphsSynced(next, scene.id, []);
+  } else {
+    w.suggestions = [];
+    for (const change of plan.graph)
+      for (const id of writeGraphChange(next, plan.source, change).changed) textEdits.add(id);
+    // What Sync wrote is in sync. A paragraph that still holds a sentence the
+    // author typed and nobody read yet stays unsynced, for the other arrow.
+    for (const id of textEdits) {
+      const src = plan.source.scenes.find(s => s.id === id);
+      const scene = next.scenes.find(s => s.id === id);
+      const status = paragraphStatus(src);
+      const typed = new Set(paragraphs(src.draft).filter((_, i) => status[i] === "unsynced")
+        .flatMap(t => sentences(t).map(paragraphKey)));
+      const old = new Set(paragraphs(src.draft));
+      const written = paragraphs(scene.draft).filter(t => !old.has(t) &&
+        !sentences(t).some(s => typed.has(paragraphKey(s))));
+      markParagraphsSynced(next, id, written);
+    }
+  }
+  for (const scene of next.scenes) refreshPanels(next, scene);
+  w.linkedText = w.linkedText.filter(link => next.nets.some(n => n.id === link.netId) &&
+    next.scenes.some(s => s.id === link.sceneId && s.draft.includes(link.text))).slice(-500);
+  validateProject(next, { restoreSuggestions: true });
+  return { project: next, graphEdits, textEdits: [...textEdits] };
 }

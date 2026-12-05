@@ -396,3 +396,58 @@ after visiting the Stager. Codex's own browser checks covered dragging, notes,
 images, sketch, dialogue, deletion with Undo, right-click and the phone layout.
 Known limit: a note pinned to Scene or Setting draws no string, since those
 cards are no longer on the board; the pin still feeds the AI prompts.
+
+ARROWS APPLY CHANGES; MANGA READS LEFT TO RIGHT — 2026-12-04 (branch feature/story-generator)
+- The → and ← between the panes now carry edits across, one direction each, with
+  no review (writing-sync.js applyOneWay); a conflict opens the Sync review.
+- The manga book opens at the cover and reads left to right by default; Right to
+  left stays in the ⋯ menu. The setting is view state, not saved in projects.
+Tests: tests/one-way-sync.test.mjs (4): → writes the graph change and leaves a
+typed paragraph pending; ← reads it (a new character joins the graph) and leaves
+the author's graph edit pending, which → then writes; a conflict refuses both
+directions and the full review resolves it; nothing pending changes nothing.
+npm run check, npm test (176 pass) and npm run build.
+Browser checks (headless Chrome on the built file, Figure 1 story, OpenAI fetch
+blocked before load, no request sent; console errors: none from the app):
+- Manga: "Cover · 2 pages", slider left to right, Previous (off) on the left and
+  Next on the right; Next shows pages 1–2 with page 1 on the left.
+- G2 A–B Strangers → Allies, then →: "A and B agree to travel together." in
+  Departure, Sync "Up to date", message "1 graph change written into the draft.
+  “Departure” in the draft." with Undo; Undo brings back Sync (1); → again.
+- "A meets Daichi, who distrusts B." typed in Village encounter, then ←: Daichi
+  and Distrust on a new net G2 "From the draft" at t 2.5, the net shown, Sync
+  "Up to date", "1 paragraph read into the graph." with Undo.
+- Stager Scene details: a sentence added to What happens, Split view, →: the
+  sentence is appended to Departure's draft (Sync (1): it is the author's text,
+  for ←).
+- Graph A–B Rivals and "A and B are enemies now." typed: → opens the Sync review
+  with the A ↔ B conflict.
+Not tested: the arrows with a real OpenAI key (rules were used), a screen reader,
+real touch.
+
+LINKED HIGHLIGHTING, NET CHANGES AND VIEW CROSSFADE — 2026-12-05 (branch feature/story-generator)
+Answers the proposal review's cognitive-load suggestion ("highlighting related
+elements across views", "animating the transitions between the views").
+- writing-link.js: hover (mouse/pen, 120 ms intent delay) or focus a character,
+  relationship, scene bar, paragraph or Stager token; the other panes mark the
+  same people and scenes and fade the rest to 32%. Names in the draft are marked
+  with the CSS Custom Highlight API (no change to the editable DOM), using Sync's
+  findMentions so the article "A" is not persona A.
+- writing-net.js: crossing into a different net pulses the relationships that
+  changed (label or direction) and new members for 1.8 s.
+- writing-view.js: Writing / Stager / Manga switch with a 180 ms View Transition.
+- All three respect prefers-reduced-motion.
+Tests: tests/link.test.mjs (6). npm run check, npm test (188 pass), npm run build.
+Browser checks (headless Chrome, built file, Figure 1, no OpenAI):
+- Hover Persona B: A and C fade, both scene bars and the two paragraphs naming B
+  are marked, with 2 name highlights; moving away clears everything.
+- Hover A–C: no paragraph names both, B fades.
+- Hover the Departure bar: A and B stay, C fades, Village encounter fades, the
+  Departure paragraph is marked.
+- Typing " C watches." in Village encounter lights up C in the graph.
+- G2 A–B set to Allies, then G1 → G2: A–B pulses, and the pulse ends after 2 s.
+- Writing / Stager / Manga switching and Stager token hover still work. No
+  console errors.
+Not tested: touch (no hover; focus is the trigger), screen readers (the
+highlight is visual only), Firefox/Safari (the text highlight is skipped where
+the Highlight API is missing; the side bar on paragraphs remains).

@@ -4,12 +4,14 @@
 // The app supplies its project, undo history and browser storage through `api`.
 
 import { el, icon, ICONS, popover, closePopover, modal } from "./writing-dom.js";
+import { sceneBoardText } from "./scene-board-context.js";
 import { activeNet, netAt, setRelation, reconcileScenes } from "../model.js";
 import {
   ensureWriting, acceptSuggestion, rejectSuggestion, regenerateText,
   paragraphs, isMutual, proposalSummary, confirmProposal, discardProposal,
   setItemStatus, newPersona, netName, netsByTime, sceneAt, scenesByTime, round1,
   contextFor, pruneWriting, sceneEnd, setParagraph, setSentence, setDialogueLine, setSceneTitle, newSceneAt, renamePersona,
+  writeActionIntoDraft,
 } from "./writing-model.js";
 import { escapeRe } from "./writing-rules.js";
 import { createNetView } from "./writing-net.js";
@@ -19,14 +21,48 @@ import { createBoard } from "./writing-board.js";
 import { loadLayout, saveLayout, makeSplitter } from "./writing-split.js";
 import { createArtTools } from "./manga-ai-art.js";
 import { ai, refreshAIStatus, useAI, setAIEnabled, connectKey, forgetKey, onAIChange, aiSuggest, aiInfer } from "./writing-ai.js";
-import { prepareSync, applySyncPlan, syncPending, syncFingerprint, mangaStatus } from "./writing-sync.js";
+import { prepareSync, applySyncPlan, applyOneWay, syncPending, syncFingerprint, mangaStatus } from "./writing-sync.js";
 import { planWritingUpdate, planGraphUpdate, divergence, previewSummary } from "./writing-plan.js";
 import { logEvent, exportLog } from "./study-log.js";
+import { createLinker } from "./writing-link.js";
 
 export function mountWriting(root, api) {
   const st = { playhead: 0, tab: "writing", tool: "select", selection: null, connectFrom: null, pan: {}, sceneId: null, busy: {}, focusKey: null, leftMode: "net", sketching: false, linkFrom: null, rightSceneId: null };
   const w = { api, st, act: {} };
   const act = w.act;
+  // Two tab pairs, one per pane: the left pane switches the relationship graph
+  // and the Stager (both are the scene's "what is true" side), the right pane
+  // the draft and the manga (the "what is written and drawn" side).
+  const makeTabs = (views, label, extraClass, pick) => (active) => {
+    const tabs = el("div", { class: `w-tabs ${extraClass}`, role: "tablist", "aria-label": label });
+    for (const [view, text] of views) {
+      tabs.append(el("button", { type: "button", role: "tab", class: "w-tab", "data-view": view,
+        "aria-controls": `workspace-${view}`, onclick: () => pick(view) }, text));
+    }
+    const select = (view) => {
+      for (const button of tabs.children) {
+        const on = button.dataset.view === view;
+        button.classList.toggle("active", on);
+        button.setAttribute("aria-selected", String(on));
+        button.tabIndex = on ? 0 : -1;
+      }
+    };
+    tabs.addEventListener("keydown", (e) => {
+      const index = views.findIndex(([view]) => view === e.target.dataset.view);
+      if (index < 0) return;
+      const n = views.length;
+      const next = { ArrowLeft: (index + n - 1) % n, ArrowRight: (index + 1) % n, Home: 0, End: n - 1 }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      pick(views[next][0]);
+      tabs.querySelector(`[data-view="${views[next][0]}"]`)?.focus();
+    });
+    select(active);
+    return { tabs, select };
+  };
+  w.workspaceTabs = makeTabs([["writing", "Writing"], ["manga", "Manga"]], "Draft or manga", "w-workspace-tabs", (view) => act.visitWorkspace(view));
+  w.leftTabs = makeTabs([["net", "Relationships"], ["stager", "Stager"]], "Relationships or Stager", "w-left-tabs",
+    (view) => (view === "stager" ? act.visitWorkspace("stager") : act.setLeftMode("net")));
   let destroyed = false;
   let syncDialog = null;
   const p0 = api.project;
@@ -87,56 +123,91 @@ export function mountWriting(root, api) {
     el("div", { class: "w-sync-group", role: "group", "aria-label": "Sync graph and writing" },
       syncBtn, syncStatus, syncTip),
     el("div", { class: "w-workspace-options", role: "group", "aria-label": "Writing assistance" }, aiChip, menuBtn));
-  // The arrows between the panes carry the selected scene across (as in 6.6):
-  // → shows the left scene in the draft or manga, ← shows the right scene on the stager.
+  // The arrows between the panes carry edits across, one direction each, then
+  // show the scene on the other side: → writes graph and Stager edits into the
+  // draft, ← reads draft edits into the graph. Undo takes either back.
   const gutter = el("div", { class: "w-gutter" },
-    el("button", { type: "button", class: "w-gutter-btn", title: "Show the scene selected on the left in the draft or manga", "aria-label": "Show the left scene on the right", onclick: () => act.showRight() }, icon(ICONS.right, 16)),
-    el("button", { type: "button", class: "w-gutter-btn", title: "Show the scene selected on the right on the stager", "aria-label": "Show the right scene on the left", onclick: () => act.showLeft() }, icon(ICONS.left, 16)));
-  const hsplit = el("div", { class: "w-hsplit" }, el("span", { class: "w-grip" }));
-  // focus mode: a slim row of scene buttons stands in for the timeline
-  const sceneStrip = el("nav", { class: "w-focus-scenes", "aria-label": "Scenes" });
-  const leftCol = el("div", { class: "w-left" }, netView.el, board.el, hsplit, timeline.el, sceneStrip);
+    el("button", { type: "button", class: "w-gutter-btn", title: "Write the graph and Stager changes into the draft, then show the scene there", "aria-label": "Apply left changes to the right", onclick: () => act.carryRight() }, icon(ICONS.right, 16)),
+    el("button", { type: "button", class: "w-gutter-btn", title: "Read the draft changes into the graph, then show the scene there", "aria-label": "Apply right changes to the left", onclick: () => act.carryLeft() }, icon(ICONS.left, 16)));
+  // The story timeline runs the full width under both panes: it drives the
+  // graph, the Stager and the draft alike. Its top edge resizes it.
+  const tsplit = el("div", { class: "w-tsplit" }, el("span", { class: "w-grip" }));
+  const leftCol = el("div", { class: "w-left" }, netView.el, board.el);
   const main = el("div", { class: "w-main" }, leftCol, gutter, el("div", { class: "w-right" }, draft.el));
-  st.pane = "graph";
+  const timelineDock = el("div", { class: "w-timeline-dock" }, tsplit, timeline.el);
+  const narrow = window.matchMedia("(max-width: 700px)");
+  const stacked = () => narrow.matches;
   const paneNav = el("nav", { class: "w-pane-nav", "aria-label": "Workspace panes" });
+  function updateNavigation() {
+    const active = st.pane === "writing" ? st.tab : st.leftMode === "stager" ? "stager" : "graph";
+    for (const button of paneNav.children) button.setAttribute("aria-pressed", String(button.dataset.view === active));
+  }
   const showPane = (pane) => {
     st.pane = pane;
     root.dataset.pane = pane;
-    for (const button of paneNav.children) button.setAttribute("aria-pressed", String(button.dataset.pane === pane));
+    updateNavigation();
   };
-  for (const [pane, label] of [["graph", "Graph & scenes"], ["writing", "Writing & manga"]]) {
-    paneNav.append(el("button", { type: "button", "data-pane": pane, onclick: () => showPane(pane) }, label));
+  for (const [view, label] of [["writing", "Writing"], ["graph", "Graph"], ["stager", "Stager"], ["manga", "Manga"]]) {
+    paneNav.append(el("button", { type: "button", "data-view": view, onclick: () => {
+      if (view === "graph") { showPane("graph"); act.setLeftMode("net"); }
+      else if (view === "stager" && st.pane === "graph") act.openStager({ sceneId: w.currentScene()?.id });
+      else act.visitWorkspace(view);
+    } }, label));
   }
-  root.replaceChildren(syncBar, paneNav, main, netView.datalist);
-  showPane("graph");
+  root.replaceChildren(syncBar, paneNav, main, timelineDock, netView.datalist);
+  // point at a character, relationship, scene or paragraph: the other panes show the same thing
+  const linker = createLinker(w, root);
+  showPane("writing");
 
   // ---------------------------------------------------------------- resizable panes
   const lay = loadLayout();
-  const narrow = window.matchMedia("(max-width: 700px)");
-  const stacked = () => narrow.matches;
+  const documentFocus = { writing: false, manga: true };
   act.focusDocument = (on) => {
     st.documentFocus = !!on;
     main.classList.toggle("w-document-focus", st.documentFocus);
+    root.classList.toggle("w-doc-focusing", st.documentFocus);
     draft.focusButton.textContent = on ? "Split view" : "Focus";
     draft.focusButton.title = on ? "Show the graph and timeline (Esc)" : "Hide the graph and timeline";
   };
+  act.toggleDocumentFocus = (on = !st.documentFocus) => {
+    documentFocus[st.tab] = on;
+    act.focusDocument(on);
+  };
   const onNarrow = () => {
+    if (stacked() && st.leftMode === "stager") { st.focus = true; showPane("graph"); }
     if (stacked() && st.documentFocus) {
       showPane("writing");
       act.focusDocument(false);
     }
+    refresh();
   };
   narrow.addEventListener("change", onNarrow);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const timelineIsCollapsed = () => st.focus && st.leftMode === "stager"
+    ? (st.stageTimelineCollapsed ?? true) : !!lay.tlCollapsed;
   function applyLayout() {
     main.classList.toggle("sized", !!lay.split);
     if (lay.split) { main.style.setProperty("--w-l", `${lay.split}fr`); main.style.setProperty("--w-r", `${1 - lay.split}fr`); }
-    leftCol.classList.toggle("sized", !!lay.top);
-    if (lay.top) leftCol.style.setProperty("--w-top", `${lay.top}px`);
+    const collapsed = timelineIsCollapsed();
+    timelineDock.classList.toggle("sized", !!lay.tl && !collapsed);
+    if (lay.tl) timelineDock.style.setProperty("--w-tl", `${lay.tl}px`);
+    timelineDock.classList.toggle("collapsed", collapsed);
+    timeline.setCollapsed(collapsed);
     draft.foot.classList.toggle("sized", !!lay.notes);
     if (lay.notes) draft.foot.style.setProperty("--w-notes", `${lay.notes}px`);
   }
-  const topPane = () => (st.leftMode === "stager" ? board.el : netView.el);
+  act.toggleTimeline = (open = timelineIsCollapsed()) => {
+    if (st.focus && st.leftMode === "stager") {
+      st.stageTimelineCollapsed = !open;
+      applyLayout();
+      timeline.render();
+      return;
+    }
+    if (open) delete lay.tlCollapsed; else lay.tlCollapsed = true;
+    applyLayout();
+    saveLayout(lay);
+    if (open) timeline.render();
+  };
   makeSplitter(gutter, {
     axis: "x", label: "Resize the left and right panes",
     get: () => leftCol.getBoundingClientRect().width,
@@ -149,15 +220,16 @@ export function mountWriting(root, api) {
     reset: () => { delete lay.split; applyLayout(); },
     done: () => { saveLayout(lay); },
   });
-  makeSplitter(hsplit, {
-    axis: "y", label: "Resize the relation net or stager and the timeline",
-    get: () => topPane().getBoundingClientRect().height,
+  makeSplitter(tsplit, {
+    axis: "y", sign: -1, label: "Resize the story timeline",
+    get: () => timeline.el.getBoundingClientRect().height,
     set: (px) => {
-      const max = leftCol.clientHeight - hsplit.offsetHeight - 120;
-      lay.top = Math.round(clamp(px, 200, max));
+      const max = Math.max(140, root.clientHeight * 0.55);
+      lay.tl = Math.round(clamp(px, 96, max));
+      delete lay.tlCollapsed;
       applyLayout();
     },
-    reset: () => { delete lay.top; applyLayout(); },
+    reset: () => { delete lay.tl; delete lay.tlCollapsed; applyLayout(); },
     done: () => { saveLayout(lay); },
   });
   makeSplitter(draft.notesSplit, {
@@ -303,16 +375,19 @@ export function mountWriting(root, api) {
     recomputePlans();
     if (st.preview) st.preview = buildPreview(st.preview.trigger);
     const staging = st.leftMode === "stager";
+    updateNavigation();
     if (st.focus && !staging) st.focus = false;
     main.classList.toggle("w-focus", !!st.focus);
     root.classList.toggle("w-focusing", !!st.focus);
-    if (st.focus) renderSceneStrip();
+    root.classList.toggle("w-staging", staging);
+    applyLayout();
     netView.el.hidden = staging;
     board.el.hidden = !staging;
     if (staging) board.render(); else netView.render();
     timeline.render();
-    draft.render();
+    if (!st.focus) draft.render();
     aiChip.textContent = useAI() ? "OpenAI" : ai.configured ? "OpenAI paused" : "AI settings";
+    aiChip.title = useAI() ? "OpenAI settings · Sync asks OpenAI, then you review" : ai.configured ? "OpenAI settings · paused: Sync uses offline rules" : "OpenAI settings · without a key, Sync uses offline rules";
     aiChip.classList.toggle("on", useAI());
     refreshSync();
   }
@@ -340,7 +415,8 @@ export function mountWriting(root, api) {
       const ctx = contextFor(p, scene.id);
       const res = await aiSuggest({
         personas: personasPayload(p), net: netPayload(net),
-        scene: { title: scene.title, start: scene.start, duration: scene.duration, dialogue: scene.dialogue, notes: scene.notes },
+        scene: { title: scene.title, start: scene.start, duration: scene.duration, dialogue: scene.dialogue,
+          notes: [scene.notes, sceneBoardText(p, scene)].filter(Boolean).join("\n").slice(0, 4000) },
         changes: idxs.map((i) => changePayload(changes[i])), before: ctx.before, after: ctx.after, avoid,
       });
       idxs.forEach((i, j) => { texts[i] = res.sentences.find((x) => x.index === j)?.text; });
@@ -629,29 +705,60 @@ export function mountWriting(root, api) {
 
   // ---------------------------------------------------------------- scenes
   // Open the Stager at full width. The header can restore the split view.
-  act.setLeftMode = (mode) => {
+  act.setLeftMode = (mode, { focusDocument = false, showWriting = false } = {}) => {
     if (st.documentFocus) act.focusDocument(false);
     if (mode !== "stager") {
       board.flushEdits();
       board.closeTools();
     }
     st.leftMode = mode === "stager" ? "stager" : "net";
-    st.focus = st.leftMode === "stager";
-    if (st.focus) showPane("graph");
+    // The Stager opens in the left pane, beside the draft; only a phone, which
+    // shows one pane at a time, gives it the whole screen. "Expand canvas" in
+    // the scene menu still fills the window on request.
+    st.focus = st.leftMode === "stager" && stacked();
+    if (st.leftMode === "stager" && stacked()) showPane("graph");
+    else if (showWriting) showPane("writing");
+    if (focusDocument) act.focusDocument(true);
     st.linkFrom = null;
     st.sketching = false;
     closePopover();
     refresh();
   };
-  act.showNet = (t) => { st.playhead = round1(Math.max(0, t)); act.setLeftMode("net"); };
+  act.showNet = (t) => { st.playhead = round1(Math.max(0, t)); showPane("graph"); act.setLeftMode("net"); };
   act.leaveStager = (tab = "writing") => {
     const scene = w.currentScene();
     if (scene) st.rightSceneId = scene.id;
-    act.setLeftMode("net");
+    if (tab === "manga" && st.tab !== "manga") logMangaOpened();
+    st.tab = tab;
+    act.setLeftMode("net", { focusDocument: !stacked() && documentFocus[tab], showWriting: true });
+    if (scene) draft.reveal(scene.id, { refresh: false });
+    draft.tabs.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+  };
+  // Switching views crossfades instead of cutting, so the eye can follow what
+  // stayed (the selected scene, the timeline) and what changed. Skipped when the
+  // browser lacks View Transitions or the reader asks for reduced motion.
+  const withTransition = (fn) => {
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (!document.startViewTransition || reduce) { fn(); return; }
+    document.startViewTransition(fn);
+  };
+  act.visitWorkspace = (view) => withTransition(() => visitWorkspace(view));
+  const visitWorkspace = (view) => {
+    if (view === "stager") {
+      if (st.leftMode !== "stager") act.showLeft();
+      else if (stacked()) showPane("graph");
+      return;
+    }
+    if (st.leftMode === "stager") {
+      // a phone shows one pane at a time: leave the Stager for the chosen page
+      if (stacked()) { act.leaveStager(view); return; }
+      // side by side: the Stager stays on the left; only the right pane changes
+      if (st.focus) act.toggleFocus(false);
+      const scene = w.currentScene();
+      if (scene) st.rightSceneId = scene.id;
+    }
     showPane("writing");
-    if (!stacked() && tab === "manga") act.focusDocument(true);
-    act.setTab(tab);
-    if (scene) draft.reveal(scene.id);
+    act.setTab(view);
     draft.tabs.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
   };
   // Scene navigation lives beside the scene controls, separate from sync.
@@ -666,11 +773,104 @@ export function mountWriting(root, api) {
   };
   act.showLeft = () => {
     const s = w.rightScene();
-    if (!s) { api.notify("Select a scene on the right first: click its heading, a paragraph or a manga page."); return; }
-    st.sceneId = s.id;
-    if (st.playhead < s.start || st.playhead > sceneEnd(s)) st.playhead = s.start;
+    if (s) {
+      st.sceneId = s.id;
+      if (st.playhead < s.start || st.playhead > sceneEnd(s)) st.playhead = s.start;
+    }
     act.setLeftMode("stager");
-    board.el.querySelector(".w-stage-back")?.focus({ preventScroll: true });
+    board.el.querySelector('[data-view="stager"]')?.focus({ preventScroll: true });
+  };
+  /**
+   * One side of Sync, applied without the review. "graph": the left side's
+   * edits into the draft (with any edited "What happens"); "text": the draft's
+   * new paragraphs into the graph. Returns { applied, wrote, result }, or null
+   * when nothing was applied because the Sync review opened or it failed.
+   */
+  async function carryAcross(direction) {
+    if (st.busy.sync || destroyed) return null;
+    board.flushEdits();
+    draft.flushEdits();
+    let wrote = 0;
+    if (direction === "graph" && st.actionEdited?.size) {
+      const ids = [...st.actionEdited];
+      st.actionEdited.clear();
+      api.commit(() => {
+        for (const id of ids) {
+          const s = api.project.scenes.find((x) => x.id === id);
+          if (s) wrote += writeActionIntoDraft(s);
+        }
+      }, null, "Write into draft");
+    }
+    recomputePlans();
+    const applied = direction === "graph" ? w.plans.writing.length : w.plans.graph.passages.length;
+    if (!applied) return { applied, wrote, result: null };
+    st.busy.sync = true;
+    refreshSync();
+    try {
+      const plan = await prepareSync(api.project, !useAI() ? {} : direction === "graph"
+        ? { suggest: (p, changes) => modelSentences(changes, [], p) }
+        : { infer: (p, list, t) => modelInfer(list, t, p) });
+      if (destroyed) return null;
+      if (syncFingerprint(api.project) !== plan.fingerprint) {
+        api.notify("Your story changed meanwhile. Nothing was overwritten; press the arrow again.");
+        return null;
+      }
+      if (plan.conflicts.length) {
+        // both sides changed the same relationship: the author chooses
+        reviewSync(plan);
+        return null;
+      }
+      const result = applyOneWay(plan, direction);
+      const ok = api.commit(() => Object.assign(api.project, result.project), null,
+        direction === "graph" ? "Write graph changes into the draft" : "Read the draft into the graph");
+      if (ok) w.log("sync_one_way", { direction, graphEdits: result.graphEdits.reduce((n, e) => n + e.items.length, 0),
+        textEdits: result.textEdits.length, ai: plan.usedModel });
+      return { applied: ok ? applied : 0, wrote, result };
+    } catch (err) {
+      if (!destroyed) api.notify(`The changes could not be carried across: ${err.message}`);
+      return null;
+    } finally {
+      st.busy.sync = false;
+      if (!destroyed) refreshSync();
+    }
+  }
+  const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+  act.carryRight = async () => {
+    const selected = w.currentScene();
+    const done = await carryAcross("graph");
+    if (!done) return;
+    // show where the text changed: the written scene, else the selected one
+    const s = api.project.scenes.find((x) => x.id === done.result?.textEdits[0]) || selected;
+    if (!s) { api.notify(done.applied ? `${plural(done.applied, "graph change")} written into the draft.` : "Select a scene on the left first: tap it on the timeline."); return; }
+    st.rightSceneId = s.id;
+    const where = draft.reveal(s.id);
+    if (stacked()) showPane("writing");
+    const parts = [
+      done.applied && `${plural(done.applied, "graph change")} written into the draft`,
+      done.wrote && `${plural(done.wrote, "sentence")} from What happens added`,
+    ].filter(Boolean);
+    const place = where ? `“${s.title}” ${where}.` : `“${s.title}” has no text yet.`;
+    if (parts.length) api.notifyUndo(`${parts.join(" · ")}. ${place}`);
+    else api.notify(`Nothing new on the left to apply. ${place}`);
+  };
+  act.carryLeft = async () => {
+    const s = w.rightScene();
+    const done = await carryAcross("text");
+    if (!done) return;
+    const first = done.result?.graphEdits[0];
+    if (first) {
+      // show the net that now holds what the draft said
+      st.sceneId = first.sceneId;
+      st.playhead = first.time;
+      act.setLeftMode("net");
+      if (stacked()) showPane("graph");
+      api.notifyUndo(`${plural(done.applied, "paragraph")} read into the graph.`);
+      return;
+    }
+    if (!s) { api.notify(done.applied ? `${plural(done.applied, "paragraph")} read: no relationship change found.` : "Select a scene on the right first: click its heading, a paragraph or a manga page."); return; }
+    act.showLeft();
+    if (done.applied) api.notifyUndo(`${plural(done.applied, "paragraph")} read: no relationship change found.`);
+    else api.notify(`Nothing new in the draft to apply. “${s.title}” on the stager.`);
   };
   act.openStager = (opts = null) => {
     board.flushEdits();
@@ -737,7 +937,9 @@ export function mountWriting(root, api) {
         option("Rename scene", () => edit(false)),
         option("Change start time", () => edit(true)),
         option("Preview manga", () => { act.openStager({ sceneId: id }); act.leaveStager("manga"); }),
+        option("Preview AI prompt", () => art.showScenePrompt(id)),
         st.leftMode === "stager" && !stacked() ? option(st.focus ? "Split view" : "Expand canvas", () => act.toggleFocus()) : null,
+        ...board.sceneActions(id).map(([label, run, danger]) => option(label, run, danger)),
         option("Delete scene", () => act.deleteScene(id), true)), { onClose: restore });
     pop.querySelector("button")?.focus();
   };
@@ -760,7 +962,7 @@ export function mountWriting(root, api) {
       pruneWriting(p);
     }, null, "Delete scene");
     if (ok) api.notifyUndo(`Deleted “${scene.title}”.`);
-    if (st.leftMode === "stager") (sceneStrip.querySelector('[aria-current="true"]') || root.querySelector(".w-stage-back"))?.focus();
+    if (st.leftMode === "stager") board.el.querySelector('[data-view="stager"]')?.focus();
   };
   act.rebound = (sceneId, before) => {
     const s = api.project.scenes.find((x) => x.id === sceneId);
@@ -772,10 +974,15 @@ export function mountWriting(root, api) {
     api.notify(`${s.title} now reads ${netName(api.project, now)}${dropped.length ? ` · ${dropped.join(", ")} left the scene (not in ${netName(api.project, now)})` : ""}.`);
   };
   act.setPlayhead = (t) => { st.playhead = round1(Math.max(0, t)); const s = sceneAt(api.project, st.playhead); if (s) st.sceneId = s.id; refresh(); };
+  const logMangaOpened = () => w.log("manga_tab_opened", { status: mangaStatus(api.project, w.plans).text, scenes: api.project.scenes.length });
   act.setTab = (tab) => {
-    if (tab === "manga" && st.tab !== "manga") w.log("manga_tab_opened", { status: mangaStatus(api.project, w.plans).text, scenes: api.project.scenes.length });
+    if (tab === st.tab) return;
+    const scene = w.rightScene();
+    if (tab === "manga") logMangaOpened();
     st.tab = tab;
+    if (!stacked() && st.leftMode !== "stager") act.focusDocument(documentFocus[tab]);
     refresh();
+    if (scene) draft.reveal(scene.id, { refresh: false });
   };
 
   // ---------------------------------------------------------------- text edited in the manga
@@ -833,38 +1040,20 @@ export function mountWriting(root, api) {
     popover(x, y, el("div", { class: "w-help-menu" },
       el("div", { class: "w-pop-title" }, "Writing and relationships"),
       el("p", { class: "w-hint" }, "Edit the writing, the graph, or both, then press Sync. Review the combined update and choose Apply sync."),
+      el("p", { class: "w-hint" }, "Or use the arrows between the panes for one direction at once: → writes graph and Stager changes into the draft, ← reads draft changes into the graph. Undo takes either back."),
       el("p", { class: "w-hint" }, "If both sides changed the same relationship differently, choose which version to keep. Cancel keeps your edits; Undo restores both sides after applying."),
       el("p", { class: "w-hint" }, "Drag the timeline marker to change time. Click the nets row to add a net, or drag across the scenes row to create a scene. Select a scene to open the Stager."),
       el("p", { class: "w-hint" }, "Open Notes below the draft to edit dialogue and visual notes. Manga previews the current draft automatically."),
       el("p", { class: "w-hint" }, "Your projects save in this browser. Use Export to keep a portable backup."),
-      el("p", { class: "w-hint" }, "Study log: Sync previews, badges, reviews, accept/reject decisions, opening the Manga tab, AI drawing runs and Generate a story with AI (start, outline edits and regenerations, scenes written, failures) are logged in this browser only, never in projects."),
+      el("p", { class: "w-hint" }, "Study log: Sync previews, badges, reviews, arrows, accept/reject decisions, opening the Manga tab, AI drawing runs and Generate a story with AI (start, outline edits and regenerations, scenes written, failures) are logged in this browser only, never in projects."),
       el("button", { type: "button", class: "w-btn w-small", onclick: () => { exportLog(); closePopover(); } }, "Export study log (JSON)"),
     ));
   }
 
   // ---------------------------------------------------------------- focus mode
-  // The stager fills the Writing view: the draft and the arrows step aside and the
-  // timeline becomes a row of scene buttons. View state only: the project, the
-  // saved pane sizes and the cards are not touched, and Esc or ⤢ restores it.
-  function renderSceneStrip() {
-    const cur = w.currentScene()?.id;
-    const scenes = scenesByTime(api.project);
-    const sig = JSON.stringify([cur, scenes.map((s) => [s.id, s.title, s.start])]);
-    if (sceneStrip.dataset.sig === sig) return;
-    sceneStrip.dataset.sig = sig;
-    const hadFocus = sceneStrip.contains(document.activeElement);
-    sceneStrip.replaceChildren(el("span", { class: "w-focus-scenes-label" }, "Scenes"),
-      ...scenes.map((s, i) => el("button", { type: "button", class: "w-btn w-small", "aria-current": s.id === cur ? "true" : null,
-        title: `Scene ${i + 1} · starts at ${s.start}`,
-        onclick: () => act.openStager({ sceneId: s.id }),
-        oncontextmenu: (e) => { if (!e.shiftKey) { e.preventDefault(); act.sceneMenu(s.id, e.currentTarget, e); } },
-        onkeydown: (e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); act.sceneMenu(s.id, e.currentTarget); } },
-      }, el("span", { class: "w-scene-order", "aria-hidden": "true" }, i + 1), s.title || "Untitled scene")),
-      el("button", { type: "button", class: "w-btn w-small", onclick: () => act.openStager() }, "+ Scene"));
-    const selected = sceneStrip.querySelector('[aria-current="true"]');
-    if (hadFocus) selected?.focus({ preventScroll: true });
-    selected?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }
+  // The stager fills the Writing view: the draft and the arrows step aside; the
+  // timeline stays below to move between scenes. View state only: the project,
+  // the saved pane sizes and the cards are not touched, and Esc restores it.
   act.toggleFocus = (on = !st.focus) => {
     if (on && st.leftMode !== "stager") return;
     st.focus = !!on;
@@ -874,17 +1063,18 @@ export function mountWriting(root, api) {
   // Esc leaves focus mode, unless something else is using Esc right now
   const onFocusEsc = (e) => {
     if (e.key !== "Escape" || !root.isConnected || st.preview) return;
-    if (st.documentFocus && !document.querySelector(".w-popover, .w-modal-backdrop, [role=dialog]")) {
-      act.focusDocument(false);
+    if (document.querySelector(".w-popover, .w-modal-backdrop, [role=dialog], .modal-backdrop")) return;
+    if (st.documentFocus) {
+      act.toggleDocumentFocus(false);
       return;
     }
     if (st.leftMode !== "stager") return;
-    if (st.linkFrom || document.querySelector(".w-popover, .w-modal-backdrop")) return;
-    if (root.querySelector(".w-drawer:not([hidden])")) return;
-    if (root.querySelector(".w-stage-editor:not([hidden])")) { board.closeEditor(); return; }
+    if (st.linkFrom) return;
+    if (board.closeOverlay()) return;
     if (e.target.closest?.("input,textarea,select,[contenteditable]")) return;
     if (board.clearCanvasMode()) return;
-    if (st.focus) act.leaveStager();
+    if (st.focus && !stacked()) act.toggleFocus(false); // expanded canvas → back to the split
+    else if (st.focus) act.leaveStager();
   };
   document.addEventListener("keydown", onFocusEsc, true);
 
@@ -894,7 +1084,7 @@ export function mountWriting(root, api) {
     if (!root.isConnected || document.querySelector(".w-modal-backdrop")) return;
     if (e.target.closest?.("input,textarea,select,[contenteditable]")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (st.documentFocus || st.leftMode !== "net") return;
+    if (st.documentFocus || st.leftMode !== "net" || (stacked() && st.pane !== "graph")) return;
     const tool = { v: "select", h: "pan", n: "add", c: "connect", x: "delete" }[e.key.toLowerCase()];
     if (tool) { w.setTool(tool); }
   };
@@ -906,7 +1096,7 @@ export function mountWriting(root, api) {
   return {
     update() { pruneQuietly(); refresh(); },
     focusScene: (id) => w.selectScene(id),
-    destroy() { destroyed = true; narrow.removeEventListener("change", onNarrow); clearTimeout(planTimer); clearTimeout(pressTimer); document.removeEventListener("pointerdown", onOutside, true); unsubscribeAI(); syncDialog?.close(); document.removeEventListener("keydown", onKey); document.removeEventListener("keydown", onFocusEsc, true); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },
+    destroy() { destroyed = true; linker.destroy(); narrow.removeEventListener("change", onNarrow); clearTimeout(planTimer); clearTimeout(pressTimer); document.removeEventListener("pointerdown", onOutside, true); unsubscribeAI(); syncDialog?.close(); document.removeEventListener("keydown", onKey); document.removeEventListener("keydown", onFocusEsc, true); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },
   };
   function pruneQuietly() {
     const p = api.project;

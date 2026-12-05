@@ -234,7 +234,8 @@ Manga            Always up to date: there is no build step. Every edit that chan
 Page layout      Pages are composed like printed manga: the chapter opens on a title
                  splash (first panel bleeding off the page, chapter label and story
                  title); then tiers of different heights, one to three panels of
-                 different widths read right to left; slanted gutters around action and
+                 different widths read left to right (right to left in manga order);
+                 slanted gutters around action and
                  reveals; a close-up as a tall panel beside two stacked ones; a short
                  close-up as an inset over a big panel; a lone close-up sharing a big
                  panel's tier; one big panel per page may bleed off the edge; a reveal
@@ -243,10 +244,11 @@ Page layout      Pages are composed like printed manga: the chapter opens on a t
                  close-up. Balloons may break the panel's top edge; folios sit at the
                  outer corner; the last page ends with "To be continued…".
 Manga book       src/writing/manga-book.js: Book shows a cover (title, chapter, the cast
-                 with any rival as a silhouette), then facing pages read right to left
-                 (toggle). A page turns like paper: the leaf lifts and folds over the
-                 spine (arrows, a tap on the page edge, a swipe, the arrow keys); the
-                 page slider runs right to left like manga apps; a single page when
+                 with any rival as a silhouette), then facing pages read left to
+                 right: page 1 on the left, Next on the right, the slider starting at
+                 the left. ⋯ → Right to left switches to manga order. A page turns
+                 like paper: the leaf lifts and folds over the spine (arrows, a tap on
+                 the page edge, a swipe, the arrow keys); a single page when
                  there is no room for two. "Full screen" opens the book on a dark
                  reading table where a double-tap, a pinch or Ctrl+wheel zooms and a
                  drag looks around. Scroll is a one-panel-per-row strip for phones.
@@ -315,12 +317,25 @@ Edit in manga    Tap a caption, speech balloon, scene title or the chapter label
                  the draft edits that paragraph), titles rename the scene or chapter.
                  Empty text deletes a caption or line. Every edit is one Undo step.
 
-Arrows          The → and ← between the panes carry the selected scene across. The
-                 left side's scene is the one tapped on the timeline (its stager board);
-                 the right side's is the heading or paragraph clicked in the draft, or
-                 the manga page turned to. → scrolls the draft to that scene (or opens
-                 the manga at its first page) and highlights it; ← shows the right
-                 side's scene on the stager. Notes in the draft follow the right side.
+Arrows          The → and ← between the panes carry edits across, one direction
+                 each, with no review, then show the scene on the other side:
+                   →  writes the graph changes into the draft (the Sync sentences)
+                      and appends an edited "What happens" from the Stager, then
+                      scrolls the draft to the scene written (or opens its manga
+                      page) and highlights it
+                   ←  reads the draft's new paragraphs into the graph, then shows
+                      the net that now holds them (or the scene on the stager when
+                      nothing changed in the graph)
+                 The other direction's pending work stays pending: the baselines
+                 record only the sentences written, or the paragraphs read and the
+                 graph changes they carry (writing-sync.js applyOneWay), so the Sync
+                 button, the badges and the Manga status line still count the rest.
+                 If both sides changed the same relationship, the arrow opens the
+                 Sync review to choose. Each arrow is one Undo step (two when "What
+                 happens" was written too); the message offers Undo. With an OpenAI
+                 key, → asks it for the sentences and ← for the reading, as Sync does.
+                 "Open in Stager" under the draft only navigates.
+                 Notes in the draft follow the right side.
                  (Suggest writing update and Update graph from text stay as buttons
                  under the net and the draft.)
 Resizing        Drag the line between the left and right panes, the bar between the
@@ -420,6 +435,11 @@ Focus mode instead of a pop-up. A modal window would hide the timeline, net and
    draft and add a mode to escape from. Focus mode enlarges the same board in
    place: cards keep their places, so spatial memory still works, the scene row
    stays reachable, and one key or tap returns exactly to the previous layout.
+   (2026-12-05) The Stager is no longer expanded by default: it opens in the left
+   pane as a tab beside Relationships, with the draft or manga on the right, as in
+   Figure 1. Staging and writing a scene are one task; splitting them across a
+   full-screen mode made the author switch back and forth and hid the draft that
+   the board feeds. Expand canvas stays on request (scene menu; Esc returns).
 Typed items and the library. Turning kinds of material (a prop, an outfit, a
    sound) into objects on the board, each with a known effect, is reification;
    keeping them in a library to place again in any scene is reuse (Beaudouin-Lafon
@@ -548,3 +568,12 @@ KNOWN LIMITS AND OPEN DESIGN QUESTIONS
 - Net labels G1…Gn are renumbered by time; the net's own label is shown alongside.
 - The live OpenAI routes were tested with a simulated client and a browser run
   against the real route validation, not with a live key (see docs/QA.txt).
+
+LINKED VIEWS (cognitive load)
+- The graph, draft, timeline and Stager are linked: pointing at or focusing one
+  thing marks the same people and scenes in the other panes and fades the rest
+  (writing-link.js). It follows brushing and linking in multiple-view systems and
+  the linked representations of Visual-Story Writing, so the reader does not have
+  to carry the mapping between views in memory.
+- Crossing a ◆ pulses what changed from the previous net; switching Writing /
+  Stager / Manga crossfades. Both are skipped under reduced motion.

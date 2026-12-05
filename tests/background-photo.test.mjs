@@ -88,17 +88,18 @@ test("every panel of the scene gets the photo; close-ups and hands keep the plac
   assert.ok(plan.some((x) => x.kind === "hands"), "the scene has a hands panel to check");
 });
 
-test("a scene without one sends no photo, and a photo merely pinned to the Setting card is never sent", async () => {
+test("board photos are scene references unless chosen as the background", async () => {
   for (const p of [withPhoto({ use: false }), withPhoto({ use: false, pinToSetting: true })]) {
     const plan = artPlan(p);
     for (const item of plan) {
       const req = aiRequestFor(p, plan, item);
-      assert.ok(!req.references.some((r) => r.role === "background" || r.data === PHOTO));
+      assert.ok(!req.references.some((r) => r.role === "background"));
+      assert.equal(req.references.some((r) => r.role === "scene" && r.data === PHOTO), item.sceneId === "village-encounter");
       assert.ok(!/Image 1 is a photo/.test(req.prompt));
     }
     const call = await send(serviceBody(aiRequestFor(p, plan, plan[0]), OPTS));
-    assert.equal(call.method, "generate", "no images at all: a plain generation");
-    assert.equal(call.params.image, undefined);
+    assert.equal(call.method, "edit");
+    assert.deepEqual(await bytes(call.params.image[0]), PHOTO_BYTES);
   }
   assert.equal(backgroundPhoto(withPhoto({ use: false, pinToSetting: true }), withPhoto({ use: false, pinToSetting: true }).scenes[0]), null);
 });
@@ -112,7 +113,7 @@ test("photo and character design go together, photo first, each labelled (no one
   const item = plan.find((x) => x.sceneId === s.id && x.main === "pa");
   const req = aiRequestFor(p, plan, item);
   assert.deepEqual(req.references.map((r) => [r.role, r.label]), [["background", "Background photo"], ["character", "Design of A"]]);
-  assert.match(req.prompt, /\nImage 2 shows the design of A: keep their face, hair and clothes the same\.$/);
+  assert.match(req.prompt, /^Image 2 shows the design of A: keep their face, hair and clothes the same\.$/m);
   const body = serviceBody(req, OPTS);
   assert.deepEqual(body.references, [PHOTO, DESIGN]);
   assert.equal(body.reference, undefined);
@@ -123,14 +124,13 @@ test("photo and character design go together, photo first, each labelled (no one
   assert.deepEqual(await bytes(images[1]), Buffer.from(DESIGN.split(",")[1], "base64"));
 });
 
-test("old projects' requests are unchanged byte for byte", async () => {
+test("requests without new board context still use the original single-design or prompt-only format", async () => {
   // Figure 1 with a design pinned to A and an earlier AI panel: the old code built
   // { prompt, model, size, quality } plus reference = referenceFor(...)
   const p = figureOneProject();
   p.assets = { "asset-design": { name: "a.png", data: DESIGN }, "asset-ai": { name: "ai.png", data: PHOTO } };
   const s = p.scenes[0];
-  s.board = { notes: [], images: [{ id: "img-design", asset: "asset-design", caption: "", x: 30, y: 80, link: { kind: "persona", id: "pa" } },
-    { id: "img-setting", asset: "asset-ai", caption: "pinned to the Setting card", x: 60, y: 80, link: { kind: "card", id: "background" } }], pos: {} };
+  s.board = { notes: [], images: [{ id: "img-design", asset: "asset-design", caption: "", x: 30, y: 80, link: { kind: "persona", id: "pa" } }], pos: {} };
   const first = artPlan(p)[0];
   p.scenes.find((x) => x.id === first.sceneId).mangaArt = { [first.key]: "asset-ai" };
   let withRef = 0, without = 0;
@@ -152,6 +152,19 @@ test("old projects' requests are unchanged byte for byte", async () => {
     }
   }
   assert.ok(withRef > 0 && without > 0, "the check covered requests with and without a reference");
+});
+
+test("an unpinned note, reference caption and freehand sketch guide the same scene request", () => {
+  const p = withPhoto({ use: false });
+  const scene = p.scenes.find((s) => s.id === "village-encounter");
+  scene.board.notes.push({ kind: "mood", text: "A quiet, uneasy afternoon" });
+  const plan = artPlan(p);
+  const item = plan.find((x) => x.sceneId === scene.id);
+  const req = aiRequestFor(p, plan, item, { sketch: DESIGN });
+  assert.match(req.prompt, /Mood: A quiet, uneasy afternoon/);
+  assert.match(req.prompt, /Image reference: The real gate/);
+  assert.deepEqual(req.references.map((r) => r.role), ["sketch", "scene"]);
+  assert.doesNotMatch(aiRequestFor(p, plan, plan.find((x) => x.sceneId !== scene.id)).prompt, /quiet, uneasy afternoon/);
 });
 
 test("the image service checks the list of references", () => {

@@ -32,6 +32,11 @@ export const ICONS = {
   select: "M5 3l14 10-7 1-3 7z",
   pan: "M8 13V6a2 2 0 0 1 4 0v6-8a2 2 0 0 1 4 0v8-5a2 2 0 0 1 4 0v9c0 4-3 6-7 6-3 0-5-2-6-4l-3-5c-1-3 2-4 4 0z",
   add: "M4 4h16v16H4zM12 8v8M8 12h8",
+  pencil: "m14 6 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20z",
+  eraser: "m8 20-5-5a2 2 0 0 1 0-3L13 3a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9H8zm-1-12 9 9m-4 3h9",
+  marquee: "M4 8V4h4m3 0h2m3 0h4v4m0 3v2m0 3v4h-4m-3 0h-2m-3 0H4v-4m0-3v-2",
+  note: "M5 3h14a2 2 0 0 1 2 2v9l-7 7H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm9 18v-5a2 2 0 0 1 2-2h5M7 8h10M7 12h5",
+  image: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 17l5-5 4 4 3-3 6 6M16 8h.01",
   connect: "M7 17a3 3 0 1 1 0-.1M17 7a3 3 0 1 1 0-.1M9 15l6-6",
   trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
   right: "M4 12h16M14 6l6 6-6 6",
@@ -41,18 +46,25 @@ export const ICONS = {
 };
 
 let openPop = null;
-export function popover(x, y, content, { className = "", onClose } = {}) {
-  closePopover();
-  const pop = el("div", { class: "w-popover " + className, role: "dialog" }, content);
-  document.body.appendChild(pop);
+export function positionPopover(pop, x, y) {
   const r = pop.getBoundingClientRect();
   const left = Math.min(Math.max(8, x - r.width / 2), window.innerWidth - r.width - 8);
   const top = y + r.height + 16 > window.innerHeight ? Math.max(8, y - r.height - 12) : y + 12;
   Object.assign(pop.style, { left: left + "px", top: top + "px" });
-  const outside = (e) => { if (!pop.contains(e.target)) closePopover(); };
+}
+export function popover(x, y, content, { className = "", onClose, trigger } = {}) {
+  closePopover();
+  const pop = el("div", { class: "w-popover " + className, role: "dialog" }, content);
+  document.body.appendChild(pop);
+  positionPopover(pop, x, y);
+  const outside = (e) => { if (!pop.contains(e.target) && !trigger?.contains(e.target)) closePopover(); };
   const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); closePopover(); } };
-  openPop = { pop, onClose, outside, key };
-  setTimeout(() => { document.addEventListener("pointerdown", outside, true); document.addEventListener("keydown", key, true); }, 0);
+  const pending = openPop = { pop, onClose, outside, key };
+  setTimeout(() => {
+    if (openPop !== pending) return;
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", key, true);
+  }, 0);
   return pop;
 }
 export function closePopover() {

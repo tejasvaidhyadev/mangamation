@@ -65,14 +65,24 @@ Without a key, Sync uses simple rules for explicit character names and relations
 1. Click **Projects → New story**, or click the story title and choose **Open relationship example** to explore a sample.
 2. Edit the writing or a relationship in the graph.
 3. Hover over **Sync** (or focus it, or long-press it on a tablet) to preview what it will rewrite, add and read. The ✎ and ◆ badges on scene bars show where writing and graph disagree; tap one to jump to it. Click **Sync**, review the proposed changes, then click **Apply sync**. If both sides disagree, choose which version to keep. **Undo** restores the previous state.
-4. Select a scene on the timeline to open its **Stager**. Add sticky notes, images, and sketches on the same board where you arrange characters. Use **Stage** to show or hide the backdrop, and **Materials** to open extra card types and the library.
 
-Notes and images have **Edit**, **More**, and **Delete** controls. **More** includes note colours and image replacement. You can use **Undo** in the deletion message to restore the item.
+   For one direction at once, use the arrows between the two panes: **→** writes your graph and Stager changes into the draft, and **←** reads your draft changes into the graph. They apply right away; **Undo** takes them back. If both sides changed the same relationship, the arrow opens the Sync review so you can choose.
+
+   **Point at something to see it everywhere.** Hover or focus a character in the graph and the sentences that name them, the scenes they appear in and their relationships light up while the rest steps back. A relationship shows only the paragraphs that name both people; a scene on the timeline shows its cast and its paragraphs; the paragraph you are typing shows who it names in the graph. When the playhead crosses a ◆ into the next net, the relationships that changed pulse for a moment.
+4. Select a scene on the timeline to open its **Stager**. Move characters, place sticky notes and reference images, and draw anywhere on the board. The **scene panel** has tabs for **Cast**, **Dialogue**, **Details**, and **Library**. On a narrow window, use **Scene panel** to open it and **Esc** to hide it. Use **‹ ›** in the header (or **Alt+←/→**) to step through scenes in story order.
+
+   Notes and image captions are included as scene context when you use AI-assisted writing. **Draw with AI** also sends up to four visual references, which can include a background photo, character design, freehand sketch, and board images. A pin tells the model which character a reference belongs to. Open **What was sent to AI** from a manga panel’s menu to inspect the next request.
+
+   Choose **Sketch** and draw anywhere on the board. Click **+ Label** beside the new ink, type a name, and press Enter. Expand **Direction for AI** if you want to guide the panel. To pick a different group of strokes, use **Label by area**. The numbered label matches the number in the AI reference. Click it to edit or delete the drawing, or right-click for the same actions.
+
+   The **Story timeline** runs along the bottom of the whole window, under both panes and under the Stager. Drag its top edge to resize it, click its title to collapse it, and use **‹ ›** to step between scenes.
+
+The icon rail keeps **Move**, **Sketch**, **Sticky note**, **Add image**, and **Materials** within reach. **Erase strokes** (E) appears when there’s ink. Tap or drag across lines to erase them, with one Undo per gesture. **Label by area** (L) appears for unlabelled ink. Hover or focus an icon to see its name and shortcut. Tap a material to add it, or drag it into place. Drop a note, prop, outfit, or image onto a character to pin it beside them. You can also drag a card already on the board onto a different character to hand it over. Select a note or image to see its **Edit**, **More**, and **Delete** controls. Press **Ctrl+Enter** or **⌘+Return** while typing a note to save it and start another. Open **Scene options** to hide or show the stage, clear the sketch, or preview the first panel’s AI prompt.
 
 Right-click a card or character for its actions, or right-click the canvas to add a note at that spot. Select a card and press **F2** to edit it or **Delete** to remove it. **Shift+F10** opens the same menu from the keyboard.
-5. Open the **Manga** tab. It is drawn from your draft as you write, so there is nothing to build; a line at the top says if Sync has anything left to reconcile. AI artwork is optional.
+5. Open the **Manga** tab. It opens at the cover, or at the page of the scene you have selected, and reads left to right (**⋯ → Right to left** switches to manga order). It is drawn from your draft as you write, so there is nothing to build; a line at the top says if Sync has anything left to reconcile. AI artwork is optional.
 
-On larger screens, choose **Focus** beside **Writing** and **Manga** to hide the graph and timeline. Choose **Split view** or press **Esc** to bring them back. Select **Notes** below the draft to edit the selected scene’s dialogue and visual notes.
+The left pane switches between **Relationships** and **Stager**; the right pane between **Writing** and **Manga**. The Stager opens beside the draft, so you can stage a scene and read or write it at the same time; both sides keep your selected scene. Select **Scene panel** to open Cast, Dialogue, Details and Library. To give the board the whole window, right-click a scene and choose **Expand canvas**; **Esc** returns to the split view. On larger screens, Manga opens in Focus mode. Choose **Split view** or press **Esc** to show the graph and timeline. Select **Notes** below the draft to edit the selected scene’s dialogue and visual notes.
 
 ## Generate a story with AI
 
