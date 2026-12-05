@@ -10,7 +10,7 @@ import { activeNet, EXPRESSIONS, okUrl } from "../model.js";
 import { scenery } from "../art.js";
 import { readArtwork, addArtwork } from "../media.js";
 import { lookOf, palette, toneDefs, bust, setting as drawSetting } from "./manga-art.js";
-import { explainShots, SHOT_LABELS, settingReason, chapterBeats, nearer, renderScenePanels, CARD_USE, placeDetails } from "./manga-render.js";
+import { explainShots, SHOT_LABELS, settingReason, chapterBeats, nearer, CARD_USE, placeDetails } from "./manga-render.js";
 import {
   isMutual, netName, round1, sceneEnd, ensureBoard, addBoardNote, addBoardImage, writeActionIntoDraft,
   NOTE_COLORS, nodeLabel, pruneWriting, BOARD_CARDS, cardPos, dialogueRows, setDialogueRow, stagePlace, previousStage, carryOverPositions,
@@ -68,12 +68,9 @@ export function createBoard(w) {
     el("h3", {}, "No scene here yet"),
     el("p", {}, "Drag a range on the story timeline, or tap ", el("b", {}, "+ Scene"), ", to start a scene board."));
   const foot = el("div", { class: "w-net-foot w-board-foot" }, el("span", { class: "w-hint" }));
-  const panelsHead = el("div", { class: "w-scene-panels-head" });
-  const panelsList = el("div", { class: "w-scene-panels-list", role: "list" });
-  const panelsBox = el("section", { class: "w-scene-panels", "aria-label": "This scene's panels" }, panelsHead, panelsList);
   const root = el("section", { class: "w-board-pane", "aria-label": "Stager" },
     el("div", { class: "w-pane-head" }, el("div", { class: "w-ptabs", role: "tablist", "aria-label": "Left pane" }, tabNet, tabStage), title, badge, focusBtn, menuBtn),
-    tools, banner, area, panelsBox, empty, foot);
+    tools, banner, area, empty, foot);
 
   const cards = new Map();
   const scene = () => w.currentScene();
@@ -571,7 +568,6 @@ export function createBoard(w) {
     empty.hidden = !!s;
     scroll.hidden = !s;
     area.hidden = !s;
-    panelsBox.hidden = !s;
     tools.hidden = !s;
     title.hidden = badge.hidden = menuBtn.hidden = !s;
     if (!s) { cards.forEach((c) => c.remove()); cards.clear(); foot.firstChild.textContent = ""; return; }
@@ -620,7 +616,6 @@ export function createBoard(w) {
     board.classList.toggle("linking", !!st.linkFrom);
     drawSketch(s);
     requestAnimationFrame(drawLinks);
-    schedulePanels();
     renderDrawer();
   }
 
@@ -881,45 +876,6 @@ export function createBoard(w) {
     putOnBoard({ files, texts }, spotAt(e.clientX, e.clientY), "Drop on board");
   });
 
-  // ---------------------------------------------------------------- the scene's panels
-  // A strip of this scene's panels, drawn as the manga will draw them and redrawn
-  // a moment after each change. If drawing ever takes too long it waits for a tap.
-  const PANELS_SLOW_MS = 50;
-  let panelsTimer = 0, panelsKey = "";
-  const storyKey = (p, s) => s.id + JSON.stringify([p.scenes.map(({ board, strokes, ...rest }) => rest), p.personas, p.nets]);
-  function schedulePanels() {
-    clearTimeout(panelsTimer);
-    panelsTimer = setTimeout(drawPanels, panelsKey ? 300 : 0);
-  }
-  function drawPanels() {
-    const s = scene();
-    if (!s || !root.isConnected) return;
-    const live = !st.panelsSlow || st.panelPreview;
-    const toggle = st.panelsSlow
-      ? el("button", { type: "button", class: "w-btn w-small", "aria-pressed": String(!!st.panelPreview), onclick: () => { st.panelPreview = !st.panelPreview; panelsKey = ""; drawPanels(); } }, "Preview panels")
-      : null;
-    if (!live) {
-      panelsHead.replaceChildren(el("span", { class: "w-h4" }, "Panels"), el("span", { class: "w-hint" }, "Drawing this scene is slow here, so the preview waits for you."), ...(toggle ? [toggle] : []));
-      panelsList.replaceChildren();
-      panelsKey = "";
-      return;
-    }
-    const key = storyKey(api.project, s);
-    if (key === panelsKey) return;
-    const t0 = performance.now();
-    const panels = renderScenePanels(api.project, s.id);
-    panelsList.replaceChildren(...panels.map((x) => el("div", { class: "w-scene-panel", role: "listitem", title: x.label, html: x.svg })));
-    if (!panels.length) panelsList.appendChild(el("p", { class: "w-hint" }, "No panels yet: write in What happens, Dialogue or the draft."));
-    panelsHead.replaceChildren(el("span", { class: "w-h4" }, `Panels (${panels.length})`), el("span", { class: "w-hint" }, "as the manga will draw this scene"), ...(toggle ? [toggle] : []));
-    panelsKey = key;
-    if (performance.now() - t0 > PANELS_SLOW_MS && !st.panelsSlow) {
-      st.panelsSlow = true;
-      st.panelPreview = false;
-      panelsHead.replaceChildren(el("span", { class: "w-h4" }, `Panels (${panels.length})`), el("span", { class: "w-hint", role: "status" }, "Drawing is slow here: the preview now waits for you."),
-        el("button", { type: "button", class: "w-btn w-small", "aria-pressed": "false", onclick: () => { st.panelPreview = true; panelsKey = ""; drawPanels(); } }, "Preview panels"));
-    }
-  }
-
   // ---------------------------------------------------------------- sketch
   function drawSketch(s) {
     sketch.replaceChildren(...s.strokes.map((st2) => svg("polyline", { points: st2.map((pt) => pt.join(",")).join(" "), class: "w-stroke" })));
@@ -1021,5 +977,5 @@ export function createBoard(w) {
   resize.observe(scroll);
   const onEscape = (e) => { if (e.key === "Escape" && st.linkFrom && root.isConnected) cancelPin(); };
   document.addEventListener("keydown", onEscape);
-  return { el: root, render, destroy: () => { resize.disconnect(); clearTimeout(panelsTimer); document.removeEventListener("keydown", onEscape); document.removeEventListener("paste", onPaste); } };
+  return { el: root, render, destroy: () => { resize.disconnect(); document.removeEventListener("keydown", onEscape); document.removeEventListener("paste", onPaste); } };
 }
