@@ -7,7 +7,7 @@ import {
   orderedScenes,
   exportDraft,
 } from "./model.js";
-import { initializeSync } from "./sync.js";
+import { initializeSync, refreshChangedPanels } from "./sync.js";
 import { esc } from "./art.js";
 import { renderHeader, button, field } from "./app-ui.js";
 import { ProjectLibrary } from "./library.js";
@@ -200,6 +200,8 @@ const writingApi = {
 };
 function record(before) {
   initializeSync(project);
+  // the manga has no build step: panels follow the story inside the same undo step
+  refreshChangedPanels(before, project);
   history.push(before);
   if (history.length > 30) history.shift();
   if (project.readingOrder)
@@ -366,7 +368,6 @@ const actions = {
     ),
   example: () => createStory(exampleProject()),
   "figure-example": () => createStory(figureOneProject()),
-  "build-manga": () => writingView?.buildManga(),
   library: () => libraryModal(),
   archived: () => libraryModal(true),
   "open-project": async (el) => {

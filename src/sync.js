@@ -191,6 +191,19 @@ export function refreshPanels(project, scene) {
   });
   scene.mangaSource = source;
 }
+/**
+ * Keep each scene's panels in step with its story, as part of the edit that changed
+ * it: called with the project as it was before the edit, it refreshes only scenes
+ * whose manga source this edit changed (or new scenes). Untouched scenes, including
+ * those of an old project that has only been opened, keep their stored panels.
+ */
+export function refreshChangedPanels(before, project) {
+  for (const scene of project.scenes) {
+    const old = before?.scenes?.find((s) => s.id === scene.id);
+    if (old && mangaSource(before, old) === mangaSource(project, scene)) continue;
+    refreshPanels(project, scene);
+  }
+}
 function replaceName(text, old, name) {
   const escaped = old.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return text.replace(

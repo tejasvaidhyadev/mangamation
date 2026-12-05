@@ -28,7 +28,7 @@ Cytoscape graph, Sync dialog, artwork, playback, PDF) is unchanged and one click
 away; both work on the same project, undo history and IndexedDB record.
 
 SKETCH → IMPLEMENTATION
-Header           Mangamation · Chapter · Undo · Build manga (+ Projects, Studio, Export)
+Header           Mangamation · Chapter · Undo (+ Projects, Studio, Export)
 Fig. 1a left     src/writing/writing-net.js: SVG canvas of the net in force at the
                  playhead; tools Select (V) Pan (H) Add node (N) Connect (C) Delete (X);
                  arrows: mutual labels ↔, others from → to; persona inspector
@@ -174,9 +174,12 @@ Fig. 1d          Update graph from text: yellow paragraphs ("Typed by the
                  relabels ("Unknown → Rivals") appear on the net, a dashed "G3?" on
                  the timeline (draggable within its interval). Click any dashed item
                  to Accept/Reject it with its evidence, or Confirm all / Discard.
-Build manga      Opens Manga preview (and refreshes the Studio's panels for artwork).
-                 Warns first if text and graph disagree.
-Manga preview    src/writing/manga-render.js + manga-art.js draw the chapter as manga:
+Manga            Always up to date: there is no build step. Every edit that changes a
+                 scene's story refreshes that scene's panels in the same undo step
+                 (sync.js refreshChangedPanels, from app.js record). A status line
+                 at the top says "Up to date with your draft" or what Sync has not
+                 reconciled yet, with a Sync link to the usual review.
+                 src/writing/manga-render.js + manga-art.js draw the chapter as manga:
                  one panel per sentence (a line of speech can share the panel of the
                  sentence before it); people are drawn in the three-quarter view manga
                  uses, with large glossy eyes, hair in clumps with a shine band, toned

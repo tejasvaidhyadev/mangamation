@@ -1,20 +1,22 @@
 // The chapter draft (Figure 1, right): every scene's text in story order, with
 // suggested sentences (teal, Accept / Reject) and author text that is not yet in
 // the graph (yellow), Notes for the current scene, and Update graph from text.
-// The Manga preview renders the chapter draft as manga pages.
+// The Manga tab draws the chapter draft as manga pages, always up to date: there is
+// no build step, and a status line says what Sync has not reconciled yet.
 
 import { el, icon, ICONS, caretOffset, setCaret } from "./writing-dom.js";
 import { activeNet } from "../model.js";
 import { renderPages, renderCover } from "./manga-render.js";
 import { createBook, attachEditor } from "./manga-book.js";
 import { dialogueLines, sentences } from "./writing-model.js";
+import { mangaStatus } from "./writing-sync.js";
 import { paragraphs, joinParagraphs, paragraphStatus, scenesByTime, sceneEnd, netName, round1 } from "./writing-model.js";
 
 export function createDraft(w) {
   const { api, st, act } = w;
   const tabs = el("div", { class: "w-tabs", role: "tablist", "aria-label": "Writing and manga" });
   const writingTab = el("button", { type: "button", role: "tab", class: "w-tab", onclick: () => act.setTab("writing") }, "Writing");
-  const mangaTab = el("button", { type: "button", role: "tab", class: "w-tab", onclick: () => act.setTab("manga") }, "Manga preview");
+  const mangaTab = el("button", { type: "button", role: "tab", class: "w-tab", onclick: () => act.setTab("manga") }, "Manga");
   tabs.append(writingTab, mangaTab);
   const title = el("h2", { class: "w-doc-title" });
   const list = el("div", { class: "w-draft", "aria-label": "Chapter draft" });
@@ -344,16 +346,21 @@ export function createDraft(w) {
         seg("L → R", !rtl, () => { st.mangaRtl = false; renderManga(); w.refreshReader(); }, "Western reading order")) : null,
       el("span", { class: "w-tab-spacer" }),
       w.artButton ? w.artButton() : null);
+    // what the pages may not show yet: a line, never a dialog; Sync opens the review
+    const status = mangaStatus(p);
+    const statusLine = el("p", { class: "w-manga-status" + (status.pending ? " pending" : ""), role: "status", "aria-live": "polite" },
+      el("span", {}, status.pending ? status.text : "✓ " + status.text),
+      status.pending ? el("button", { type: "button", class: "w-scene-link", title: "Review the changes in writing and relationships together", onclick: () => act.sync() }, "Sync") : null);
     const data = mangaData();
     if (data.error || !data.pages.length) {
       paneBook?.destroy();
       paneBook = null;
-      mangaPane.replaceChildren(head, el("p", { class: "w-hint" }, data.error ? `The manga could not be drawn (${data.error}).` : "Write a scene first: the manga is drawn from the draft."));
+      mangaPane.replaceChildren(statusLine, head, el("p", { class: "w-hint" }, data.error ? `The manga could not be drawn (${data.error}).` : "Write a scene first: the manga is drawn from the draft."));
       return;
     }
     if (layout === "book") {
       if (!paneBook) paneBook = createBook({ getPages, rtl: () => st.mangaRtl ?? true, state: st.book, mode: "pane", editInfo, onSave, onExpand: openReader, onTurn, onPanel });
-      mangaPane.replaceChildren(head, paneBook.el);
+      mangaPane.replaceChildren(statusLine, head, paneBook.el);
       paneBook.render();
     } else {
       paneBook?.destroy();
@@ -368,7 +375,7 @@ export function createDraft(w) {
         const panel = e.target.closest?.("[data-beat]");
         if (panel && !e.target.closest(".w-medit")) onPanel(panel.dataset.beat, e.clientX, e.clientY);
       });
-      mangaPane.replaceChildren(head, strip);
+      mangaPane.replaceChildren(statusLine, head, strip);
     }
   }
   const resize = new ResizeObserver(() => { if (st.tab === "manga" && paneBook && !paneBook.isEditing()) paneBook.render(); });

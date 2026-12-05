@@ -64,7 +64,7 @@ Without a key, Sync uses simple rules for explicit character names and relations
 2. Edit the writing or a relationship in the graph.
 3. Click **Sync**, review the proposed changes, then click **Apply sync**. If both sides disagree, choose which version to keep. **Undo** restores the previous state.
 4. Select a scene on the timeline to arrange its cast, dialogue, and visual notes in the **Stager**.
-5. Click **Build manga** to see the preview. AI artwork is optional.
+5. Open the **Manga** tab. It is drawn from your draft as you write, so there is nothing to build; a line at the top says if Sync has anything left to reconcile. AI artwork is optional.
 
 ## Save, back up, and move stories
 

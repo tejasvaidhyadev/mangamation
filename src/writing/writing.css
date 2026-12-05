@@ -61,16 +61,6 @@
   padding-left: 10px;
   border-left: 1px solid var(--w-soft-line);
 }
-.w-build {
-  background: var(--w-accent);
-  border: 1.5px solid var(--w-accent-ink) !important;
-  color: #0f3f39;
-  font-weight: 600;
-  padding: 7px 16px;
-}
-.w-build:hover {
-  background: var(--w-accent-mid);
-}
 
 /* ------------------------------------------------------------ layout */
 .writing-root {
@@ -1033,6 +1023,25 @@ body.w-resizing-y * {
   overflow: auto;
   padding: 4px 20px 16px;
   background: #f1f1f3;
+}
+/* Manga tab: one status line, never a dialog */
+.w-manga-status {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--w-muted);
+}
+.w-manga-status.pending { color: var(--w-ink); }
+.w-manga-status.pending::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e0b13a;
+  align-self: center;
 }
 .w-manga-head {
   display: flex;
@@ -2070,7 +2079,6 @@ body.w-resizing-y * {
   .topbar { height: auto; min-height: 50px; padding: 6px 8px; gap: 4px; flex-wrap: wrap; }
   .w-topbar .project-name { flex: 1; min-width: 100px; }
   .top-actions { gap: 2px; margin-left: auto; }
-  .w-build { font-size: 12px; padding: 7px 9px; }
   .w-action-group { margin-left: 2px; padding-left: 5px; gap: 2px; }
   .w-topbar .top-actions { width: 100%; justify-content: flex-end; }
   .w-topbar .top-actions > button { margin-right: auto; }
