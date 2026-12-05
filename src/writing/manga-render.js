@@ -1112,7 +1112,7 @@ export function artPlan(project, { rtl = true } = {}) {
         people.length ? `Characters (keep these designs exactly the same in every panel):\n${people.join("\n")}` : "",
         `Leave calm space near the top ${rtl ? "right" : "left"} for lettering.`,
       ].filter(Boolean).join("\n");
-      out.push({ key: b.key, sceneId: b.sceneId, main: b.cast[0] || null, cast: [...b.cast], size, prompt, hasArt: !!b.ai, label: `${project.scenes.find((x) => x.id === b.sceneId)?.title || ""} · ${b.kind === "ots" ? "over the shoulder" : b.kind}${names.length ? ` · ${list}` : ""}` });
+      out.push({ key: b.key, sceneId: b.sceneId, kind: b.kind, main: b.cast[0] || null, cast: [...b.cast], size, prompt, hasArt: !!b.ai, label: `${project.scenes.find((x) => x.id === b.sceneId)?.title || ""} · ${b.kind === "ots" ? "over the shoulder" : b.kind}${names.length ? ` · ${list}` : ""}` });
     }
   }
   return out;

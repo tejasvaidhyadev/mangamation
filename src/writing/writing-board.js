@@ -295,7 +295,15 @@ export function createBoard(w) {
       el("button", { type: "button", class: "w-btn w-small", onclick: () => { closePopover(); w.addDialogueLine(id); } }, `Add a line for ${q.name}`)));
     (pop.querySelector('[aria-pressed="true"]') || pop.querySelector("button"))?.focus();
   }
+  /** The scene's background photo (chosen with "Use as background"), or null. */
+  const backgroundPhoto = (s) => {
+    const img = s.backgroundImage && s.board?.images.find((i) => i.id === s.backgroundImage);
+    const a = img && api.project.assets?.[img.asset];
+    return a ? { img, data: a.data } : null;
+  };
   function settingArtHTML(s) {
+    const photo = backgroundPhoto(s);
+    if (photo) return `<img class="w-setting-photo" src="${photo.data}" alt="">`;
     const f = palette("bg" + s.id.replace(/\W/g, "").slice(-8));
     const kind = { village: "gate", forest: "forest", blank: "plain" }[s.background];
     const art = kind === "plain" ? `<rect width="200" height="110" fill="#fff"/>` : kind ? drawSetting(kind, 200, 110, f, s.id) : `<svg width="200" height="110" viewBox="0 0 800 480" preserveAspectRatio="xMidYMid slice"><g filter="url(#${f.id}-gray)">${scenery(s.background)}</g></svg>`;
@@ -311,7 +319,11 @@ export function createBoard(w) {
       inScene((sc) => { if (lock.checked) sc.settingLocked = true; else delete sc.settingLocked; }, lock.checked ? "Always use this setting" : "Let words pick the setting");
       if (scene()) use.textContent = settingUse(scene());
     });
-    return [el("div", { class: "w-setting-art", html: settingArtHTML(s) }), sel, use,
+    const photo = backgroundPhoto(s);
+    const photoLine = photo ? el("p", { class: "w-hint w-setting-photo-use" },
+      `Background photo: sent to OpenAI with this scene’s panels when drawn with AI. The built-in manga uses the ${s.background} drawing. `,
+      el("button", { type: "button", class: "w-scene-link", onclick: () => inScene((sc) => { delete sc.backgroundImage; }, "Stop using the background photo") }, "Stop using the photo")) : null;
+    return [el("div", { class: "w-setting-art" + (photo ? " photo" : ""), html: settingArtHTML(s), role: photo ? "img" : null, "aria-label": photo ? `Background photo: ${photo.img.caption || "uploaded image"}` : null }), photoLine, sel, use,
       el("label", { class: "w-check w-small-check" }, lock, " Always use this setting")];
   }
   /** What this scene's panels will really use as backdrop, and why (from the renderer). */
@@ -434,6 +446,10 @@ export function createBoard(w) {
     const use = isImage ? "persona" : CARD_USE[kind];
     const count = (fn) => sceneBeats(s).filter(fn).length;
     const panels = (n) => `${n} panel${n === 1 ? "" : "s"}`;
+    if (isImage && s.backgroundImage === item.id) {
+      const n = sceneBeats(s).length;
+      return n ? `Background photo: sent to OpenAI with this scene’s ${panels(n)} when drawn with AI` : "Background photo: this scene has no panels yet";
+    }
     if (use === "private") return "Private, not used in panels";
     if (use === "sfx") {
       if (!String(item.text || "").trim()) return "Write the sound to letter it in action panels";
@@ -493,7 +509,13 @@ export function createBoard(w) {
     const asset = api.project.assets?.[img.asset];
     const cap = el("input", { class: "w-card-caption", value: img.caption || "", maxlength: 300, placeholder: "Caption", "aria-label": "Image caption" });
     cap.addEventListener("change", () => inScene((s) => { const x = s.board?.images.find((q) => q.id === img.id); if (x) x.caption = cap.value.slice(0, 300); }, "Edit caption"));
-    return [asset ? el("img", { src: asset.data, alt: img.caption || "Reference image", draggable: "false" }) : el("p", { class: "w-hint" }, "Image missing"), cap, useLine(s, img, true)];
+    // the only way a photo becomes the setting sent to OpenAI: an explicit choice
+    const isBg = s.backgroundImage === img.id;
+    const bg = asset ? el("button", { type: "button", class: "w-btn w-small w-bg-toggle" + (isBg ? " on" : ""), "aria-pressed": String(isBg),
+      title: isBg ? "Stop sending this photo as the scene’s background" : "Send this photo to OpenAI as the place where this scene happens, redrawn as manga",
+      onclick: () => inScene((sc) => { if (sc.backgroundImage === img.id) delete sc.backgroundImage; else sc.backgroundImage = img.id; }, isBg ? "Stop using the background photo" : "Use as background") },
+      isBg ? "✓ Background photo" : "Use as background") : null;
+    return [asset ? el("img", { src: asset.data, alt: img.caption || "Reference image", draggable: "false" }) : el("p", { class: "w-hint" }, "Image missing"), cap, bg, useLine(s, img, true)];
   }
 
   function headActions(key, s) {
@@ -511,6 +533,7 @@ export function createBoard(w) {
       return [pinButton(key, img?.link),
         el("button", { type: "button", class: "w-x", "aria-label": "Remove image", onclick: () => inScene((sc) => {
           sc.board.images = sc.board.images.filter((q) => q.id !== id);
+          if (sc.backgroundImage === id) delete sc.backgroundImage;
           for (const q of [...sc.board.notes, ...sc.board.images]) if (q.link?.kind === "card" && q.link.id === key) q.link = null;
         }, "Remove image") }, "×")];
     }
@@ -531,13 +554,13 @@ export function createBoard(w) {
     const p = api.project;
     const k = spec.key;
     if (k === "cast") return JSON.stringify([s.cast, net.id, net.personaIds, net.relations.map((r) => [r.from, r.to, r.label]), s.cast.map((id) => { const q = p.personas.find((x) => x.id === id); return q && [q.name, q.hair, q.color, q.description]; })]);
-    if (k === "stage") { const prev = previousStage(p, s.id); return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name), s.expressions || null, s.background, !!st.showPrevious, prev && [prev.scene.title, prev.places]]); }
-    if (k === "background") return JSON.stringify([s.background, s.settingLocked === true, s.notes, s.draft]);
+    if (k === "stage") { const prev = previousStage(p, s.id); return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name), s.expressions || null, s.background, s.backgroundImage || null, !!st.showPrevious, prev && [prev.scene.title, prev.places]]); }
+    if (k === "background") return JSON.stringify([s.background, s.settingLocked === true, s.notes, s.draft, s.backgroundImage || null, !!backgroundPhoto(s)]);
     if (k === "notes") return JSON.stringify([s.notes || "", p.personas.map((q) => q.name)]);
     if (k === "dialogue") return JSON.stringify([s.dialogue || "", !!st.dialogueAsText, st.newDialogue?.sceneId === s.id, s.cast, p.personas.map((q) => [q.id, q.name])]);
     if (k === "action") return s[k] || "";
     if (k.startsWith("note:")) { const { x, y, ...rest } = spec.item; return JSON.stringify([rest, pinUse(s, spec.item, false)]); }
-    return JSON.stringify([spec.item.asset, spec.item.caption, !!p.assets?.[spec.item.asset], spec.item.link || null, pinUse(s, spec.item, true)]);
+    return JSON.stringify([spec.item.asset, spec.item.caption, !!p.assets?.[spec.item.asset], spec.item.link || null, s.backgroundImage === spec.item.id, pinUse(s, spec.item, true)]);
   }
   function buildCard(spec, s, net) {
     const k = spec.key;
@@ -644,6 +667,15 @@ export function createBoard(w) {
         svg("path", { d: `M${a.x} ${a.y}Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 + sag} ${b.x} ${b.y}`, class: "w-string" }),
         svg("circle", { cx: a.x, cy: a.y, r: 5, class: "w-pinhead" }),
         svg("circle", { cx: b.x, cy: b.y, r: 5, class: "w-pinhead" }));
+    }
+    // the background photo hangs from the Setting card, like a pin
+    const bgCard = s.backgroundImage && cards.get("img:" + s.backgroundImage), setCard = cards.get("background");
+    const bgItem = s.backgroundImage && s.board.images.find((i) => i.id === s.backgroundImage);
+    if (bgCard && setCard && !(bgItem?.link?.kind === "card" && bgItem.link.id === "background")) {
+      const a = centerOf(bgCard), b = centerOf(setCard);
+      const sag = Math.min(80, Math.hypot(b.x - a.x, b.y - a.y) * 0.18);
+      links.append(svg("path", { d: `M${a.x} ${a.y}Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 + sag} ${b.x} ${b.y}`, class: "w-string bg" }),
+        svg("circle", { cx: a.x, cy: a.y, r: 5, class: "w-pinhead" }), svg("circle", { cx: b.x, cy: b.y, r: 5, class: "w-pinhead" }));
     }
     if (pinDrag?.moved) {
       // the string being pulled from a 📌 to the pointer

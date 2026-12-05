@@ -1,14 +1,16 @@
 // AI artwork for the Writing view's manga: the panels are drawn by the image model
 // directly in the browser (your own OpenAI key), one at a
 // time. Each prompt carries the panel's shot, moment and setting and every
-// character's definition (with notes pinned to them on the scene's board); an image
-// pinned to the main character on the board, or else an earlier AI panel of them,
-// goes along as a reference so faces, hair and clothes stay the same. Lettering stays editable on top.
+// character's definition (with notes pinned to them on the scene's board). Images
+// go along in order: the scene's background photo (only one chosen with "Use as
+// background"), then the main character's design (an image pinned to them on the
+// board, or else an earlier AI panel of them). aiRequestFor() builds the request,
+// for drawing and for "What was sent to AI" alike. Lettering stays editable on top.
 
 import { el, modal, popover, closePopover } from "./writing-dom.js";
 import { readArtwork, addArtwork } from "../media.js";
-import { artPlan, referenceFor } from "./manga-render.js";
-import { drawButton, drawQueue, drawSummary } from "./manga-ai-plan.js";
+import { artPlan } from "./manga-render.js";
+import { drawButton, drawQueue, drawSummary, aiRequestFor, serviceBody, photosIn } from "./manga-ai-plan.js";
 
 import { connectKey, imageStatus, generateImage } from "./writing-ai.js";
 
@@ -16,6 +18,9 @@ export function createArtTools(w) {
   const { api, st } = w;
   st.showArt ??= true;
   st.artQuality ??= "medium";
+  // what each panel's last request sent (prompt and images), for this session only:
+  // UI state, never saved in the project
+  st.aiSent ??= {};
   let status = null, statusError = "", run = null, dialog = null;
 
   const refresh = async () => {
@@ -106,14 +111,14 @@ export function createArtTools(w) {
     } }, "Draw");
     const update = () => {
       const n = queue().length;
-      summary.textContent = drawSummary(n, quality.value);
+      summary.textContent = drawSummary(n, quality.value, photosIn(api.project, queue()));
       draw.disabled = !n;
     };
     scopes?.addEventListener("change", update);
     quality.addEventListener("change", update);
     update();
     box.replaceChildren(head, summary,
-      el("p", { class: "w-hint" }, "Each panel’s sentence, its characters’ definitions and, for consistent designs, an earlier panel of the same character are sent to OpenAI. Your captions and balloons stay on top and stay editable; Undo removes a drawing."),
+      el("p", { class: "w-hint" }, "Each panel’s sentence, its characters’ definitions, the scene’s background photo if you chose one, and, for consistent designs, an earlier panel of the same character are sent to OpenAI. Attached images add input cost. Your captions and balloons stay on top and stay editable; Undo removes a drawing. Tap a panel → What was sent to AI to see a request."),
       key ? el("label", { class: "w-art-key" }, el("span", {}, "Your OpenAI key (kept in this tab’s memory only, never in projects)"), key) : null,
       err,
       el("details", { class: "w-art-options" }, el("summary", {}, "Options"),
@@ -140,11 +145,12 @@ export function createArtTools(w) {
       run.label = item.label;
       paint();
       w.refresh();
-      const request = { prompt: item.prompt, model: st.artModel || status?.models?.[0]?.id, size: item.size, quality: st.artQuality };
-      const ref = referenceFor(api.project, plan(), item);
-      if (ref) request.reference = ref;
+      const sent = aiRequestFor(api.project, plan(), item);
+      const request = serviceBody(sent, { model: st.artModel || status?.models?.[0]?.id, quality: st.artQuality });
+      const record = st.aiSent[key] = { time: Date.now(), model: request.model, size: request.size, quality: request.quality, prompt: sent.prompt, references: sent.references, outcome: "sending" };
       try {
         const result = await generateImage(request, abort.signal);
+        record.outcome = "drawn";
         const blob = await (await fetch(result.data)).blob();
         const asset = await readArtwork(new File([blob], `AI panel ${item.label}.webp`.slice(0, 180), { type: blob.type || "image/webp" }));
         if (abort.signal.aborted) break;
@@ -157,6 +163,7 @@ export function createArtTools(w) {
         }, null, "AI panel artwork");
         made++;
       } catch (e) {
+        record.outcome = abort.signal.aborted ? "stopped" : "not drawn: " + e.message;
         if (e.name === "AbortError" || abort.signal.aborted) break;
         run.error = e.message;
         paint();
@@ -191,8 +198,37 @@ export function createArtTools(w) {
         closePopover();
         api.commit(() => { const s = api.project.scenes.find((q) => q.id === item.sceneId); if (s?.mangaArt) delete s.mangaArt[key]; }, null, "Use the built-in drawing");
       } }, "Use the built-in drawing") : null,
+      el("button", { type: "button", class: "w-btn w-small", onclick: () => { closePopover(); showSent(key); } }, "What was sent to AI"),
       el("p", { class: "w-hint" }, "Tap a caption or balloon to edit its words.")));
   }
 
-  return { button, open, panelMenu, hasAny: () => plan().some((x) => x.hasArt), isRunning: () => !!run, destroy() { stop(); dialog?.close(); } };
+  /**
+   * "What was sent to AI": this panel's last request (this session) and the one
+   * Draw would send now, each with its exact prompt and every attached image.
+   */
+  function showSent(key) {
+    const item = plan().find((i) => i.key === key);
+    if (!item) return;
+    const last = st.aiSent[key];
+    const next = aiRequestFor(api.project, plan(), item);
+    const model = st.artModel || status?.models?.[0]?.id || imageStatus().models?.[0]?.id || "";
+    const block = (title, r, meta) => el("section", { class: "w-sent-block", "aria-label": title },
+      el("h3", {}, title), el("p", { class: "w-hint" }, meta),
+      r.references.length
+        ? el("div", { class: "w-sent-refs", role: "list", "aria-label": "Attached images" }, ...r.references.map((x, i) =>
+          el("figure", { class: "w-sent-ref", role: "listitem" }, el("img", { src: x.data, alt: `Image ${i + 1}: ${x.label}` }), el("figcaption", {}, `Image ${i + 1} · ${x.label}`))))
+        : el("p", { class: "w-hint" }, "No images attached: the prompt alone."),
+      el("pre", { class: "w-sent-prompt", tabindex: "0", "aria-label": `${title}: the prompt` }, r.prompt));
+    const dlg = modal(el("div", { class: "w-art w-sent" },
+      el("h2", {}, "What was sent to AI"),
+      el("p", { class: "w-hint" }, item.label),
+      last ? block("Last request", last, `${new Date(last.time).toLocaleTimeString()} · ${last.model} · ${last.size} · ${last.quality} · ${last.outcome}`)
+        : el("p", { class: "w-hint" }, "Nothing has been sent for this panel in this session. Requests are kept until you reload, never in the project."),
+      block(last ? "Next request, if you draw it again" : "Next request, if you draw it", next, `${model} · ${next.size} · ${st.artQuality}`),
+      el("div", { class: "w-row w-end" }, el("button", { type: "button", class: "w-btn", onclick: () => dlg.close() }, "Close"))),
+    { label: "What was sent to AI" });
+    requestAnimationFrame(() => dlg.box.querySelector(".w-btn")?.focus());
+  }
+
+  return { button, open, panelMenu, showSent, hasAny: () => plan().some((x) => x.hasArt), isRunning: () => !!run, destroy() { stop(); dialog?.close(); } };
 }

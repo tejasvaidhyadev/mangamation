@@ -872,6 +872,11 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
         (b.images ?? []).every((i) => record(i) && okId(i.id) && typeof i.asset === "string" && Object.hasOwn(p.assets, i.asset) && text(i.caption ?? "", 300) && number(i.x, 0, 95) && number(i.y, 0, 95));
       if (!ok) delete s.board;
     }
+    // The scene's background photo: the id of one of its board images, chosen with
+    // "Use as background" (optional). Only this photo is ever sent to the image model
+    // as the setting; a missing or dangling id is dropped.
+    if (s.backgroundImage !== undefined && !(typeof s.backgroundImage === "string" && (s.board?.images || []).some((i) => record(i) && i.id === s.backgroundImage)))
+      delete s.backgroundImage;
     // Stager choices (all optional; a malformed value is dropped, the project still opens).
     if (s.settingLocked !== undefined && typeof s.settingLocked !== "boolean") delete s.settingLocked;
     if (s.expressions !== undefined) {
