@@ -9,15 +9,18 @@ Choose the story title and Open relationship example for a separate sample story
 2. Choose Apply sync to update both sides. Undo and Redo restore the entire sync.
 3. Change the same relationship differently in both places. Sync asks which
    version to keep before applying anything; Cancel preserves your original edits.
-4. Select a scene in the timeline. Arrange its cards in the Stager.
+4. Select a scene in the timeline. It opens in the Stager: arrange the characters
+   on the stage and add sticky notes, images and sketches on the same board.
 5. Open the Manga tab (it follows the draft as you write; the line at the top
    says if anything still needs Sync), then Export manga pages for a portable copy.
 
 The single Sync button detects both directions. Graph tools stay above the
-canvas, and + Relation net / + Scene stay beside the timeline. Use Open scene in
-Notes or Show in writing on the Stager to navigate without syncing.
+canvas, and + Relation net / + Scene stay beside the timeline. Use Open in Stager
+under the draft, or ← Writing in the Stager, to move between them without
+syncing. Right-click a card, a character, a scene or the empty board for its
+actions; deletions offer Undo.
 
 Without a connected OpenAI key, suggestions use explicit local name/relationship
-rules. Choose Add OpenAI key > Use key for browser-direct Sync and AI artwork.
+rules. Choose AI settings > Use key for browser-direct Sync and AI artwork.
 The key is memory-only; reload or Forget key clears it. API calls require internet
 and are billed to the key owner. Export projects to transfer between locations.

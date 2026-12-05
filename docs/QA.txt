@@ -366,3 +366,33 @@ request mocked, no other external request):
    stopped}, and the continued run.
 Not tested: a live OpenAI request (left for the author's first run), a screen
 reader, real touch.
+
+STAGER REDESIGN AND FOCUS MODE — 2026-12-04 (branch feature/story-generator)
+Written in a separate Codex session on the same working tree; reviewed here and
+committed on its own, apart from the story-generator commits.
+- Writing: Focus beside Writing | Manga hides the graph and timeline (Esc or
+  Split view brings them back); Notes fold away under the draft; the key chip
+  reads "AI settings".
+- Stager: one full-width board per scene (← Writing goes back). Notes, images,
+  sketches and the stage share it; the six fixed cards became the Characters,
+  Setting, Dialogue and Scene details panels. Edit / More / Delete on cards.
+- Right-click menus on cards, characters, empty board and scenes (strip,
+  timeline, draft headings); Shift+F10 and the menu key open them; F2 edits and
+  Delete removes a selected card. Remove background and Delete scene. Every
+  deletion offers Undo in its message.
+- Scenes follow story time everywhere (orderedScenes ignores an older saved
+  reading order; nothing in the app sets one); + Scene adds one after the last;
+  Change start time moves a scene and keeps its length.
+Review: the whole diff was read; no bug found. npm run check, npm test (172 pass,
+1 new: scene order with an older reading order) and npm run build.
+Browser checks (headless Chrome on the built file, fetch to OpenAI replaced before
+load; no request left the machine; console errors: none): the story-generator run
+above, repeated on this board, gives the same results. A generated scene opens in
+the Stager with its cast on the stage, its line in a bubble, the scene strip
+numbered 1–4 in story order and the Place detail card at the top left (it was
+placed for the old six-card board and moved). Right-clicking it offers Edit,
+colours, Save a copy to library, Unpin and Delete. Manga stays "Up to date"
+after visiting the Stager. Codex's own browser checks covered dragging, notes,
+images, sketch, dialogue, deletion with Undo, right-click and the phone layout.
+Known limit: a note pinned to Scene or Setting draws no string, since those
+cards are no longer on the board; the pin still feeds the AI prompts.

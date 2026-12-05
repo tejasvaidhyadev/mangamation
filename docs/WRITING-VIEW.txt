@@ -42,15 +42,20 @@ Fig. 1a bottom   src/writing/writing-timeline.js: story time ruler, G1…Gn diam
 Fig. 1a right    src/writing/writing-draft.js: Chapter — Draft across all scenes in
                  story order, contenteditable paragraphs (Enter splits, Backspace at
                  start joins, "Write here…" per scene), Notes (dialogue, visual note)
-                 for the current scene, Update graph from text.
+                 for the current scene (folded until you open Notes), Update graph from
+                 text. Focus beside the tabs hides the graph and timeline; Split view
+                 or Esc brings them back.
 Fig. 1b          Suggest writing update: one teal sentence per graph change,
                  "Suggested from graph: A–B Strangers → Allies", Regenerate, Accept,
                  Reject. The sentence can be edited before accepting.
-Fig. 1c          src/writing/writing-board.js: the stager is a collage board for one
-                 scene, shown in the left pane in place of the relation net (tabs
-                 "Relation net | Stager"; no window opens). Stick on it whatever belongs
-                 to the scene and drag cards anywhere by their header:
-                   Personas      portraits; "+ Add" offers only personas of the net in
+Fig. 1c          src/writing/writing-board.js: the stager is one board for one scene.
+                 Selecting a scene opens it at full width; ← Writing goes back (no
+                 window opens). Notes, images, sketches and the stage share the
+                 canvas; drag cards anywhere by their header. The toolbox: Sticky
+                 note, Image, Sketch and Materials make things; Stage shows or hides
+                 the backdrop; Characters, Setting, Dialogue and Scene details (What
+                 happens and Visual notes) open in a panel beside the board:
+                   Characters    portraits; "Add <name>" offers only personas of the net in
                                  force at the scene's start; their relations are listed
                    Stage         the setting drawn faintly behind each persona's head.
                                  Drag a token, or focus it and use the arrow keys.
@@ -68,7 +73,7 @@ Fig. 1c          src/writing/writing-board.js: the stager is a collage board for
                                  a dialogue row for them. A tap that doesn't move a
                                  token records nothing.
                                  When the scene shares people with the scene before
-                                 it in story time: "Show previous scene" shows dashed
+                                 it in story time: "Previous positions" shows dashed
                                  ghosts where they stood there (view only) and
                                  "Carry over positions" stands them there again, in
                                  one undo step.
@@ -92,7 +97,7 @@ Fig. 1c          src/writing/writing-board.js: the stager is a collage board for
                                  shot the renderer knows. Over-the-shoulder is read
                                  in all its spellings (over the shoulder,
                                  over-the-shoulder, OTS).
-                   + Add         opens a drawer beside the board. Tap (or Enter) on
+                   Materials     opens a drawer beside the board. Tap (or Enter) on
                                  a kind adds one where there is room in view; drag
                                  it onto the board (mouse, touch or pen) to drop it
                                  where you let go. Escape closes the drawer.
@@ -113,7 +118,7 @@ Fig. 1c          src/writing/writing-board.js: the stager is a collage board for
                                    Link          prompt (Link has a web address)
                                  Every kind is a sticky note with an optional kind
                                  (and url), so dragging, pins, undo and the 60-card
-                                 limit are shared. A card's ⋯ menu changes its
+                                 limit are shared. A card's More menu changes its
                                  colour and saves a copy to the library
                                  (project.library, up to 200). The drawer's Library
                                  adds a copy to any scene, marked "From library";
@@ -135,13 +140,22 @@ Fig. 1c          src/writing/writing-board.js: the stager is a collage board for
                    ✎ Sketch      draw over the board. A pen draws on the empty board
                                  directly; mouse and touch use the Sketch toggle
                                  (also shown in the Studio)
-                   ⤢ Focus       the stager fills the Writing view: the draft and
-                                 arrows step aside and the timeline becomes a row of
-                                 scene buttons. Double-clicking the Stager tab does
-                                 the same; Esc or the button goes back. View state
-                                 only: no undo step, the saved pane sizes are not
-                                 written, cards keep their places (percent), and it
-                                 stays on across scenes.
+                   Right-click   a card: Edit, colours (notes), Replace image or
+                                 Use as scene background (images), Save a copy to
+                                 library, Pin or Unpin, Delete. A character: face,
+                                 Add a line, Remove from scene. Empty board: Add
+                                 sticky note or image here, Sketch, Delete scene; on
+                                 the stage also Change setting and Remove background
+                                 (blank setting, kept with "Always use this setting").
+                                 A scene in the strip, timeline or draft: Rename,
+                                 Change start time, Preview manga, Delete scene.
+                                 Shift+F10 or the menu key opens the same menu;
+                                 Shift+right-click keeps the browser's own. A selected
+                                 card: F2 edits it, Delete removes it. Deletions show
+                                 Undo in their message.
+                   Scenes        the strip under the board numbers the scenes in
+                                 story-time order (start, then track), like the draft
+                                 and the manga; + Scene adds one after the last.
                    Paste, drop   tap the board's empty space, then Ctrl/Cmd+V: an
                                  image becomes an image card, a lone http(s) address
                                  a Link card, other text a Note (first 2000
@@ -156,7 +170,7 @@ Fig. 1c          src/writing/writing-board.js: the stager is a collage board for
                                  drawing ever takes more than 50 ms, the strip waits
                                  for a "Preview panels" tap instead.
                  "Read into graph" reads the scene's draft text and proposes changes on
-                 the net (Fig. 1d). The header renames the scene, shows the net it reads
+                 the net (Fig. 1d). The header renames the scene; its ⋯ menu is the scene menu, and the net it reads
                  (tap it for the net) and its menu deletes it (Undo brings it back).
                  Card places, notes, images and pins are stored in scene.board; what the
                  cards hold stays on the scene, so the Studio, draft and manga agree.
