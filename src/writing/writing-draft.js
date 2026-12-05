@@ -18,25 +18,41 @@ export function createDraft(w) {
   const writingTab = el("button", { type: "button", role: "tab", class: "w-tab", onclick: () => act.setTab("writing") }, "Writing");
   const mangaTab = el("button", { type: "button", role: "tab", class: "w-tab", onclick: () => act.setTab("manga") }, "Manga");
   tabs.append(writingTab, mangaTab);
+  const focusButton = el("button", { type: "button", class: "w-btn w-small w-doc-focus",
+    title: "Hide the graph and timeline", onclick: () => act.focusDocument(!st.documentFocus) }, "Focus");
+  const header = el("div", { class: "w-doc-header" }, tabs, focusButton);
   const title = el("h2", { class: "w-doc-title" });
   const list = el("div", { class: "w-draft", "aria-label": "Chapter draft" });
-  const notesHead = el("h3", { class: "w-notes-head" });
+  const notesHead = el("button", { type: "button", class: "w-notes-head", "aria-expanded": "false",
+    "aria-controls": "scene-notes", onclick: () => {
+      fields.hidden = !fields.hidden;
+      notesHead.setAttribute("aria-expanded", String(!fields.hidden));
+      notesSplit.hidden = fields.hidden;
+      foot.classList.toggle("collapsed", fields.hidden);
+    } });
   const dialogue = el("textarea", { class: "w-note-input", rows: 1, maxlength: 4000, placeholder: "Who says what?", "aria-label": "Dialogue" });
   const visual = el("textarea", { class: "w-note-input", rows: 1, maxlength: 4000, placeholder: "Framing, a shot, a detail.", "aria-label": "Visual note" });
-  const notes = el("div", { class: "w-notes" },
-    el("div", { class: "w-notes-heading" }, notesHead,
-      el("button", { type: "button", class: "w-scene-link", title: "Open the selected scene in the Stager", onclick: () => act.showLeft() }, "Open scene")),
+  const fields = el("div", { id: "scene-notes", hidden: true },
     el("label", { class: "w-note" }, el("span", {}, "Dialogue:"), dialogue),
     el("label", { class: "w-note" }, el("span", {}, "Visual note:"), visual));
-  const foot = el("div", { class: "w-doc-foot" }, notes);
-  const notesSplit = el("div", { class: "w-nsplit" }, el("span", { class: "w-grip" }));
+  const foot = el("div", { class: "w-doc-foot collapsed" },
+    el("div", { class: "w-notes-heading" }, notesHead,
+      el("button", { type: "button", class: "w-scene-link", onclick: () => act.showLeft() }, "Open in Stager")), fields);
+  const notesSplit = el("div", { class: "w-nsplit", hidden: true }, el("span", { class: "w-grip" }));
   const scroller = el("div", { class: "w-doc-scroll" }, title, list);
   const writingPane = el("div", { class: "w-doc-pane" }, scroller, notesSplit, foot);
   const mangaPane = el("div", { class: "w-doc-pane w-manga", hidden: true });
-  const root = el("section", { class: "w-doc" }, tabs, writingPane, mangaPane);
+  const root = el("section", { class: "w-doc" }, header, writingPane, mangaPane);
 
   // ---------------------------------------------------------------- notes
   const autosize = (t) => { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; };
+  function sizeNotes() {
+    if (!fields.clientWidth) return;
+    autosize(dialogue);
+    autosize(visual);
+  }
+  const notesResize = new ResizeObserver(sizeNotes);
+  notesResize.observe(fields);
   for (const [input, key, label] of [[dialogue, "dialogue", "Edit dialogue"], [visual, "notes", "Edit visual note"]]) {
     input.addEventListener("input", () => autosize(input));
     input.addEventListener("change", () => {
@@ -175,7 +191,11 @@ export function createDraft(w) {
   }
   function build(it) {
     if (it.type === "head") {
-      return el("button", { type: "button", class: "w-scene-mark", "data-key": it.key, title: "Select this scene and its notes", onclick: () => w.setRightScene(it.scene.id) });
+      return el("button", { type: "button", class: "w-scene-mark", "data-key": it.key, title: "Select this scene and its notes",
+        onclick: () => w.setRightScene(it.scene.id),
+        oncontextmenu: (e) => { if (!e.shiftKey) { e.preventDefault(); act.sceneMenu(it.scene.id, e.currentTarget, e); } },
+        onkeydown: (e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); act.sceneMenu(it.scene.id, e.currentTarget); } },
+      });
     }
     if (it.type === "mark") {
       // Not editable and not part of the text; the Sync tooltip says the same in words.
@@ -273,12 +293,13 @@ export function createDraft(w) {
     }
     // notes: for the scene selected on the right
     const s = w.rightScene();
-    notes.hidden = !s;
+    foot.hidden = !s;
+    notesSplit.hidden = !s || fields.hidden;
     if (s) {
       notesHead.replaceChildren("Notes", el("small", {}, ` — ${s.title}`));
       if (document.activeElement !== dialogue) dialogue.value = s.dialogue;
       if (document.activeElement !== visual) visual.value = s.notes;
-      requestAnimationFrame(() => { autosize(dialogue); autosize(visual); });
+      if (!fields.hidden) requestAnimationFrame(sizeNotes);
     }
   }
 
@@ -498,7 +519,7 @@ export function createDraft(w) {
     node.classList.add("w-flash");
   }
   w.isEditingDraft = () => !!gesture;
-  return { el: root, render, tabs, reveal, showParagraph, foot, notesSplit,
+  return { el: root, render, tabs, focusButton, reveal, showParagraph, foot, notesSplit,
     flushEdits() { if (gesture) { const before = gesture.before; gesture = null; api.record(before, "Edit draft"); } },
-    destroy() { gesture = null; resize.disconnect(); closeReader(); paneBook?.destroy(); } };
+    destroy() { gesture = null; resize.disconnect(); notesResize.disconnect(); closeReader(); paneBook?.destroy(); } };
 }

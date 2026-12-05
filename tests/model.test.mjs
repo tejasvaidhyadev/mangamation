@@ -17,12 +17,22 @@ import {
   buildPanels,
   validateProject,
   exportDraft,
+  orderedScenes,
 } from "../src/model.js";
 import { panelSVG, readerHTML } from "../src/art.js";
 
 test("example and empty projects round trip through validation", () => {
   for (const p of [exampleProject(), newProject()])
     assert.deepEqual(validateProject(p), p);
+});
+test("scene order follows start time and track even with an older saved reading order", () => {
+  const scenes = [
+    { id: "end", start: 8, track: 0 },
+    { id: "overlap", start: 2, track: 1 },
+    { id: "start", start: 2, track: 0 },
+  ];
+  const project = { scenes, readingOrder: ["end", "overlap", "start"] };
+  assert.deepEqual(orderedScenes(project).map((s) => s.id), ["start", "overlap", "end"]);
 });
 test("active net uses scene start, includes exact boundaries and ignores array ordering", () => {
   const p = exampleProject();

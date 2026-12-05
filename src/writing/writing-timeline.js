@@ -17,7 +17,6 @@ export function createTimeline(w) {
   const root = el("section", { class: "w-timeline", "aria-label": "Story timeline" },
     el("div", { class: "w-pane-head" }, el("h2", {}, "Story timeline"), el("div", { class: "w-head-actions", role: "group", "aria-label": "Add to timeline" }, addNet, addScene)),
     el("div", { class: "w-tl-wrap" }, svgEl),
-    el("p", { class: "w-hint w-tl-hint" }, "Click a point for a net · Drag a range for a new scene · Tap a scene for its stager board · Drag the marker through story time"),
   );
 
   let geo = null;
@@ -231,14 +230,25 @@ export function createTimeline(w) {
   };
   svgEl.addEventListener("pointerup", finish);
   svgEl.addEventListener("pointercancel", () => { drag = null; render(); });
+  svgEl.addEventListener("contextmenu", (e) => {
+    const bar = e.target.closest("[data-w-scene]");
+    if (!bar || e.shiftKey) return;
+    e.preventDefault();
+    act.sceneMenu(bar.dataset.wScene, bar, e);
+  });
   svgEl.addEventListener("dblclick", (e) => {
     const bar = e.target.closest("[data-w-scene]");
     if (bar) act.openStager({ sceneId: bar.dataset.wScene });
   });
   svgEl.addEventListener("keydown", (e) => {
+    const bar = e.target.closest("[data-w-scene]");
+    if (bar && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) {
+      e.preventDefault();
+      act.sceneMenu(bar.dataset.wScene, bar);
+      return;
+    }
     const badge = e.target.closest?.("[data-w-badge]");
     if (badge && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); act.badge(badge.dataset.wBadgeScene, badge.dataset.wBadge); return; }
-    const bar = e.target.closest?.("[data-w-scene]");
     const net = e.target.closest?.("[data-w-net]");
     if (e.key === "Enter" && bar) act.openStager({ sceneId: bar.dataset.wScene });
     if (e.key === "Enter" && net) act.showNet(api.project.nets.find((n) => n.id === net.dataset.wNet)?.time ?? 0);

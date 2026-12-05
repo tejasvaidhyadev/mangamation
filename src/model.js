@@ -259,14 +259,9 @@ export function sceneCast(project, scene) {
     .filter(Boolean);
 }
 export function orderedScenes(project) {
-  const sorted = [...project.scenes].sort(
+  return [...project.scenes].sort(
     (a, b) => a.start - b.start || a.track - b.track,
   );
-  const byId = new Map(sorted.map((s) => [s.id, s]));
-  return [
-    ...(project.readingOrder || []).map((id) => byId.get(id)).filter(Boolean),
-    ...sorted.filter((s) => !(project.readingOrder || []).includes(s.id)),
-  ];
 }
 export function reconcileScenes(project) {
   if (project.readingOrder)

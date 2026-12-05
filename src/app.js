@@ -35,12 +35,22 @@ let project,
   future = [],
   modalReturn = null;
 const u = { saving: false, saveError: false };
-function notify(message) {
+function notify(message, action) {
   const el = document.getElementById("toast");
   el.textContent = message;
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = action.label;
+    button.addEventListener("click", action.run);
+    el.append(button);
+  }
   el.classList.add("show");
   clearTimeout(notify.timer);
-  notify.timer = setTimeout(() => el.classList.remove("show"), 5000);
+  notify.timer = setTimeout(() => {
+    el.classList.remove("show");
+    el.querySelector("button")?.remove();
+  }, action ? 10000 : 5000);
 }
 function updateSaveState() {
   const el = document.querySelector(".save-state");
@@ -199,9 +209,19 @@ const writingApi = {
     return true;
   },
   notify: (message) => notify(message),
+  notifyUndo(message) {
+    const point = history.at(-1);
+    notify(message, { label: "Undo", run: () => {
+      if (point && history.at(-1) === point) {
+        actions.undo();
+        notify("Restored.");
+      }
+    } });
+  },
   render: () => render(),
 };
 function record(before) {
+  document.querySelector("#toast button")?.remove();
   initializeSync(project);
   // the manga has no build step: panels follow the story inside the same undo step
   refreshChangedPanels(before, project);
@@ -321,6 +341,7 @@ function projectModal() {
 const actions = {
   undo: () => {
     if (!history.length) return;
+    document.querySelector("#toast button")?.remove();
     future.push(copy(project));
     project = history.pop();
     persist();
@@ -328,6 +349,7 @@ const actions = {
   },
   redo: () => {
     if (!future.length) return;
+    document.querySelector("#toast button")?.remove();
     history.push(copy(project));
     project = future.pop();
     persist();

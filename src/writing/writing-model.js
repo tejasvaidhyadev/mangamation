@@ -7,7 +7,7 @@
 //     scene that reads from it
 // Pending suggestions and the current proposal live in project.writing.
 
-import { activeNet, copy, uid, netAt, setRelation, reconcileScenes, makeScene, clamp, NOTE_KINDS, okUrl } from "../model.js";
+import { activeNet, copy, uid, netAt, setRelation, reconcileScenes, makeScene, clamp, NOTE_KINDS, okUrl, orderedScenes } from "../model.js";
 import { addArtwork } from "../media.js";
 import { initializeSync } from "../sync.js";
 import { sentenceForChange, inferFromText, normLabel, mentionsName, escapeRe } from "./writing-rules.js";
@@ -70,7 +70,7 @@ export function ensureWriting(p) {
 const snapshotNet = (net) => ({ relations: copy(net.relations), personaIds: [...net.personaIds] });
 export const netsByTime = (p) => [...p.nets].sort((a, b) => a.time - b.time);
 export const netName = (p, net) => (net ? "G" + (netsByTime(p).findIndex((n) => n.id === net.id) + 1) : "");
-export const scenesByTime = (p) => [...p.scenes].sort((a, b) => a.start - b.start || a.track - b.track);
+export const scenesByTime = orderedScenes;
 export const scenesOfNet = (p, net) => scenesByTime(p).filter((s) => activeNet(p, s.start).id === net.id);
 export const personaOf = (p, id) => p.personas.find((x) => x.id === id);
 export const nameOf = (p) => (id) => personaOf(p, id)?.name || "?";

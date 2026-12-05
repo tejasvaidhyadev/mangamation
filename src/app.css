@@ -366,6 +366,19 @@ button .icon {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+#toast.show:has(button) { pointer-events: auto; }
+#toast button {
+  margin-left: 12px;
+  padding: 4px 9px;
+  border: 1px solid #fff8;
+  border-radius: 4px;
+  color: #fff;
+  background: transparent;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+#toast button:hover, #toast button:focus-visible { background: #fff3; }
 .library-toolbar {
   display: flex;
   gap: 8px;

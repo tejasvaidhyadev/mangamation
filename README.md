@@ -48,7 +48,7 @@ This is an optional way to serve the same built HTML file. It is useful if your 
 
 ## Add your OpenAI key, if you want AI help
 
-1. Click **Add OpenAI key**, beside **Sync**.
+1. Click **AI settings** in the same row as **Sync**.
 2. Paste your own API key and click **Use key**.
 3. Use **Sync** for AI-assisted writing and relationship updates, or **✦ Draw with AI** in the Manga tab to draw panels.
 
@@ -65,8 +65,14 @@ Without a key, Sync uses simple rules for explicit character names and relations
 1. Click **Projects → New story**, or click the story title and choose **Open relationship example** to explore a sample.
 2. Edit the writing or a relationship in the graph.
 3. Hover over **Sync** (or focus it, or long-press it on a tablet) to preview what it will rewrite, add and read. The ✎ and ◆ badges on scene bars show where writing and graph disagree; tap one to jump to it. Click **Sync**, review the proposed changes, then click **Apply sync**. If both sides disagree, choose which version to keep. **Undo** restores the previous state.
-4. Select a scene on the timeline to arrange its cast, dialogue, and visual notes in the **Stager**.
+4. Select a scene on the timeline to open its **Stager**. Add sticky notes, images, and sketches on the same board where you arrange characters. Use **Stage** to show or hide the backdrop, and **Materials** to open extra card types and the library.
+
+Notes and images have **Edit**, **More**, and **Delete** controls. **More** includes note colours and image replacement. You can use **Undo** in the deletion message to restore the item.
+
+Right-click a card or character for its actions, or right-click the canvas to add a note at that spot. Select a card and press **F2** to edit it or **Delete** to remove it. **Shift+F10** opens the same menu from the keyboard.
 5. Open the **Manga** tab. It is drawn from your draft as you write, so there is nothing to build; a line at the top says if Sync has anything left to reconcile. AI artwork is optional.
+
+On larger screens, choose **Focus** beside **Writing** and **Manga** to hide the graph and timeline. Choose **Split view** or press **Esc** to bring them back. Select **Notes** below the draft to edit the selected scene’s dialogue and visual notes.
 
 ## Generate a story with AI
 

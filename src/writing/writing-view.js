@@ -9,7 +9,7 @@ import {
   ensureWriting, acceptSuggestion, rejectSuggestion, regenerateText,
   paragraphs, isMutual, proposalSummary, confirmProposal, discardProposal,
   setItemStatus, newPersona, netName, netsByTime, sceneAt, scenesByTime, round1,
-  contextFor, pruneWriting, sceneEnd, setParagraph, setSentence, setDialogueLine, setSceneTitle, newSceneAt, freeSlot, renamePersona,
+  contextFor, pruneWriting, sceneEnd, setParagraph, setSentence, setDialogueLine, setSceneTitle, newSceneAt, renamePersona,
 } from "./writing-model.js";
 import { escapeRe } from "./writing-rules.js";
 import { createNetView } from "./writing-net.js";
@@ -112,7 +112,21 @@ export function mountWriting(root, api) {
 
   // ---------------------------------------------------------------- resizable panes
   const lay = loadLayout();
-  const stacked = () => window.matchMedia("(max-width: 700px)").matches;
+  const narrow = window.matchMedia("(max-width: 700px)");
+  const stacked = () => narrow.matches;
+  act.focusDocument = (on) => {
+    st.documentFocus = !!on;
+    main.classList.toggle("w-document-focus", st.documentFocus);
+    draft.focusButton.textContent = on ? "Split view" : "Focus";
+    draft.focusButton.title = on ? "Show the graph and timeline (Esc)" : "Hide the graph and timeline";
+  };
+  const onNarrow = () => {
+    if (stacked() && st.documentFocus) {
+      showPane("writing");
+      act.focusDocument(false);
+    }
+  };
+  narrow.addEventListener("change", onNarrow);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   function applyLayout() {
     main.classList.toggle("sized", !!lay.split);
@@ -298,7 +312,7 @@ export function mountWriting(root, api) {
     if (staging) board.render(); else netView.render();
     timeline.render();
     draft.render();
-    aiChip.textContent = useAI() ? "OpenAI" : ai.configured ? "OpenAI paused" : "Add OpenAI key";
+    aiChip.textContent = useAI() ? "OpenAI" : ai.configured ? "OpenAI paused" : "AI settings";
     aiChip.classList.toggle("on", useAI());
     refreshSync();
   }
@@ -614,15 +628,32 @@ export function mountWriting(root, api) {
   };
 
   // ---------------------------------------------------------------- scenes
-  // The stager is a collage board shown in place of the relation net (Fig. 1c).
+  // Open the Stager at full width. The header can restore the split view.
   act.setLeftMode = (mode) => {
+    if (st.documentFocus) act.focusDocument(false);
+    if (mode !== "stager") {
+      board.flushEdits();
+      board.closeTools();
+    }
     st.leftMode = mode === "stager" ? "stager" : "net";
+    st.focus = st.leftMode === "stager";
+    if (st.focus) showPane("graph");
     st.linkFrom = null;
     st.sketching = false;
     closePopover();
     refresh();
   };
   act.showNet = (t) => { st.playhead = round1(Math.max(0, t)); act.setLeftMode("net"); };
+  act.leaveStager = (tab = "writing") => {
+    const scene = w.currentScene();
+    if (scene) st.rightSceneId = scene.id;
+    act.setLeftMode("net");
+    showPane("writing");
+    if (!stacked() && tab === "manga") act.focusDocument(true);
+    act.setTab(tab);
+    if (scene) draft.reveal(scene.id);
+    draft.tabs.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+  };
   // Scene navigation lives beside the scene controls, separate from sync.
   act.showRight = () => {
     const s = w.currentScene();
@@ -639,14 +670,10 @@ export function mountWriting(root, api) {
     st.sceneId = s.id;
     if (st.playhead < s.start || st.playhead > sceneEnd(s)) st.playhead = s.start;
     act.setLeftMode("stager");
-    board.el.classList.remove("w-flash");
-    void board.el.offsetWidth;
-    board.el.classList.add("w-flash");
-    if (stacked()) showPane("graph");
-    api.notify(`“${s.title}” on the stager.`);
-
+    board.el.querySelector(".w-stage-back")?.focus({ preventScroll: true });
   };
   act.openStager = (opts = null) => {
+    board.flushEdits();
     const p = api.project;
     if (opts && !Number.isFinite(opts.start)) {
       // an existing scene's board (or the empty board when there is no scene yet)
@@ -655,7 +682,9 @@ export function mountWriting(root, api) {
       act.setLeftMode("stager");
       return;
     }
-    const slot = opts ? { start: round1(Math.max(0, opts.start)), end: round1(Math.max(opts.start + 0.25, opts.end)) } : freeSlot(p, st.playhead);
+    const start = round1(Math.max(0, ...p.scenes.map(sceneEnd)));
+    const slot = opts ? { start: round1(Math.max(0, opts.start)), end: round1(Math.max(opts.start + 0.25, opts.end)) }
+      : { start, end: start + 1 };
     let id = null;
     const ok = api.commit(() => { id = newSceneAt(api.project, slot.start, slot.end).id; reconcileScenes(api.project); }, null, "Add scene");
     if (ok === false || !id) return;
@@ -665,7 +694,73 @@ export function mountWriting(root, api) {
 
     act.setLeftMode("stager");
     requestAnimationFrame(() => { const t = root.querySelector(".w-board-title"); t?.focus(); t?.select(); });
-    api.notify(`New scene at t ${slot.start}–${slot.end}. Name it, then stick on whatever belongs to it.`);
+  };
+  act.sceneMenu = (id, trigger, event) => {
+    const s = api.project.scenes.find((item) => item.id === id);
+    if (!s) return;
+    const rect = trigger.getBoundingClientRect();
+    const restore = () => { if (trigger.isConnected) trigger.focus({ preventScroll: true }); };
+    const option = (label, run, danger = false) => el("button", { type: "button",
+      class: danger ? "w-btn w-small w-card-delete" : "w-btn w-small",
+      onclick: () => { closePopover(); run(); } }, label);
+    const edit = (time) => {
+      const label = time ? "Scene start time" : "Scene title";
+      const field = el("input", time ? { type: "number", min: 0, max: 1000, step: "any", required: true, value: s.start }
+        : { type: "text", maxlength: 160, required: true, value: s.title });
+      const form = el("form", { class: "w-scene-property" }, el("label", {}, label, field));
+      const dialog = modal(form, { label, onClose: restore });
+      form.append(el("div", { class: "w-row" },
+        el("button", { type: "submit", class: "w-btn w-primary" }, "Save"),
+        el("button", { type: "button", class: "w-btn", onclick: dialog.close }, "Cancel")));
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const before = api.snapshot();
+        dialog.close();
+        const changed = api.commit(() => {
+          const p = api.project;
+          const current = p.scenes.find((item) => item.id === id);
+          if (!current) return;
+          if (time) {
+            current.start = round1(field.valueAsNumber);
+            if (st.sceneId === id) st.playhead = current.start;
+            reconcileScenes(p);
+            pruneWriting(p);
+          } else setSceneTitle(p, id, field.value.trim());
+        }, null, time ? "Move scene" : "Rename scene");
+        if (time && changed) act.rebound(id, before);
+      });
+      field.focus();
+      field.select();
+    };
+    const pop = popover(event?.clientX ?? rect.left + rect.width / 2, event?.clientY ?? rect.bottom,
+      el("div", { class: "w-ghost-menu w-context-actions" },
+        option("Rename scene", () => edit(false)),
+        option("Change start time", () => edit(true)),
+        option("Preview manga", () => { act.openStager({ sceneId: id }); act.leaveStager("manga"); }),
+        st.leftMode === "stager" && !stacked() ? option(st.focus ? "Split view" : "Expand canvas", () => act.toggleFocus()) : null,
+        option("Delete scene", () => act.deleteScene(id), true)), { onClose: restore });
+    pop.querySelector("button")?.focus();
+  };
+  act.deleteScene = (id) => {
+    board.flushEdits();
+    const scenes = scenesByTime(api.project);
+    const index = scenes.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    const scene = scenes[index];
+    const next = scenes[index + 1] || scenes[index - 1];
+    const ok = api.commit(() => {
+      const p = api.project;
+      p.scenes = p.scenes.filter((item) => item.id !== id);
+      if (st.sceneId === id) {
+        st.sceneId = next?.id || null;
+        if (next) st.playhead = next.start;
+      }
+      if (st.rightSceneId === id) st.rightSceneId = next?.id || null;
+      reconcileScenes(p);
+      pruneWriting(p);
+    }, null, "Delete scene");
+    if (ok) api.notifyUndo(`Deleted “${scene.title}”.`);
+    if (st.leftMode === "stager") (sceneStrip.querySelector('[aria-current="true"]') || root.querySelector(".w-stage-back"))?.focus();
   };
   act.rebound = (sceneId, before) => {
     const s = api.project.scenes.find((x) => x.id === sceneId);
@@ -739,7 +834,8 @@ export function mountWriting(root, api) {
       el("div", { class: "w-pop-title" }, "Writing and relationships"),
       el("p", { class: "w-hint" }, "Edit the writing, the graph, or both, then press Sync. Review the combined update and choose Apply sync."),
       el("p", { class: "w-hint" }, "If both sides changed the same relationship differently, choose which version to keep. Cancel keeps your edits; Undo restores both sides after applying."),
-      el("p", { class: "w-hint" }, "Select a scene on the timeline to arrange it in the Stager. The Manga tab draws the chapter from the current draft, cast and visual notes as you write; ✦ Draw with AI is the only step that generates anything."),
+      el("p", { class: "w-hint" }, "Drag the timeline marker to change time. Click the nets row to add a net, or drag across the scenes row to create a scene. Select a scene to open the Stager."),
+      el("p", { class: "w-hint" }, "Open Notes below the draft to edit dialogue and visual notes. Manga previews the current draft automatically."),
       el("p", { class: "w-hint" }, "Your projects save in this browser. Use Export to keep a portable backup."),
       el("p", { class: "w-hint" }, "Study log: Sync previews, badges, reviews, accept/reject decisions, opening the Manga tab, AI drawing runs and Generate a story with AI (start, outline edits and regenerations, scenes written, failures) are logged in this browser only, never in projects."),
       el("button", { type: "button", class: "w-btn w-small", onclick: () => { exportLog(); closePopover(); } }, "Export study log (JSON)"),
@@ -752,23 +848,43 @@ export function mountWriting(root, api) {
   // saved pane sizes and the cards are not touched, and Esc or ⤢ restores it.
   function renderSceneStrip() {
     const cur = w.currentScene()?.id;
+    const scenes = scenesByTime(api.project);
+    const sig = JSON.stringify([cur, scenes.map((s) => [s.id, s.title, s.start])]);
+    if (sceneStrip.dataset.sig === sig) return;
+    sceneStrip.dataset.sig = sig;
+    const hadFocus = sceneStrip.contains(document.activeElement);
     sceneStrip.replaceChildren(el("span", { class: "w-focus-scenes-label" }, "Scenes"),
-      ...scenesByTime(api.project).map((s) => el("button", { type: "button", class: "w-btn w-small", "aria-current": s.id === cur ? "true" : null, onclick: () => act.openStager({ sceneId: s.id }) }, s.title || "Untitled scene")));
+      ...scenes.map((s, i) => el("button", { type: "button", class: "w-btn w-small", "aria-current": s.id === cur ? "true" : null,
+        title: `Scene ${i + 1} · starts at ${s.start}`,
+        onclick: () => act.openStager({ sceneId: s.id }),
+        oncontextmenu: (e) => { if (!e.shiftKey) { e.preventDefault(); act.sceneMenu(s.id, e.currentTarget, e); } },
+        onkeydown: (e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); act.sceneMenu(s.id, e.currentTarget); } },
+      }, el("span", { class: "w-scene-order", "aria-hidden": "true" }, i + 1), s.title || "Untitled scene")),
+      el("button", { type: "button", class: "w-btn w-small", onclick: () => act.openStager() }, "+ Scene"));
+    const selected = sceneStrip.querySelector('[aria-current="true"]');
+    if (hadFocus) selected?.focus({ preventScroll: true });
+    selected?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   act.toggleFocus = (on = !st.focus) => {
     if (on && st.leftMode !== "stager") return;
     st.focus = !!on;
     if (st.focus && stacked()) showPane("graph");
     refresh();
-    requestAnimationFrame(() => root.querySelector(".w-focus-btn")?.focus());
   };
   // Esc leaves focus mode, unless something else is using Esc right now
   const onFocusEsc = (e) => {
-    if (e.key !== "Escape" || !st.focus || !root.isConnected) return;
+    if (e.key !== "Escape" || !root.isConnected || st.preview) return;
+    if (st.documentFocus && !document.querySelector(".w-popover, .w-modal-backdrop, [role=dialog]")) {
+      act.focusDocument(false);
+      return;
+    }
+    if (st.leftMode !== "stager") return;
     if (st.linkFrom || document.querySelector(".w-popover, .w-modal-backdrop")) return;
-    if (e.target.closest?.("input,textarea,select,[contenteditable]")) return;
     if (root.querySelector(".w-drawer:not([hidden])")) return;
-    act.toggleFocus(false);
+    if (root.querySelector(".w-stage-editor:not([hidden])")) { board.closeEditor(); return; }
+    if (e.target.closest?.("input,textarea,select,[contenteditable]")) return;
+    if (board.clearCanvasMode()) return;
+    if (st.focus) act.leaveStager();
   };
   document.addEventListener("keydown", onFocusEsc, true);
 
@@ -778,7 +894,7 @@ export function mountWriting(root, api) {
     if (!root.isConnected || document.querySelector(".w-modal-backdrop")) return;
     if (e.target.closest?.("input,textarea,select,[contenteditable]")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (st.leftMode !== "net") return;
+    if (st.documentFocus || st.leftMode !== "net") return;
     const tool = { v: "select", h: "pan", n: "add", c: "connect", x: "delete" }[e.key.toLowerCase()];
     if (tool) { w.setTool(tool); }
   };
@@ -790,7 +906,7 @@ export function mountWriting(root, api) {
   return {
     update() { pruneQuietly(); refresh(); },
     focusScene: (id) => w.selectScene(id),
-    destroy() { destroyed = true; clearTimeout(planTimer); clearTimeout(pressTimer); document.removeEventListener("pointerdown", onOutside, true); unsubscribeAI(); syncDialog?.close(); document.removeEventListener("keydown", onKey); document.removeEventListener("keydown", onFocusEsc, true); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },
+    destroy() { destroyed = true; narrow.removeEventListener("change", onNarrow); clearTimeout(planTimer); clearTimeout(pressTimer); document.removeEventListener("pointerdown", onOutside, true); unsubscribeAI(); syncDialog?.close(); document.removeEventListener("keydown", onKey); document.removeEventListener("keydown", onFocusEsc, true); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },
   };
   function pruneQuietly() {
     const p = api.project;
