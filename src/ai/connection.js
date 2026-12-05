@@ -40,6 +40,7 @@ export function createBrowserAI({ clientFactory } = {}) {
     },
     infer: writing.infer,
     suggest: writing.suggest,
+    structured: writing.structured,
     generate: images.generate,
   };
 }

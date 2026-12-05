@@ -1,4 +1,5 @@
 import { browserAI } from "../ai/connection.js";
+import { requestOutline, requestScene, continueStory } from "../ai/story-generator.js";
 
 const SETTINGS_KEY = "mangamation.writing.ai";
 export const ai = {
@@ -53,3 +54,7 @@ export const aiSuggest = (body, signal) => browserAI.suggest(body, signal);
 export const aiInfer = (body, signal) => browserAI.infer(body, signal);
 export const imageStatus = () => browserAI.status();
 export const generateImage = (body, signal) => browserAI.generate(body, signal);
+// Generate a story with AI: the outline, one scene, or the empty scenes of a story.
+export const aiOutline = (brief, signal) => requestOutline(browserAI, brief, signal);
+export const aiScene = (outline, index, done, signal) => requestScene(browserAI, outline, index, done, signal);
+export const aiContinueStory = (project, opts) => continueStory(browserAI, project, opts);

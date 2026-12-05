@@ -389,6 +389,14 @@ export function createWritingService({
   };
   return {
     status: () => ({ configured: !!getClient(), model, busy }),
+    // One structured request with a caller's schema (Generate a story with AI):
+    // the same model, key, lock, cancellation and errors as Sync; the caller
+    // checks the parsed value.
+    async structured({ instructions, input, schema, name, maxTokens }, signal) {
+      if (typeof input !== "string" || input.length > 120000)
+        throw new WritingError("This request has too much context.");
+      return parse(await call({ instructions, input, schema, name, maxTokens }, signal));
+    },
     async suggest(body, signal) {
       const req = validateSuggestRequest(body);
       const text = await call(
