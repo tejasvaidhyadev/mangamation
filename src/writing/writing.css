@@ -61,16 +61,6 @@
   padding-left: 10px;
   border-left: 1px solid var(--w-soft-line);
 }
-.w-build {
-  background: var(--w-accent);
-  border: 1.5px solid var(--w-accent-ink) !important;
-  color: #0f3f39;
-  font-weight: 600;
-  padding: 7px 16px;
-}
-.w-build:hover {
-  background: var(--w-accent-mid);
-}
 
 /* ------------------------------------------------------------ layout */
 .writing-root {
@@ -1034,6 +1024,49 @@ body.w-resizing-y * {
   padding: 4px 20px 16px;
   background: #f1f1f3;
 }
+/* Manga tab: the ⋯ menu (layout and reading order) */
+.w-manga-more { min-width: 34px; font-weight: 700; letter-spacing: 1px; }
+.w-manga-menu { display: flex; flex-direction: column; gap: 2px; min-width: 210px; }
+.w-manga-menu .w-pop-title { font-size: 12px; color: var(--w-muted); margin: 6px 6px 2px; }
+.w-manga-menu .w-pop-title:first-child { margin-top: 0; }
+.w-menu-item {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  column-gap: 6px;
+  text-align: left;
+  font: inherit;
+  font-size: 13.5px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 8px;
+  min-height: 36px;
+  cursor: pointer;
+  color: var(--w-ink);
+}
+.w-menu-item small { grid-column: 2; color: var(--w-muted); font-size: 11.5px; }
+.w-menu-item:hover, .w-menu-item:focus-visible { background: var(--w-accent); outline: none; }
+.w-menu-item.on { font-weight: 600; }
+.w-menu-check { color: var(--w-accent-ink); }
+/* Manga tab: one status line, never a dialog */
+.w-manga-status {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--w-muted);
+}
+.w-manga-status.pending { color: var(--w-ink); }
+.w-manga-status.pending::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e0b13a;
+  align-self: center;
+}
 .w-manga-head {
   display: flex;
   gap: 8px;
@@ -1607,6 +1640,13 @@ body.w-resizing-y * {
   height: 100%;
   display: block;
 }
+/* a background photo chosen with "Use as background": shown instead of the preset */
+.w-setting-photo { width: 100%; height: 100%; display: block; object-fit: cover; filter: grayscale(0.15); }
+.w-stage-art .w-setting-photo { filter: grayscale(1); }
+.w-setting-photo-use { margin: 4px 0; }
+.w-bg-toggle { align-self: flex-start; margin-top: 4px; }
+.w-bg-toggle.on { background: var(--w-accent); border-color: var(--w-accent-ink); font-weight: 600; }
+.w-string.bg { stroke-dasharray: 2 4; }
 .w-card select {
   font: inherit;
   font-size: 13px;
@@ -1989,6 +2029,8 @@ body.w-resizing-y * {
 }
 .w-art {
   width: min(520px, calc(100vw - 48px));
+  box-sizing: border-box;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -2021,7 +2063,34 @@ body.w-resizing-y * {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  border: 0;
+  margin: 0;
+  padding: 0;
 }
+.w-art-scopes legend { font-weight: 600; padding: 0; margin-bottom: 2px; }
+/* nothing left to draw: still focusable, so a tap or hover says why */
+.w-ai-art.done {
+  border-color: var(--w-line) !important;
+  color: var(--w-muted) !important;
+  font-weight: 500 !important;
+  cursor: default;
+}
+.w-art-summary { margin: 0; font-weight: 600; }
+/* What was sent to AI: the exact prompt and every attached image */
+.w-sent { width: min(640px, calc(100vw - 48px)); }
+.w-sent-block { border-top: 1px solid var(--w-soft-line); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.w-sent-block h3 { margin: 0; font-size: 14px; }
+.w-sent-block .w-hint { margin: 0; }
+.w-sent-refs { display: flex; gap: 10px; flex-wrap: wrap; }
+.w-sent-ref { margin: 0; width: 132px; display: flex; flex-direction: column; gap: 4px; }
+.w-sent-ref img { width: 132px; height: 88px; object-fit: cover; border: 1.5px solid var(--w-line); border-radius: 4px; background: #fff; }
+.w-sent-ref figcaption { font-size: 12px; font-weight: 600; }
+.w-sent-prompt { margin: 0; max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 12px; line-height: 1.45; background: #f6f6f8; border: 1px solid var(--w-soft-line); border-radius: 4px; padding: 8px; }
+.w-art-key { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.w-art-options { border-top: 1px solid var(--w-soft-line); padding-top: 8px; }
+.w-art-options > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.w-art-options[open] > summary { margin-bottom: 8px; }
+.w-art-options > * + * { margin-top: 10px; }
 .w-art-bar {
   height: 10px;
   border: 1.5px solid var(--w-line);
@@ -2034,6 +2103,7 @@ body.w-resizing-y * {
   background: var(--w-accent-mid);
   transition: width 0.3s;
 }
+@media (prefers-reduced-motion: reduce) { .w-art-bar i { transition: none; } }
 .w-art-progress small {
   color: var(--w-muted);
 }
@@ -2070,7 +2140,6 @@ body.w-resizing-y * {
   .topbar { height: auto; min-height: 50px; padding: 6px 8px; gap: 4px; flex-wrap: wrap; }
   .w-topbar .project-name { flex: 1; min-width: 100px; }
   .top-actions { gap: 2px; margin-left: auto; }
-  .w-build { font-size: 12px; padding: 7px 9px; }
   .w-action-group { margin-left: 2px; padding-left: 5px; gap: 2px; }
   .w-topbar .top-actions { width: 100%; justify-content: flex-end; }
   .w-topbar .top-actions > button { margin-right: auto; }
@@ -2224,42 +2293,6 @@ body.w-resizing-y * {
   border-radius: 3px;
   white-space: nowrap;
   pointer-events: none;
-}
-/* Stager E2: the scene's panels, live */
-.w-scene-panels {
-  border-top: 1px solid var(--w-soft-line);
-  padding: 6px 12px 8px;
-  background: var(--w-paper);
-}
-.w-scene-panels[hidden] {
-  display: none;
-}
-.w-scene-panels-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-.w-scene-panels-head .w-h4 {
-  margin: 0;
-}
-.w-scene-panels-head .w-btn {
-  margin-left: auto;
-}
-.w-scene-panels-list {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  min-height: 24px;
-}
-.w-scene-panel {
-  flex: none;
-  line-height: 0;
-}
-.w-scene-panel svg {
-  height: 72px;
-  width: auto;
-  border: 1px solid var(--w-soft-line);
 }
 /* Stager F: what a pinned note or image does for the panels */
 .w-pin-use {

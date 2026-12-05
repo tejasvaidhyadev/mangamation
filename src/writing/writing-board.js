@@ -10,7 +10,7 @@ import { activeNet, EXPRESSIONS, okUrl } from "../model.js";
 import { scenery } from "../art.js";
 import { readArtwork, addArtwork } from "../media.js";
 import { lookOf, palette, toneDefs, bust, setting as drawSetting } from "./manga-art.js";
-import { explainShots, SHOT_LABELS, settingReason, chapterBeats, nearer, renderScenePanels, CARD_USE, placeDetails } from "./manga-render.js";
+import { explainShots, SHOT_LABELS, settingReason, chapterBeats, nearer, CARD_USE, placeDetails } from "./manga-render.js";
 import {
   isMutual, netName, round1, sceneEnd, ensureBoard, addBoardNote, addBoardImage, writeActionIntoDraft,
   NOTE_COLORS, nodeLabel, pruneWriting, BOARD_CARDS, cardPos, dialogueRows, setDialogueRow, stagePlace, previousStage, carryOverPositions,
@@ -68,12 +68,9 @@ export function createBoard(w) {
     el("h3", {}, "No scene here yet"),
     el("p", {}, "Drag a range on the story timeline, or tap ", el("b", {}, "+ Scene"), ", to start a scene board."));
   const foot = el("div", { class: "w-net-foot w-board-foot" }, el("span", { class: "w-hint" }));
-  const panelsHead = el("div", { class: "w-scene-panels-head" });
-  const panelsList = el("div", { class: "w-scene-panels-list", role: "list" });
-  const panelsBox = el("section", { class: "w-scene-panels", "aria-label": "This scene's panels" }, panelsHead, panelsList);
   const root = el("section", { class: "w-board-pane", "aria-label": "Stager" },
     el("div", { class: "w-pane-head" }, el("div", { class: "w-ptabs", role: "tablist", "aria-label": "Left pane" }, tabNet, tabStage), title, badge, focusBtn, menuBtn),
-    tools, banner, area, panelsBox, empty, foot);
+    tools, banner, area, empty, foot);
 
   const cards = new Map();
   const scene = () => w.currentScene();
@@ -298,7 +295,15 @@ export function createBoard(w) {
       el("button", { type: "button", class: "w-btn w-small", onclick: () => { closePopover(); w.addDialogueLine(id); } }, `Add a line for ${q.name}`)));
     (pop.querySelector('[aria-pressed="true"]') || pop.querySelector("button"))?.focus();
   }
+  /** The scene's background photo (chosen with "Use as background"), or null. */
+  const backgroundPhoto = (s) => {
+    const img = s.backgroundImage && s.board?.images.find((i) => i.id === s.backgroundImage);
+    const a = img && api.project.assets?.[img.asset];
+    return a ? { img, data: a.data } : null;
+  };
   function settingArtHTML(s) {
+    const photo = backgroundPhoto(s);
+    if (photo) return `<img class="w-setting-photo" src="${photo.data}" alt="">`;
     const f = palette("bg" + s.id.replace(/\W/g, "").slice(-8));
     const kind = { village: "gate", forest: "forest", blank: "plain" }[s.background];
     const art = kind === "plain" ? `<rect width="200" height="110" fill="#fff"/>` : kind ? drawSetting(kind, 200, 110, f, s.id) : `<svg width="200" height="110" viewBox="0 0 800 480" preserveAspectRatio="xMidYMid slice"><g filter="url(#${f.id}-gray)">${scenery(s.background)}</g></svg>`;
@@ -314,7 +319,11 @@ export function createBoard(w) {
       inScene((sc) => { if (lock.checked) sc.settingLocked = true; else delete sc.settingLocked; }, lock.checked ? "Always use this setting" : "Let words pick the setting");
       if (scene()) use.textContent = settingUse(scene());
     });
-    return [el("div", { class: "w-setting-art", html: settingArtHTML(s) }), sel, use,
+    const photo = backgroundPhoto(s);
+    const photoLine = photo ? el("p", { class: "w-hint w-setting-photo-use" },
+      `Background photo: sent to OpenAI with this scene’s panels when drawn with AI. The built-in manga uses the ${s.background} drawing. `,
+      el("button", { type: "button", class: "w-scene-link", onclick: () => inScene((sc) => { delete sc.backgroundImage; }, "Stop using the background photo") }, "Stop using the photo")) : null;
+    return [el("div", { class: "w-setting-art" + (photo ? " photo" : ""), html: settingArtHTML(s), role: photo ? "img" : null, "aria-label": photo ? `Background photo: ${photo.img.caption || "uploaded image"}` : null }), photoLine, sel, use,
       el("label", { class: "w-check w-small-check" }, lock, " Always use this setting")];
   }
   /** What this scene's panels will really use as backdrop, and why (from the renderer). */
@@ -437,6 +446,10 @@ export function createBoard(w) {
     const use = isImage ? "persona" : CARD_USE[kind];
     const count = (fn) => sceneBeats(s).filter(fn).length;
     const panels = (n) => `${n} panel${n === 1 ? "" : "s"}`;
+    if (isImage && s.backgroundImage === item.id) {
+      const n = sceneBeats(s).length;
+      return n ? `Background photo: sent to OpenAI with this scene’s ${panels(n)} when drawn with AI` : "Background photo: this scene has no panels yet";
+    }
     if (use === "private") return "Private, not used in panels";
     if (use === "sfx") {
       if (!String(item.text || "").trim()) return "Write the sound to letter it in action panels";
@@ -496,7 +509,13 @@ export function createBoard(w) {
     const asset = api.project.assets?.[img.asset];
     const cap = el("input", { class: "w-card-caption", value: img.caption || "", maxlength: 300, placeholder: "Caption", "aria-label": "Image caption" });
     cap.addEventListener("change", () => inScene((s) => { const x = s.board?.images.find((q) => q.id === img.id); if (x) x.caption = cap.value.slice(0, 300); }, "Edit caption"));
-    return [asset ? el("img", { src: asset.data, alt: img.caption || "Reference image", draggable: "false" }) : el("p", { class: "w-hint" }, "Image missing"), cap, useLine(s, img, true)];
+    // the only way a photo becomes the setting sent to OpenAI: an explicit choice
+    const isBg = s.backgroundImage === img.id;
+    const bg = asset ? el("button", { type: "button", class: "w-btn w-small w-bg-toggle" + (isBg ? " on" : ""), "aria-pressed": String(isBg),
+      title: isBg ? "Stop sending this photo as the scene’s background" : "Send this photo to OpenAI as the place where this scene happens, redrawn as manga",
+      onclick: () => inScene((sc) => { if (sc.backgroundImage === img.id) delete sc.backgroundImage; else sc.backgroundImage = img.id; }, isBg ? "Stop using the background photo" : "Use as background") },
+      isBg ? "✓ Background photo" : "Use as background") : null;
+    return [asset ? el("img", { src: asset.data, alt: img.caption || "Reference image", draggable: "false" }) : el("p", { class: "w-hint" }, "Image missing"), cap, bg, useLine(s, img, true)];
   }
 
   function headActions(key, s) {
@@ -514,6 +533,7 @@ export function createBoard(w) {
       return [pinButton(key, img?.link),
         el("button", { type: "button", class: "w-x", "aria-label": "Remove image", onclick: () => inScene((sc) => {
           sc.board.images = sc.board.images.filter((q) => q.id !== id);
+          if (sc.backgroundImage === id) delete sc.backgroundImage;
           for (const q of [...sc.board.notes, ...sc.board.images]) if (q.link?.kind === "card" && q.link.id === key) q.link = null;
         }, "Remove image") }, "×")];
     }
@@ -534,13 +554,13 @@ export function createBoard(w) {
     const p = api.project;
     const k = spec.key;
     if (k === "cast") return JSON.stringify([s.cast, net.id, net.personaIds, net.relations.map((r) => [r.from, r.to, r.label]), s.cast.map((id) => { const q = p.personas.find((x) => x.id === id); return q && [q.name, q.hair, q.color, q.description]; })]);
-    if (k === "stage") { const prev = previousStage(p, s.id); return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name), s.expressions || null, s.background, !!st.showPrevious, prev && [prev.scene.title, prev.places]]); }
-    if (k === "background") return JSON.stringify([s.background, s.settingLocked === true, s.notes, s.draft]);
+    if (k === "stage") { const prev = previousStage(p, s.id); return JSON.stringify([s.cast, s.placements, s.cast.map((id) => p.personas.find((x) => x.id === id)?.name), s.expressions || null, s.background, s.backgroundImage || null, !!st.showPrevious, prev && [prev.scene.title, prev.places]]); }
+    if (k === "background") return JSON.stringify([s.background, s.settingLocked === true, s.notes, s.draft, s.backgroundImage || null, !!backgroundPhoto(s)]);
     if (k === "notes") return JSON.stringify([s.notes || "", p.personas.map((q) => q.name)]);
     if (k === "dialogue") return JSON.stringify([s.dialogue || "", !!st.dialogueAsText, st.newDialogue?.sceneId === s.id, s.cast, p.personas.map((q) => [q.id, q.name])]);
     if (k === "action") return s[k] || "";
     if (k.startsWith("note:")) { const { x, y, ...rest } = spec.item; return JSON.stringify([rest, pinUse(s, spec.item, false)]); }
-    return JSON.stringify([spec.item.asset, spec.item.caption, !!p.assets?.[spec.item.asset], spec.item.link || null, pinUse(s, spec.item, true)]);
+    return JSON.stringify([spec.item.asset, spec.item.caption, !!p.assets?.[spec.item.asset], spec.item.link || null, s.backgroundImage === spec.item.id, pinUse(s, spec.item, true)]);
   }
   function buildCard(spec, s, net) {
     const k = spec.key;
@@ -571,7 +591,6 @@ export function createBoard(w) {
     empty.hidden = !!s;
     scroll.hidden = !s;
     area.hidden = !s;
-    panelsBox.hidden = !s;
     tools.hidden = !s;
     title.hidden = badge.hidden = menuBtn.hidden = !s;
     if (!s) { cards.forEach((c) => c.remove()); cards.clear(); foot.firstChild.textContent = ""; return; }
@@ -620,7 +639,6 @@ export function createBoard(w) {
     board.classList.toggle("linking", !!st.linkFrom);
     drawSketch(s);
     requestAnimationFrame(drawLinks);
-    schedulePanels();
     renderDrawer();
   }
 
@@ -649,6 +667,15 @@ export function createBoard(w) {
         svg("path", { d: `M${a.x} ${a.y}Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 + sag} ${b.x} ${b.y}`, class: "w-string" }),
         svg("circle", { cx: a.x, cy: a.y, r: 5, class: "w-pinhead" }),
         svg("circle", { cx: b.x, cy: b.y, r: 5, class: "w-pinhead" }));
+    }
+    // the background photo hangs from the Setting card, like a pin
+    const bgCard = s.backgroundImage && cards.get("img:" + s.backgroundImage), setCard = cards.get("background");
+    const bgItem = s.backgroundImage && s.board.images.find((i) => i.id === s.backgroundImage);
+    if (bgCard && setCard && !(bgItem?.link?.kind === "card" && bgItem.link.id === "background")) {
+      const a = centerOf(bgCard), b = centerOf(setCard);
+      const sag = Math.min(80, Math.hypot(b.x - a.x, b.y - a.y) * 0.18);
+      links.append(svg("path", { d: `M${a.x} ${a.y}Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 + sag} ${b.x} ${b.y}`, class: "w-string bg" }),
+        svg("circle", { cx: a.x, cy: a.y, r: 5, class: "w-pinhead" }), svg("circle", { cx: b.x, cy: b.y, r: 5, class: "w-pinhead" }));
     }
     if (pinDrag?.moved) {
       // the string being pulled from a 📌 to the pointer
@@ -881,45 +908,6 @@ export function createBoard(w) {
     putOnBoard({ files, texts }, spotAt(e.clientX, e.clientY), "Drop on board");
   });
 
-  // ---------------------------------------------------------------- the scene's panels
-  // A strip of this scene's panels, drawn as the manga will draw them and redrawn
-  // a moment after each change. If drawing ever takes too long it waits for a tap.
-  const PANELS_SLOW_MS = 50;
-  let panelsTimer = 0, panelsKey = "";
-  const storyKey = (p, s) => s.id + JSON.stringify([p.scenes.map(({ board, strokes, ...rest }) => rest), p.personas, p.nets]);
-  function schedulePanels() {
-    clearTimeout(panelsTimer);
-    panelsTimer = setTimeout(drawPanels, panelsKey ? 300 : 0);
-  }
-  function drawPanels() {
-    const s = scene();
-    if (!s || !root.isConnected) return;
-    const live = !st.panelsSlow || st.panelPreview;
-    const toggle = st.panelsSlow
-      ? el("button", { type: "button", class: "w-btn w-small", "aria-pressed": String(!!st.panelPreview), onclick: () => { st.panelPreview = !st.panelPreview; panelsKey = ""; drawPanels(); } }, "Preview panels")
-      : null;
-    if (!live) {
-      panelsHead.replaceChildren(el("span", { class: "w-h4" }, "Panels"), el("span", { class: "w-hint" }, "Drawing this scene is slow here, so the preview waits for you."), ...(toggle ? [toggle] : []));
-      panelsList.replaceChildren();
-      panelsKey = "";
-      return;
-    }
-    const key = storyKey(api.project, s);
-    if (key === panelsKey) return;
-    const t0 = performance.now();
-    const panels = renderScenePanels(api.project, s.id);
-    panelsList.replaceChildren(...panels.map((x) => el("div", { class: "w-scene-panel", role: "listitem", title: x.label, html: x.svg })));
-    if (!panels.length) panelsList.appendChild(el("p", { class: "w-hint" }, "No panels yet: write in What happens, Dialogue or the draft."));
-    panelsHead.replaceChildren(el("span", { class: "w-h4" }, `Panels (${panels.length})`), el("span", { class: "w-hint" }, "as the manga will draw this scene"), ...(toggle ? [toggle] : []));
-    panelsKey = key;
-    if (performance.now() - t0 > PANELS_SLOW_MS && !st.panelsSlow) {
-      st.panelsSlow = true;
-      st.panelPreview = false;
-      panelsHead.replaceChildren(el("span", { class: "w-h4" }, `Panels (${panels.length})`), el("span", { class: "w-hint", role: "status" }, "Drawing is slow here: the preview now waits for you."),
-        el("button", { type: "button", class: "w-btn w-small", "aria-pressed": "false", onclick: () => { st.panelPreview = true; panelsKey = ""; drawPanels(); } }, "Preview panels"));
-    }
-  }
-
   // ---------------------------------------------------------------- sketch
   function drawSketch(s) {
     sketch.replaceChildren(...s.strokes.map((st2) => svg("polyline", { points: st2.map((pt) => pt.join(",")).join(" "), class: "w-stroke" })));
@@ -1021,5 +1009,5 @@ export function createBoard(w) {
   resize.observe(scroll);
   const onEscape = (e) => { if (e.key === "Escape" && st.linkFrom && root.isConnected) cancelPin(); };
   document.addEventListener("keydown", onEscape);
-  return { el: root, render, destroy: () => { resize.disconnect(); clearTimeout(panelsTimer); document.removeEventListener("keydown", onEscape); document.removeEventListener("paste", onPaste); } };
+  return { el: root, render, destroy: () => { resize.disconnect(); document.removeEventListener("keydown", onEscape); document.removeEventListener("paste", onPaste); } };
 }

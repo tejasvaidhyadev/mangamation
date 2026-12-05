@@ -854,9 +854,10 @@ function attachArtwork(project, beats, { art = true } = {}) {
     // AI artwork drawn for this panel in the Writing view
     const ai = art && scene?.mangaArt?.[b.key];
     if (ai && project.assets?.[ai]) { b.artwork = project.assets[ai].data; b.ai = true; continue; }
-    // Reuse artwork from an older project for the same passage.
+    // Reuse artwork from an older project for the same passage (not art drawn for
+    // text that has since changed: that stays with the old wording).
     const src = (b.source || b.text || "").trim();
-    const panel = src && scene?.panels.find((p) => p.artwork && (p.caption || "").trim() === src);
+    const panel = src && scene?.panels.find((p) => p.artwork && !p.artworkStale && (p.caption || "").trim() === src);
     if (panel && project.assets?.[panel.artwork]) b.artwork = project.assets[panel.artwork].data;
   }
   return beats;
@@ -1111,7 +1112,7 @@ export function artPlan(project, { rtl = true } = {}) {
         people.length ? `Characters (keep these designs exactly the same in every panel):\n${people.join("\n")}` : "",
         `Leave calm space near the top ${rtl ? "right" : "left"} for lettering.`,
       ].filter(Boolean).join("\n");
-      out.push({ key: b.key, sceneId: b.sceneId, main: b.cast[0] || null, cast: [...b.cast], size, prompt, hasArt: !!b.ai, label: `${project.scenes.find((x) => x.id === b.sceneId)?.title || ""} · ${b.kind === "ots" ? "over the shoulder" : b.kind}${names.length ? ` · ${list}` : ""}` });
+      out.push({ key: b.key, sceneId: b.sceneId, kind: b.kind, main: b.cast[0] || null, cast: [...b.cast], size, prompt, hasArt: !!b.ai, label: `${project.scenes.find((x) => x.id === b.sceneId)?.title || ""} · ${b.kind === "ots" ? "over the shoulder" : b.kind}${names.length ? ` · ${list}` : ""}` });
     }
   }
   return out;

@@ -1,13 +1,16 @@
 // AI artwork for the Writing view's manga: the panels are drawn by the image model
 // directly in the browser (your own OpenAI key), one at a
 // time. Each prompt carries the panel's shot, moment and setting and every
-// character's definition (with notes pinned to them on the scene's board); an image
-// pinned to the main character on the board, or else an earlier AI panel of them,
-// goes along as a reference so faces, hair and clothes stay the same. Lettering stays editable on top.
+// character's definition (with notes pinned to them on the scene's board). Images
+// go along in order: the scene's background photo (only one chosen with "Use as
+// background"), then the main character's design (an image pinned to them on the
+// board, or else an earlier AI panel of them). aiRequestFor() builds the request,
+// for drawing and for "What was sent to AI" alike. Lettering stays editable on top.
 
 import { el, modal, popover, closePopover } from "./writing-dom.js";
 import { readArtwork, addArtwork } from "../media.js";
-import { artPlan, referenceFor } from "./manga-render.js";
+import { artPlan } from "./manga-render.js";
+import { drawButton, drawQueue, drawSummary, aiRequestFor, serviceBody, photosIn } from "./manga-ai-plan.js";
 
 import { connectKey, imageStatus, generateImage } from "./writing-ai.js";
 
@@ -15,43 +18,56 @@ export function createArtTools(w) {
   const { api, st } = w;
   st.showArt ??= true;
   st.artQuality ??= "medium";
+  // what each panel's last request sent (prompt and images), for this session only:
+  // UI state, never saved in the project
+  st.aiSent ??= {};
   let status = null, statusError = "", run = null, dialog = null;
 
   const refresh = async () => {
     try { status = imageStatus(); statusError = ""; } catch (e) { status = null; statusError = e.message; }
   };
-  const plan = () => artPlan(api.project, { rtl: st.mangaRtl ?? true });
-  const sceneTitle = (id) => api.project.scenes.find((s) => s.id === id)?.title || "";
+  // the plan is worked out again only when the story or the art changes (the
+  // toolbar asks for it on every render)
+  let planCache = { key: "", plan: [] };
+  const plan = () => {
+    const p = api.project, rtl = st.mangaRtl ?? true;
+    const key = JSON.stringify([rtl, p.personas, p.nets, p.scenes.map(({ board, strokes, sync, ...rest }) => rest)]);
+    if (key !== planCache.key) planCache = { key, plan: artPlan(p, { rtl }) };
+    return planCache.plan;
+  };
 
-  /** The toolbar button: shows progress while panels are being drawn. */
+  /** The toolbar button: "✦ Draw with AI (n)", or progress while panels are being drawn. */
   function button() {
+    if (run)
+      return el("button", { type: "button", class: "w-btn w-small w-ai-art busy", title: "Drawing with AI: open to follow it or stop", onclick: () => open() },
+        `✦ Drawing ${Math.min(run.done + 1, run.total)}/${run.total}…`);
+    const b = drawButton(plan());
+    // aria-disabled, not disabled: it stays focusable and a tap says why
     return el("button", {
-      type: "button", class: "w-btn w-small w-ai-art" + (run ? " busy" : ""),
-      title: "Draw the panels with an image model (your OpenAI key, directly from this browser)",
-      onclick: () => open(),
-    }, run ? `✦ Drawing ${Math.min(run.done + 1, run.total)}/${run.total}…` : "✦ AI artwork");
+      type: "button", class: "w-btn w-small w-ai-art" + (b.disabled ? " done" : ""), title: b.title,
+      "aria-disabled": b.disabled ? "true" : null,
+      onclick: () => (b.disabled ? api.notify(b.title) : open()),
+    }, b.label);
   }
 
-  async function open() {
+  /** Open the sheet; `only` limits it to these panel keys (a tapped panel). */
+  async function open(only = null) {
     closePopover();
     await refresh();
     dialog?.close();
-    dialog = modal(el("div", { class: "w-art" }), { label: "AI artwork", onClose: () => { dialog = null; } });
+    dialog = modal(el("div", { class: "w-art" }), { label: "Draw with AI", onClose: () => { dialog = null; } });
+    dialog.only = only;
     paint();
   }
-  /** (Re)draw the dialog's content for the current state. */
+  /** (Re)draw the sheet's content for the current state. */
   function paint() {
     if (!dialog) return;
     const box = dialog.box.firstChild;
     const all = plan();
-    const missing = all.filter((x) => !x.hasArt);
     const scene = w.rightScene();
-    const inScene = all.filter((x) => x.sceneId === scene?.id);
-    const head = el("div", {}, el("h2", {}, "Draw the manga with AI"),
-      el("p", { class: "w-hint" }, "Each panel is drawn as a black-and-white manga image from its sentence, its shot and the characters’ definitions; your captions and balloons stay on top and stay editable. Without AI art, the built-in drawings are used."));
-    const show = el("input", { type: "checkbox", checked: st.showArt });
-    show.addEventListener("change", () => { st.showArt = show.checked; w.refresh(); });
-    const showRow = el("label", { class: "w-check" }, show, " Show AI artwork in the preview");
+    const only = dialog.only ? all.filter((x) => dialog.only.includes(x.key)) : null;
+    const head = el("h2", {}, "Draw with AI");
+    const close = (label = "Cancel") => el("button", { type: "button", class: "w-btn", onclick: () => dialog.close() }, label);
     if (run) {
       box.replaceChildren(head,
         el("div", { class: "w-art-progress", role: "status" },
@@ -64,47 +80,52 @@ export function createArtTools(w) {
       return;
     }
     if (!status) {
-      box.replaceChildren(head, el("p", { class: "w-error" }, statusError || "The image service is not available."), showRow,
-        el("div", { class: "w-row w-end" }, el("button", { type: "button", class: "w-btn", onclick: () => dialog.close() }, "Close")));
+      box.replaceChildren(head, el("p", { class: "w-error" }, statusError || "The image service is not available."),
+        el("div", { class: "w-row w-end" }, close("Close")));
       return;
     }
-    if (!status.configured) {
-      const key = el("input", { type: "password", placeholder: "sk-…", autocomplete: "off", spellcheck: "false", "aria-label": "OpenAI API key", minlength: 16, maxlength: 512 });
-      const err = el("p", { class: "w-error", hidden: true });
-      box.replaceChildren(head,
-        el("p", {}, "Use your own OpenAI key. This page can access it, but keeps it only in this tab’s memory, never in saved projects. Reload or use Forget key in OpenAI settings to clear it. Requests go directly to OpenAI and are billed to your account."),
-        el("div", { class: "w-row" }, key, el("button", { type: "button", class: "w-btn w-primary", onclick: async () => {
-          try { connectKey(key.value); key.value = ""; status = imageStatus(); w.refresh(); paint(); }
-          catch (e) { err.hidden = false; err.textContent = e.message; }
-        } }, "Use key")), err, showRow,
-        el("div", { class: "w-row w-end" }, el("button", { type: "button", class: "w-btn", onclick: () => dialog.close() }, "Close")));
-      requestAnimationFrame(() => key.focus());
-      return;
-    }
+    // the cost first, in one line; everything else has a default and waits under Options
+    const summary = el("p", { class: "w-art-summary", role: "status", "aria-live": "polite" });
     const model = el("select", { "aria-label": "Image model" }, ...(status.models || []).map((m) => el("option", { value: m.id, selected: m.id === st.artModel }, m.name)));
     const quality = el("select", { "aria-label": "Quality" }, ...["low", "medium", "high"].map((q) => el("option", { value: q, selected: q === st.artQuality }, q)));
-    const choice = (value, label, n, checked) => el("label", { class: "w-check" }, el("input", { type: "radio", name: "w-art-scope", value, checked, disabled: !n }), ` ${label} (${n})`);
-    const scopes = el("div", { class: "w-art-scopes" },
-      choice("missing", "Panels without AI art", missing.length, missing.length > 0),
-      scene ? choice("scene", `Only “${scene.title}”`, inScene.length, !missing.length && inScene.length > 0) : null,
-      choice("all", "Every panel again", all.length, false));
-    const count = () => ({ missing: missing.length, scene: inScene.length, all: all.length })[scopes.querySelector("input:checked")?.value] || 0;
-    const note = el("p", { class: "w-hint" });
-    const setNote = () => { note.textContent = `Sends each panel’s sentence, its characters’ definitions and, for consistent designs, an earlier panel of the same character to OpenAI. ${count()} image${count() === 1 ? "" : "s"} will be billed to your account; generation can take a few minutes.`; };
-    scopes.addEventListener("change", setNote);
-    setNote();
-    box.replaceChildren(head,
-      el("div", { class: "w-row" }, el("label", {}, "Model ", model), el("label", {}, "Quality ", quality)),
-      scopes, note, showRow,
-      el("div", { class: "w-row w-end" },
-        el("button", { type: "button", class: "w-btn", onclick: () => dialog.close() }, "Close"),
-        el("button", { type: "button", class: "w-btn w-primary", onclick: () => {
-          st.artModel = model.value;
-          st.artQuality = quality.value;
-          const scope = scopes.querySelector("input:checked")?.value;
-          const queue = scope === "all" ? all : scope === "scene" ? inScene : missing;
-          if (queue.length) start(queue.map((x) => x.key));
-        } }, "Draw")));
+    const counts = { missing: drawQueue(all).length, scene: drawQueue(all, "scene", scene?.id).length, all: all.length };
+    const choice = (value, label) => el("label", { class: "w-check" },
+      el("input", { type: "radio", name: "w-art-scope", value, checked: value === "missing", disabled: !counts[value] }), ` ${label} (${counts[value]})`);
+    const scopes = only ? null : el("fieldset", { class: "w-art-scopes" }, el("legend", {}, "Which panels"),
+      choice("missing", "Panels without AI art"),
+      scene ? choice("scene", `Redraw only “${scene.title}”`) : null,
+      choice("all", "Redraw every panel"));
+    const queue = () => only || drawQueue(all, scopes?.querySelector("input:checked")?.value || "missing", scene?.id);
+    let key = null;
+    const err = el("p", { class: "w-error", role: "alert", hidden: true });
+    if (!status.configured)
+      key = el("input", { type: "password", placeholder: "sk-…", autocomplete: "off", spellcheck: "false", "aria-label": "OpenAI API key", minlength: 16, maxlength: 512 });
+    const draw = el("button", { type: "button", class: "w-btn w-primary", onclick: () => {
+      try {
+        if (key) { connectKey(key.value); key.value = ""; status = imageStatus(); }
+      } catch (e) { err.hidden = false; err.textContent = e.message; key.focus(); return; }
+      st.artModel = model.value || st.artModel;
+      st.artQuality = quality.value;
+      const keys = queue().map((x) => x.key);
+      if (keys.length) start(keys);
+    } }, "Draw");
+    const update = () => {
+      const n = queue().length;
+      summary.textContent = drawSummary(n, quality.value, photosIn(api.project, queue()));
+      draw.disabled = !n;
+    };
+    scopes?.addEventListener("change", update);
+    quality.addEventListener("change", update);
+    update();
+    box.replaceChildren(head, summary,
+      el("p", { class: "w-hint" }, "Each panel’s sentence, its characters’ definitions, the scene’s background photo if you chose one, and, for consistent designs, an earlier panel of the same character are sent to OpenAI. Attached images add input cost. Your captions and balloons stay on top and stay editable; Undo removes a drawing. Tap a panel → What was sent to AI to see a request."),
+      key ? el("label", { class: "w-art-key" }, el("span", {}, "Your OpenAI key (kept in this tab’s memory only, never in projects)"), key) : null,
+      err,
+      el("details", { class: "w-art-options" }, el("summary", {}, "Options"),
+        el("div", { class: "w-row" }, el("label", {}, "Model ", model), el("label", {}, "Quality ", quality)),
+        scopes),
+      el("div", { class: "w-row w-end" }, close(), draw));
+    requestAnimationFrame(() => (key || draw).focus());
   }
 
   /** Draw the panels with these keys, one after another (the service takes one request at a time). */
@@ -124,11 +145,12 @@ export function createArtTools(w) {
       run.label = item.label;
       paint();
       w.refresh();
-      const request = { prompt: item.prompt, model: st.artModel || status?.models?.[0]?.id, size: item.size, quality: st.artQuality };
-      const ref = referenceFor(api.project, plan(), item);
-      if (ref) request.reference = ref;
+      const sent = aiRequestFor(api.project, plan(), item);
+      const request = serviceBody(sent, { model: st.artModel || status?.models?.[0]?.id, quality: st.artQuality });
+      const record = st.aiSent[key] = { time: Date.now(), model: request.model, size: request.size, quality: request.quality, prompt: sent.prompt, references: sent.references, outcome: "sending" };
       try {
         const result = await generateImage(request, abort.signal);
+        record.outcome = "drawn";
         const blob = await (await fetch(result.data)).blob();
         const asset = await readArtwork(new File([blob], `AI panel ${item.label}.webp`.slice(0, 180), { type: blob.type || "image/webp" }));
         if (abort.signal.aborted) break;
@@ -141,6 +163,7 @@ export function createArtTools(w) {
         }, null, "AI panel artwork");
         made++;
       } catch (e) {
+        record.outcome = abort.signal.aborted ? "stopped" : "not drawn: " + e.message;
         if (e.name === "AbortError" || abort.signal.aborted) break;
         run.error = e.message;
         paint();
@@ -157,7 +180,6 @@ export function createArtTools(w) {
     api.notify(stopped ? `Stopped. ${made} panel${made === 1 ? "" : "s"} drawn; the provider may still bill a request in progress.` : error && !made ? error : `${made} panel${made === 1 ? "" : "s"} drawn with AI. Tap a panel to redraw it or go back to the built-in drawing.`);
   }
   function stop() { run?.abort.abort(); }
-  /** An earlier AI panel showing this panel's main character, to keep the design. */
 
   /** A tap on a panel in the book: redraw it, or go back to the built-in drawing. */
   function panelMenu(key, x, y) {
@@ -169,15 +191,44 @@ export function createArtTools(w) {
       el("button", { type: "button", class: "w-btn w-small w-primary", disabled: !!run, onclick: async () => {
         closePopover();
         await refresh();
-        if (!status?.configured) { open(); return; }
+        if (!status?.configured) { open([key]); return; }
         start([key]);
       } }, has ? "✦ Redraw with AI" : "✦ Draw this panel with AI"),
       has ? el("button", { type: "button", class: "w-btn w-small", onclick: () => {
         closePopover();
         api.commit(() => { const s = api.project.scenes.find((q) => q.id === item.sceneId); if (s?.mangaArt) delete s.mangaArt[key]; }, null, "Use the built-in drawing");
       } }, "Use the built-in drawing") : null,
+      el("button", { type: "button", class: "w-btn w-small", onclick: () => { closePopover(); showSent(key); } }, "What was sent to AI"),
       el("p", { class: "w-hint" }, "Tap a caption or balloon to edit its words.")));
   }
 
-  return { button, open, panelMenu, isRunning: () => !!run, destroy() { stop(); dialog?.close(); } };
+  /**
+   * "What was sent to AI": this panel's last request (this session) and the one
+   * Draw would send now, each with its exact prompt and every attached image.
+   */
+  function showSent(key) {
+    const item = plan().find((i) => i.key === key);
+    if (!item) return;
+    const last = st.aiSent[key];
+    const next = aiRequestFor(api.project, plan(), item);
+    const model = st.artModel || status?.models?.[0]?.id || imageStatus().models?.[0]?.id || "";
+    const block = (title, r, meta) => el("section", { class: "w-sent-block", "aria-label": title },
+      el("h3", {}, title), el("p", { class: "w-hint" }, meta),
+      r.references.length
+        ? el("div", { class: "w-sent-refs", role: "list", "aria-label": "Attached images" }, ...r.references.map((x, i) =>
+          el("figure", { class: "w-sent-ref", role: "listitem" }, el("img", { src: x.data, alt: `Image ${i + 1}: ${x.label}` }), el("figcaption", {}, `Image ${i + 1} · ${x.label}`))))
+        : el("p", { class: "w-hint" }, "No images attached: the prompt alone."),
+      el("pre", { class: "w-sent-prompt", tabindex: "0", "aria-label": `${title}: the prompt` }, r.prompt));
+    const dlg = modal(el("div", { class: "w-art w-sent" },
+      el("h2", {}, "What was sent to AI"),
+      el("p", { class: "w-hint" }, item.label),
+      last ? block("Last request", last, `${new Date(last.time).toLocaleTimeString()} · ${last.model} · ${last.size} · ${last.quality} · ${last.outcome}`)
+        : el("p", { class: "w-hint" }, "Nothing has been sent for this panel in this session. Requests are kept until you reload, never in the project."),
+      block(last ? "Next request, if you draw it again" : "Next request, if you draw it", next, `${model} · ${next.size} · ${st.artQuality}`),
+      el("div", { class: "w-row w-end" }, el("button", { type: "button", class: "w-btn", onclick: () => dlg.close() }, "Close"))),
+    { label: "What was sent to AI" });
+    requestAnimationFrame(() => dlg.box.querySelector(".w-btn")?.focus());
+  }
+
+  return { button, open, panelMenu, showSent, hasAny: () => plan().some((x) => x.hasArt), isRunning: () => !!run, destroy() { stop(); dialog?.close(); } };
 }

@@ -10,7 +10,8 @@ Choose the story title and Open relationship example for a separate sample story
 3. Change the same relationship differently in both places. Sync asks which
    version to keep before applying anything; Cancel preserves your original edits.
 4. Select a scene in the timeline. Arrange its cards in the Stager.
-5. Build manga, inspect the preview, then Export manga pages for a portable copy.
+5. Open the Manga tab (it follows the draft as you write; the line at the top
+   says if anything still needs Sync), then Export manga pages for a portable copy.
 
 The single Sync button detects both directions. Graph tools stay above the
 canvas, and + Relation net / + Scene stay beside the timeline. Use Open scene in

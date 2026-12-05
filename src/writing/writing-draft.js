@@ -1,20 +1,22 @@
 // The chapter draft (Figure 1, right): every scene's text in story order, with
 // suggested sentences (teal, Accept / Reject) and author text that is not yet in
 // the graph (yellow), Notes for the current scene, and Update graph from text.
-// The Manga preview renders the chapter draft as manga pages.
+// The Manga tab draws the chapter draft as manga pages, always up to date: there is
+// no build step, and a status line says what Sync has not reconciled yet.
 
-import { el, icon, ICONS, caretOffset, setCaret } from "./writing-dom.js";
+import { el, icon, ICONS, caretOffset, setCaret, popover, closePopover } from "./writing-dom.js";
 import { activeNet } from "../model.js";
 import { renderPages, renderCover } from "./manga-render.js";
 import { createBook, attachEditor } from "./manga-book.js";
 import { dialogueLines, sentences } from "./writing-model.js";
+import { mangaStatus } from "./writing-sync.js";
 import { paragraphs, joinParagraphs, paragraphStatus, scenesByTime, sceneEnd, netName, round1 } from "./writing-model.js";
 
 export function createDraft(w) {
   const { api, st, act } = w;
   const tabs = el("div", { class: "w-tabs", role: "tablist", "aria-label": "Writing and manga" });
   const writingTab = el("button", { type: "button", role: "tab", class: "w-tab", onclick: () => act.setTab("writing") }, "Writing");
-  const mangaTab = el("button", { type: "button", role: "tab", class: "w-tab", onclick: () => act.setTab("manga") }, "Manga preview");
+  const mangaTab = el("button", { type: "button", role: "tab", class: "w-tab", onclick: () => act.setTab("manga") }, "Manga");
   tabs.append(writingTab, mangaTab);
   const title = el("h2", { class: "w-doc-title" });
   const list = el("div", { class: "w-draft", "aria-label": "Chapter draft" });
@@ -332,28 +334,37 @@ export function createDraft(w) {
     const p = api.project;
     const narrow = (root.clientWidth || 800) < 520;
     const layout = st.mangaLayout || (narrow ? "strip" : "book");
-    const rtl = st.mangaRtl ?? true;
     const seg = (label, on, onclick, title) => el("button", { type: "button", class: "w-seg" + (on ? " on" : ""), "aria-pressed": String(on), title, onclick }, label);
-    // one compact toolbar so the pages get the room
+    // one compact toolbar so the pages get the room: [Drawings | AI art] · ✦ Draw with AI · ⋯
+    // (⤢ Full screen stays in the book's own bar). Layout and reading order are
+    // set-once choices, so they wait in the ⋯ menu; Book or Scroll follows the
+    // width until one is picked there.
+    const anyArt = !!w.artHasAny?.();
+    const showArt = st.showArt ?? true;
+    const picture = (on) => { st.showArt = on; renderManga(); w.refreshReader(); };
     const head = el("div", { class: "w-manga-head", title: "Drawn from the draft: each sentence is a panel, words in quotes become speech balloons, the scene’s visual note picks shots. Tap any caption, balloon or title to change it; the draft changes with it." },
-      el("div", { class: "w-segs", role: "group", "aria-label": "Layout" },
-        seg("Book", layout === "book", () => { st.mangaLayout = "book"; renderManga(); }, "Facing pages with a cover, turned like a manga volume"),
-        seg("Scroll", layout === "strip", () => { st.mangaLayout = "strip"; renderManga(); }, "One panel per row, for phones")),
-      layout === "book" ? el("div", { class: "w-segs", role: "group", "aria-label": "Reading order" },
-        seg("R → L", rtl, () => { st.mangaRtl = true; renderManga(); w.refreshReader(); }, "Manga reading order: right to left"),
-        seg("L → R", !rtl, () => { st.mangaRtl = false; renderManga(); w.refreshReader(); }, "Western reading order")) : null,
+      anyArt ? el("div", { class: "w-segs", role: "group", "aria-label": "Pictures" },
+        seg("Drawings", !showArt, () => picture(false), "Show the built-in drawings"),
+        seg("AI art", showArt, () => picture(true), "Show the panels drawn with AI (the others keep their drawings)")) : null,
       el("span", { class: "w-tab-spacer" }),
-      w.artButton ? w.artButton() : null);
+      w.artButton ? w.artButton() : null,
+      el("button", { type: "button", class: "w-btn w-small w-manga-more", "aria-haspopup": "menu", "aria-label": "Layout and reading order", title: "Layout and reading order",
+        onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); mangaMenu(r.left + r.width / 2, r.bottom); } }, "⋯"));
+    // what the pages may not show yet: a line, never a dialog; Sync opens the review
+    const status = mangaStatus(p);
+    const statusLine = el("p", { class: "w-manga-status" + (status.pending ? " pending" : ""), role: "status", "aria-live": "polite" },
+      el("span", {}, status.pending ? status.text : "✓ " + status.text),
+      status.pending ? el("button", { type: "button", class: "w-scene-link", title: "Review the changes in writing and relationships together", onclick: () => act.sync() }, "Sync") : null);
     const data = mangaData();
     if (data.error || !data.pages.length) {
       paneBook?.destroy();
       paneBook = null;
-      mangaPane.replaceChildren(head, el("p", { class: "w-hint" }, data.error ? `The manga could not be drawn (${data.error}).` : "Write a scene first: the manga is drawn from the draft."));
+      mangaPane.replaceChildren(statusLine, head, el("p", { class: "w-hint" }, data.error ? `The manga could not be drawn (${data.error}).` : "Write a scene first: the manga is drawn from the draft."));
       return;
     }
     if (layout === "book") {
       if (!paneBook) paneBook = createBook({ getPages, rtl: () => st.mangaRtl ?? true, state: st.book, mode: "pane", editInfo, onSave, onExpand: openReader, onTurn, onPanel });
-      mangaPane.replaceChildren(head, paneBook.el);
+      mangaPane.replaceChildren(statusLine, head, paneBook.el);
       paneBook.render();
     } else {
       paneBook?.destroy();
@@ -368,8 +379,40 @@ export function createDraft(w) {
         const panel = e.target.closest?.("[data-beat]");
         if (panel && !e.target.closest(".w-medit")) onPanel(panel.dataset.beat, e.clientX, e.clientY);
       });
-      mangaPane.replaceChildren(head, strip);
+      mangaPane.replaceChildren(statusLine, head, strip);
     }
+  }
+  /** The ⋯ menu: Book or Scroll (or by width), and reading order. Arrow keys move, Esc closes. */
+  function mangaMenu(x, y) {
+    const narrow = (root.clientWidth || 800) < 520;
+    const rtl = st.mangaRtl ?? true;
+    const choose = (fn) => () => {
+      fn();
+      closePopover();
+      renderManga();
+      w.refreshReader();
+      mangaPane.querySelector(".w-manga-more")?.focus();
+    };
+    const item = (label, on, fn, note) => el("button", { type: "button", role: "menuitemradio", "aria-checked": String(on), class: "w-menu-item" + (on ? " on" : ""), onclick: choose(fn) },
+      el("span", { class: "w-menu-check", "aria-hidden": "true" }, on ? "✓" : ""), label, note ? el("small", {}, note) : null);
+    const menu = el("div", { class: "w-manga-menu", role: "menu", "aria-label": "Layout and reading order" },
+      el("div", { class: "w-pop-title", role: "presentation" }, "Layout"),
+      item("By width", !st.mangaLayout, () => { st.mangaLayout = null; }, narrow ? "Scroll here" : "Book here"),
+      item("Book", st.mangaLayout === "book", () => { st.mangaLayout = "book"; }, "Facing pages, turned like a volume"),
+      item("Scroll", st.mangaLayout === "strip", () => { st.mangaLayout = "strip"; }, "One panel per row, for phones"),
+      el("div", { class: "w-pop-title", role: "presentation" }, "Reading order"),
+      item("Right to left", rtl, () => { st.mangaRtl = true; }, "Manga order"),
+      item("Left to right", !rtl, () => { st.mangaRtl = false; }, "Western order"));
+    menu.addEventListener("keydown", (e) => {
+      const items = [...menu.querySelectorAll("[role=menuitemradio]")];
+      const i = items.indexOf(document.activeElement);
+      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      items[(to + items.length) % items.length].focus();
+    });
+    popover(x, y, menu, { onClose: () => { if (!mangaPane.contains(document.activeElement)) mangaPane.querySelector(".w-manga-more")?.focus(); } });
+    (menu.querySelector("[aria-checked=true]") || menu.querySelector("button"))?.focus();
   }
   const resize = new ResizeObserver(() => { if (st.tab === "manga" && paneBook && !paneBook.isEditing()) paneBook.render(); });
   resize.observe(mangaPane);

@@ -5,7 +5,6 @@
 
 import { el, icon, ICONS, popover, closePopover, modal } from "./writing-dom.js";
 import { activeNet, netAt, setRelation, reconcileScenes } from "../model.js";
-import { refreshPanels } from "../sync.js";
 import {
   ensureWriting, graphChanges, acceptSuggestion, rejectSuggestion, regenerateText,
   unsyncedParagraphs, paragraphs, isMutual, proposalSummary, confirmProposal, discardProposal,
@@ -57,6 +56,7 @@ export function mountWriting(root, api) {
   // ---------------------------------------------------------------- layout
   const art = createArtTools(w);
   w.artButton = art.button;
+  w.artHasAny = art.hasAny;
   w.panelMenu = art.panelMenu;
   const netView = createNetView(w);
   const board = createBoard(w);
@@ -564,33 +564,6 @@ export function mountWriting(root, api) {
     else if (data.edit === "line") api.notify(text ? "Updated the scene’s dialogue." : "Removed the line from the scene’s dialogue.");
   };
 
-  // ---------------------------------------------------------------- build manga
-  act.buildManga = () => {
-    const p = api.project;
-    const unsynced = unsyncedParagraphs(p).length;
-    const changes = graphChanges(p).length;
-    const pending = (p.writing?.suggestions?.length || 0) + (p.writing?.proposal ? 1 : 0);
-    const build = () => {
-      api.commit(() => { for (const s of api.project.scenes) refreshPanels(api.project, s); }, null, "Build manga");
-      st.tab = "manga";
-      showPane("writing");
-      refresh();
-
-    };
-    if (!unsynced && !changes && !pending) { build(); return; }
-    const parts = [
-      unsynced && `${unsynced} paragraph${unsynced > 1 ? "s are" : " is"} not yet in the graph`,
-      changes && `${changes} graph edit${changes > 1 ? "s are" : " is"} not yet in the draft`,
-      pending && `${pending} suggestion${pending > 1 ? "s are" : " is"} waiting for you`,
-    ].filter(Boolean);
-    const dlg = modal(el("div", { class: "w-confirm" },
-      el("h2", {}, "Build manga now?"),
-      el("p", {}, `${parts.join("; ")}. Panels are built from the current draft and nets, so they may not match.`),
-      el("div", { class: "w-row w-end" },
-        el("button", { type: "button", class: "w-btn", onclick: () => dlg.close() }, "Review first"),
-        el("button", { type: "button", class: "w-btn w-primary", onclick: () => { dlg.close(); build(); } }, "Build anyway"))), { label: "Build manga" });
-  };
-
   // ---------------------------------------------------------------- menus
   function aiMenu(x, y) {
     const key = el("input", { type: "password", placeholder: "sk-…", autocomplete: "off", spellcheck: "false", maxlength: 512, "aria-label": "OpenAI API key" });
@@ -622,7 +595,7 @@ export function mountWriting(root, api) {
       el("div", { class: "w-pop-title" }, "Writing and relationships"),
       el("p", { class: "w-hint" }, "Edit the writing, the graph, or both, then press Sync. Review the combined update and choose Apply sync."),
       el("p", { class: "w-hint" }, "If both sides changed the same relationship differently, choose which version to keep. Cancel keeps your edits; Undo restores both sides after applying."),
-      el("p", { class: "w-hint" }, "Select a scene on the timeline to arrange it in the Stager. Build manga uses the current draft, cast and visual notes."),
+      el("p", { class: "w-hint" }, "Select a scene on the timeline to arrange it in the Stager. The Manga tab draws the chapter from the current draft, cast and visual notes as you write; ✦ Draw with AI is the only step that generates anything."),
       el("p", { class: "w-hint" }, "Your projects save in this browser. Use Export to keep a portable backup."),
     ));
   }
@@ -669,7 +642,6 @@ export function mountWriting(root, api) {
   refresh();
   return {
     update() { pruneQuietly(); refresh(); },
-    buildManga: () => act.buildManga(),
     focusScene: (id) => w.selectScene(id),
     destroy() { destroyed = true; unsubscribeAI(); syncDialog?.close(); document.removeEventListener("keydown", onKey); document.removeEventListener("keydown", onFocusEsc, true); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },
   };

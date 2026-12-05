@@ -45,7 +45,7 @@ export function renderHeader(p, u) {
     <div class="top-actions">
       ${button("library", "Projects", "", "small", 'title="Open your saved projects"')}
       <div class="w-action-group w-history" role="group" aria-label="Edit history">${button("undo", "", "undo", "icon-button", (!u.canUndo ? "disabled " : "") + 'aria-label="Undo" title="Undo (⌘/Ctrl Z)"')}${button("redo", "", "redo", "icon-button", 'aria-label="Redo" title="Redo (⌘/Ctrl Shift Z)" ' + (!u.canRedo ? "disabled" : ""))}</div>
-      <div class="w-action-group" role="group" aria-label="Output">${button("export", "Export", "download", "small", 'title="Download a project, manga or written draft"')}${button("build-manga", "Build manga", "", "w-build")}</div>
+      <div class="w-action-group" role="group" aria-label="Output">${button("export", "Export", "download", "small", 'title="Download a project, manga or written draft"')}</div>
     </div>
   </header>`;
 }

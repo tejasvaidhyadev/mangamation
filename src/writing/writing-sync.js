@@ -40,7 +40,25 @@ export function syncPending(p) {
     writing: { ...p.writing, suggestions: [], netBase: { ...p.writing?.netBase } } };
   const graph = graphChanges(probe).length;
   const writing = probe.scenes.filter(s => s.draft !== s.sync?.draft).length;
-  return { graph, writing, count: graph + writing };
+  // paragraphs of the draft the graph has not read yet (graphChanges filled in
+  // the probe's missing baselines, as Sync would)
+  const paragraphs = unsyncedParagraphs(probe).length;
+  return { graph, writing, paragraphs, count: graph + writing };
+}
+
+/**
+ * The Manga tab's status line, from syncPending (the project is not changed).
+ * { pending, text, parts }: text is "Up to date with your draft" when nothing is
+ * pending, otherwise the parts joined with " · ".
+ */
+export function mangaStatus(p) {
+  const n = syncPending(p);
+  const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  const parts = [];
+  if (n.paragraphs) parts.push(`${plural(n.paragraphs, "paragraph isn’t", "paragraphs aren’t")} in the graph yet`);
+  else if (n.writing) parts.push(`${plural(n.writing, "scene’s edits aren’t", "scenes’ edits aren’t")} in the graph yet`);
+  if (n.graph) parts.push(`${plural(n.graph, "graph change isn’t", "graph changes aren’t")} in the draft`);
+  return { pending: parts.length > 0, parts, text: parts.length ? parts.join(" · ") : "Up to date with your draft" };
 }
 
 export async function prepareSync(project, { infer, suggest } = {}) {

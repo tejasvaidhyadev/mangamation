@@ -7,12 +7,13 @@ import {
   orderedScenes,
   exportDraft,
 } from "./model.js";
-import { initializeSync } from "./sync.js";
+import { initializeSync, refreshChangedPanels } from "./sync.js";
 import { esc } from "./art.js";
 import { renderHeader, button, field } from "./app-ui.js";
 import { ProjectLibrary } from "./library.js";
 import { mountWriting } from "./writing/writing-view.js";
 import { mangaHTML } from "./writing/manga-export.js";
+import testStory from "../docs/test-stories/test-story.mangamation.json";
 import morphdom from "morphdom";
 
 const library = new ProjectLibrary();
@@ -200,6 +201,8 @@ const writingApi = {
 };
 function record(before) {
   initializeSync(project);
+  // the manga has no build step: panels follow the story inside the same undo step
+  refreshChangedPanels(before, project);
   history.push(before);
   if (history.length > 30) history.shift();
   if (project.readingOrder)
@@ -305,7 +308,7 @@ function download(filename, content, type) {
 function projectModal() {
   openModal(
     "Your story",
-    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("example", "Open example", "book", "secondary")}${button("figure-example", "Open relationship example", "book", "secondary")}</div>`,
+    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("example", "Open example", "book", "secondary")}${button("figure-example", "Open relationship example", "book", "secondary")}${button("test-story", "Open test story", "book", "secondary", 'title="A six-scene story that uses every shot, sound effects, four relation nets and a background photo slot"')}</div>`,
     (f) =>
       saveModal(() => {
         project.title = f.get("title");
@@ -366,7 +369,8 @@ const actions = {
     ),
   example: () => createStory(exampleProject()),
   "figure-example": () => createStory(figureOneProject()),
-  "build-manga": () => writingView?.buildManga(),
+  // the full test story (docs/test-stories), bundled into the app so it opens offline
+  "test-story": () => createStory(validateProject(copy(testStory), { restoreSuggestions: true })),
   library: () => libraryModal(),
   archived: () => libraryModal(true),
   "open-project": async (el) => {

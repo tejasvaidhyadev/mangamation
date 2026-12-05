@@ -50,7 +50,7 @@ This is an optional way to serve the same built HTML file. It is useful if your 
 
 1. Click **Add OpenAI key**, beside **Sync**.
 2. Paste your own API key and click **Use key**.
-3. Use **Sync** for AI-assisted writing and relationship updates, or **AI artwork** in the manga preview to draw panels.
+3. Use **Sync** for AI-assisted writing and relationship updates, or **✦ Draw with AI** in the Manga tab to draw panels.
 
 The same key works for both features. You need an OpenAI API account with billing and access to the models used by the app. OpenAI checks the key on the first request; clicking **Use key** does not validate it or generate anything.
 
@@ -64,7 +64,7 @@ Without a key, Sync uses simple rules for explicit character names and relations
 2. Edit the writing or a relationship in the graph.
 3. Click **Sync**, review the proposed changes, then click **Apply sync**. If both sides disagree, choose which version to keep. **Undo** restores the previous state.
 4. Select a scene on the timeline to arrange its cast, dialogue, and visual notes in the **Stager**.
-5. Click **Build manga** to see the preview. AI artwork is optional.
+5. Open the **Manga** tab. It is drawn from your draft as you write, so there is nothing to build; a line at the top says if Sync has anything left to reconcile. AI artwork is optional.
 
 ## Save, back up, and move stories
 

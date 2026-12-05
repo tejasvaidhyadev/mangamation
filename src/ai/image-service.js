@@ -4,6 +4,10 @@ export const IMAGE_MODELS = [
   { id: "gpt-image-2.5-flare", name: "GPT Image 2.5 · Flare" },
   { id: "gpt-image-2.5-sunburst", name: "GPT Image 2.5 · Sunburst" },
 ];
+/** The most reference images one request may carry (the API takes up to 16). */
+export const MAX_REFERENCES = 4;
+const IMAGE_DATA = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+const okImage = (v) => typeof v === "string" && v.length <= 4_000_000 && IMAGE_DATA.test(v);
 export class ImageError extends Error {
   constructor(message, status = 400) {
     super(message);
@@ -19,6 +23,7 @@ export function validateImageRequest(body) {
     size = "1536x1024",
     quality = "medium",
     reference,
+    references,
   } = body;
   if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 8000)
     throw new ImageError("Enter a prompt between 1 and 8,000 characters.");
@@ -28,18 +33,27 @@ export function validateImageRequest(body) {
     throw new ImageError("Choose a supported image size.");
   if (!["low", "medium", "high"].includes(quality))
     throw new ImageError("Choose a supported image quality.");
-  if (
-    reference !== undefined &&
-    (typeof reference !== "string" ||
-      reference.length > 4_000_000 ||
-      !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(
-        reference,
-      ))
-  )
+  if (reference !== undefined && !okImage(reference))
     throw new ImageError(
       "The reference must be a PNG, JPEG, or WebP image under 3 MB.",
     );
-  return { prompt: prompt.trim(), model, size, quality, reference };
+  // several reference images (a background photo, a character's design), in order
+  if (references !== undefined) {
+    if (reference !== undefined)
+      throw new ImageError("Send either one reference or a list of references.");
+    if (
+      !Array.isArray(references) ||
+      !references.length ||
+      references.length > MAX_REFERENCES ||
+      !references.every(okImage)
+    )
+      throw new ImageError(
+        `References must be 1 to ${MAX_REFERENCES} PNG, JPEG, or WebP images, each under 3 MB.`,
+      );
+  }
+  const out = { prompt: prompt.trim(), model, size, quality, reference };
+  if (references !== undefined) out.references = [...references];
+  return out;
 }
 export function createImageService({
   clientFactory = (key) =>
@@ -94,23 +108,31 @@ export function createImageService({
         throw new ImageError("Image request cancelled.", 499);
       busy = true;
       try {
-        const { reference, ...params } = request;
+        const { reference, references, ...params } = request;
         Object.assign(params, { n: 1, output_format: "webp" });
-        const result = reference
+        const file = (data, name) =>
+          toFile(
+            Uint8Array.from(atob(data.split(",")[1]), (c) => c.charCodeAt(0)),
+            name + "." + data.split(";")[0].split("/")[1],
+            { type: data.split(";")[0].slice(5) },
+          );
+        // one reference: a single file, as before; several: a list, in order
+        const result = references
           ? await client.images.edit(
               {
                 ...params,
-                image: await toFile(
-                  Uint8Array.from(atob(reference.split(",")[1]), (c) =>
-                    c.charCodeAt(0),
-                  ),
-                  "reference." + reference.split(";")[0].split("/")[1],
-                  { type: reference.split(";")[0].slice(5) },
+                image: await Promise.all(
+                  references.map((data, i) => file(data, `reference-${i + 1}`)),
                 ),
               },
               { signal },
             )
-          : await client.images.generate(params, { signal });
+          : reference
+            ? await client.images.edit(
+                { ...params, image: await file(reference, "reference") },
+                { signal },
+              )
+            : await client.images.generate(params, { signal });
         const data = result.data?.[0]?.b64_json;
         if (
           typeof data !== "string" ||

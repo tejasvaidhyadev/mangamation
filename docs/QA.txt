@@ -193,3 +193,81 @@ Not tested: npm run dev (the built file was used instead; same code), a real
 tablet or pen, a screen reader, the phone layout, the system clipboard (paste
 was dispatched as a paste event), and files dragged from the desktop (drops
 were dispatched as drop events with real image files).
+
+MANGA FLOW — 2026-12-04 (branch feature/manga-flow, from main 9589e3f)
+One path from text to manga: no Build manga, one ✦ Draw with AI, a simpler
+toolbar. Project format unchanged.
+- npm run check, npm test (130 pass, 13 new in tests/manga-flow.test.mjs) and
+  npm run build after each commit; the build is 716 KiB, standalone.
+- Tests: a draft edit is lettered in renderPages with no build step; an edit
+  refreshes only the changed scene's panels, in the same step (the undo snapshot
+  keeps the old ones; a second pass changes nothing); an old project that is only
+  opened keeps its stored panels; new scenes get panels; the status line counts
+  2 new paragraphs and the graph change, and the project is byte-for-byte the
+  same after computing them; a deletion-only edit reads as "1 scene's edits";
+  old-project art is not drawn on a sentence that replaced its text; the button
+  counts n missing / "Drawn with AI" when none; editing a drawn panel's sentence
+  counts it again, only in that scene, and the drawing survives removeUnused-
+  Artwork; the default scope is exactly the panels without art; the estimate
+  (under a minute, about 8 min for 12 at medium); old AI art still shows after
+  opening and after an unrelated edit; the Drawings | AI art switch.
+- No test calls OpenAI.
+
+Browser checks (headless Chrome on the built file at 1400x950 and 390x844, the
+built-in Figure 1 story; console errors: none):
+- Header: Projects / Export; no Build manga. Tabs: Writing | Manga.
+- Manga: "✓ Up to date with your draft", toolbar ✦ Draw with AI (4) · ⋯, Book by
+  width, ⤢ Full screen in the book bar. Typing a sentence into the draft: the
+  status reads "1 paragraph isn't in the graph yet · Sync", the button (5), and
+  in Scroll the new words are lettered. One Undo: back to (4) and up to date.
+  The Sync link opens the Sync review.
+- ⋯ opens a menu with focus on the checked item; ArrowDown twice + Enter picks
+  Scroll and focus returns to ⋯; Esc closes it; By width returns to Book.
+- With no key the sheet reads "Draw 4 panels · billed to your OpenAI account ·
+  about 3 min", focus in the key field, Options collapsed; Options lists Model,
+  Quality and the three scopes (4 / 3 / 4). At 390px the sheet fits.
+Not tested: npm run dev (the built file was used; same code), a live drawing run
+and the Drawings | AI art switch and "Drawn with AI" state in the browser (they
+need AI art in the project; covered by unit tests), a screen reader, real touch.
+
+TEST STORY AND BACKGROUND PHOTO — 2026-12-04 (branch feature/test-story, from feature/manga-flow)
+- npm run check, npm test (143 pass: 8 in background-photo.test.mjs, 5 in
+  test-story.test.mjs) and npm run build (747 KiB, standalone) after each commit.
+- Tests (a mocked OpenAI client; a tiny PNG generated with scripts/png.mjs; no
+  test calls OpenAI): backgroundImage validation (kept when it names a board
+  image; dropped when dangling, not a string or without a board); old projects
+  unchanged. A panel of a scene with a photo sends images.edit whose first image
+  is the photo byte for byte, and the prompt line; every panel of the scene gets
+  it, close-ups and hands with the "soft and out of focus" line; a scene without
+  one sends no photo (images.generate when no design either), and a photo only
+  pinned to the Setting card is never sent; photo + design go as two images,
+  photo first, labelled; old projects' requests are identical byte for byte
+  (JSON body, validated request, method, file name and bytes) on Figure 1 and on
+  Figure 1 with a pinned design, an AI panel and an image pinned to Setting; the
+  service rejects 0 or 5 references, a GIF, or reference + references; the Draw
+  sheet line with photos. Test story: the file matches the script; validates;
+  7 pages (6–10), strip and cover render; Up to date; every shot kind, shadow,
+  silhouette reveal, 4 sound effects, sad and shock faces, an expression
+  override, all six backdrops including indoors; nets Strangers → Allies →
+  Betrays → Friends; the station's photo goes with its 4 panels only.
+
+Browser checks (headless Chrome on the built file, 1400x1000; console errors: none):
+- Figure 1, Village encounter: a pasted PNG card shows "Use as background"; a tap
+  makes it "✓ Background photo" (aria-pressed), the card reads "Background photo:
+  sent to OpenAI with this scene's 3 panels…", the Setting card and the stage
+  show the photo, a dotted string ties it to Setting. Enter on the focused
+  button turns it off and on. × on the card clears it; one Undo brings back the
+  card and the choice.
+- Panel tap menu → What was sent to AI: "Nothing has been sent…", Next request
+  with "Image 1 · Background photo" and the prompt line. The Draw sheet reads
+  "Draw 4 panels · includes 1 background photo · billed to your OpenAI account".
+- With window.fetch replaced in the page (nothing left the machine) and a dummy
+  key typed into the sheet, drawing one panel sent POST /v1/images/edits with
+  prompt, model, size, quality and image[] = the board photo (576 bytes WebP,
+  the same as on the board); the panel was drawn, and What was sent to AI then
+  showed the Last request (drawn) with its labelled thumbnail.
+- Story title → Open test story: The Night Train Letter, six scenes, Manga "✓ Up
+  to date with your draft", ✦ Draw with AI (26), 7 pages; the station's Setting
+  card shows the placeholder photo and its card says 4 panels.
+Not tested: a live OpenAI request (no key was used), a real photo from a camera,
+npm run dev, a screen reader, real touch.
