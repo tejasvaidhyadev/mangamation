@@ -193,3 +193,39 @@ Not tested: npm run dev (the built file was used instead; same code), a real
 tablet or pen, a screen reader, the phone layout, the system clipboard (paste
 was dispatched as a paste event), and files dragged from the desktop (drops
 were dispatched as drop events with real image files).
+
+MANGA FLOW — 2026-12-04 (branch feature/manga-flow, from main 9589e3f)
+One path from text to manga: no Build manga, one ✦ Draw with AI, a simpler
+toolbar. Project format unchanged.
+- npm run check, npm test (130 pass, 13 new in tests/manga-flow.test.mjs) and
+  npm run build after each commit; the build is 716 KiB, standalone.
+- Tests: a draft edit is lettered in renderPages with no build step; an edit
+  refreshes only the changed scene's panels, in the same step (the undo snapshot
+  keeps the old ones; a second pass changes nothing); an old project that is only
+  opened keeps its stored panels; new scenes get panels; the status line counts
+  2 new paragraphs and the graph change, and the project is byte-for-byte the
+  same after computing them; a deletion-only edit reads as "1 scene's edits";
+  old-project art is not drawn on a sentence that replaced its text; the button
+  counts n missing / "Drawn with AI" when none; editing a drawn panel's sentence
+  counts it again, only in that scene, and the drawing survives removeUnused-
+  Artwork; the default scope is exactly the panels without art; the estimate
+  (under a minute, about 8 min for 12 at medium); old AI art still shows after
+  opening and after an unrelated edit; the Drawings | AI art switch.
+- No test calls OpenAI.
+
+Browser checks (headless Chrome on the built file at 1400x950 and 390x844, the
+built-in Figure 1 story; console errors: none):
+- Header: Projects / Export; no Build manga. Tabs: Writing | Manga.
+- Manga: "✓ Up to date with your draft", toolbar ✦ Draw with AI (4) · ⋯, Book by
+  width, ⤢ Full screen in the book bar. Typing a sentence into the draft: the
+  status reads "1 paragraph isn't in the graph yet · Sync", the button (5), and
+  in Scroll the new words are lettered. One Undo: back to (4) and up to date.
+  The Sync link opens the Sync review.
+- ⋯ opens a menu with focus on the checked item; ArrowDown twice + Enter picks
+  Scroll and focus returns to ⋯; Esc closes it; By width returns to Book.
+- With no key the sheet reads "Draw 4 panels · billed to your OpenAI account ·
+  about 3 min", focus in the key field, Options collapsed; Options lists Model,
+  Quality and the three scopes (4 / 3 / 4). At 390px the sheet fits.
+Not tested: npm run dev (the built file was used; same code), a live drawing run
+and the Drawings | AI art switch and "Drawn with AI" state in the browser (they
+need AI art in the project; covered by unit tests), a screen reader, real touch.

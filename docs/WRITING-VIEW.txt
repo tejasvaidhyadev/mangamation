@@ -178,7 +178,11 @@ Manga            Always up to date: there is no build step. Every edit that chan
                  scene's story refreshes that scene's panels in the same undo step
                  (sync.js refreshChangedPanels, from app.js record). A status line
                  at the top says "Up to date with your draft" or what Sync has not
-                 reconciled yet, with a Sync link to the usual review.
+                 reconciled yet, with a Sync link to the usual review. The toolbar
+                 is [Drawings | AI art] · ✦ Draw with AI (n) · ⋯: the switch shows
+                 once a panel has AI art; ⋯ holds Book / Scroll / By width (the
+                 default: Scroll below 520px) and the reading order. ⤢ Full screen
+                 stays in the book's own bar under the pages.
                  src/writing/manga-render.js + manga-art.js draw the chapter as manga:
                  one panel per sentence (a line of speech can share the panel of the
                  sentence before it); people are drawn in the three-quarter view manga
@@ -223,9 +227,16 @@ Manga book       src/writing/manga-book.js: Book shows a cover (title, chapter, 
                  there is no room for two. "Full screen" opens the book on a dark
                  reading table where a double-tap, a pinch or Ctrl+wheel zooms and a
                  drag looks around. Scroll is a one-panel-per-row strip for phones.
-AI artwork       src/writing/manga-ai-art.js: "✦ AI artwork" draws the panels with the
-                 local server's image model (/api/images/generate, the same service
-                 and OpenAI key as the Studio), one at a time with progress and Stop.
+Draw with AI     src/writing/manga-ai-art.js + manga-ai-plan.js: "✦ Draw with AI (n)",
+                 n = panels without AI art ("✦ Drawn with AI", aria-disabled with the
+                 reason, when there are none). It opens a short sheet: "Draw n
+                 panels · billed to your OpenAI account · about X min" (20/40/75 s a
+                 panel at low/medium/high) and Draw; Model, Quality and which panels
+                 (without AI art, the default; one scene; every panel) wait under a
+                 collapsed Options, and the key field is in the same sheet when no
+                 key is set. The panels are drawn with the image model straight from
+                 the browser, one at a time with progress, Stop and "keep drawing in
+                 the background".
                  Each prompt has the panel's shot, moment and setting and every
                  character's definition, asks for no text or borders, and picks a
                  wide, tall or square image from the panel's shape; an earlier AI
@@ -233,8 +244,10 @@ AI artwork       src/writing/manga-ai-art.js: "✦ AI artwork" draws the panels 
                  the same. Art is stored per scene (scene.mangaArt: panel key → image)
                  and follows the panel while its words and people stay the same; if
                  the words change, the panel falls back to the drawing. Tap a panel in
-                 the book to redraw it or go back to the built-in drawing; "Show AI
-                 artwork" switches between the two. Lettering stays editable on top.
+                 the book to redraw it or go back to the built-in drawing; Drawings |
+                 AI art switches between the two. Lettering stays editable on top.
+                 An edited panel has a new key, so it counts as missing again; its
+                 old picture stays in the project (and through the asset clean-up).
 Edit in manga    Tap a caption, speech balloon, scene title or the chapter label on the
                  cover to edit it in place. Captions edit their sentence of the draft
                  (which then shows as not yet in the graph), balloons edit the scene's
@@ -287,7 +300,7 @@ shows which is active; every result still waits for the author.
 
 STUDY SUPPORT (proposal §4)
 src/writing/study-log.js logs drafting edits, suggestion requests, regenerations,
-accepts/rejects, proposal decisions, graph edits, scenes and manga builds in this
+accepts/rejects, proposal decisions, graph edits, scenes and manga drawing in this
 browser. "⋯" in the Writing view sets participant and condition and exports JSON with
 a summary. baseline.html is the chat-driven comparison condition over the same model
 (chat + plain draft, logged the same way). See docs/STUDY-PROTOCOL.txt.
@@ -345,7 +358,42 @@ Paste and drop. Material found elsewhere (a picture, a link, a line) used to tak
    the board shortens that articulatory distance between finding something and
    putting it where it belongs.
 
+MANGA FLOW: DESIGN RATIONALE
+Three controls looked like "generate" (Build manga, Manga preview, AI artwork),
+but the pages were already drawn live from the draft. Only AI drawing generates.
+Less to think about. Build manga, its warning dialog and two always-visible
+   segmented controls were extraneous cognitive load (Sweller): work that does not
+   serve the story. The manga tab now has a status line, one button and a ⋯.
+No fake build step. Norman: the system's image should match the user's mental
+   model. If pages redraw as you type, a "Build" button suggests a step that does
+   not exist and leaves people unsure whether what they see is current. Panels now
+   refresh inside the edit that changed them, so the model is simple: the Manga
+   tab is your draft, drawn.
+Fewer choices, good defaults. Choice time grows with the number of options
+   (Hick–Hyman law). The sheet shows one number, its cost and Draw; model, quality
+   and scope keep their defaults under Options, and layout and reading order sit
+   in ⋯, where they are set once. This is the Training Wheels idea (Carroll &
+   Carrithers, 1984): beginners see the safe path, and the rest is one step away.
+Feedback, not interruptions. Shneiderman's golden rules ask for informative
+   feedback and a light memory load. The status line says what Sync has not
+   reconciled yet, in counts, without blocking; Sync is one tap away. The
+   "Build anyway?" confirmation went: refreshing the pages loses nothing, and
+   Undo already reverses any edit (permit easy reversal of actions).
+Show what the AI will do, and its cost, before it runs. Amershi et al. (2019, G1–
+   G2) ask that an AI system make clear what it can do and how well; Weisz et al.
+   (2024) ask generative tools to show their effects and limits. The button counts
+   the panels it will draw; the sheet says how many, who pays and roughly how
+   long; outdated AI panels are visible because an edited panel goes back to its
+   drawing and the count goes up by one.
+
 KNOWN LIMITS AND OPEN DESIGN QUESTIONS
+- Manga: the button counts panels without AI art; it cannot say "n changed". An
+  AI drawing is stored under a key made from its panel's words and people, so
+  after an edit the old key is orphaned, and which panel it belonged to cannot be
+  told reliably (deleting or adding a sentence looks the same). The edited panel
+  is simply counted as missing; its old picture stays in the project.
+- Manga: the study log (study-log.js) is not on main (it is on feature/sync-
+  preview), so ai_draw_started and manga_tab_opened are not logged yet.
 - Stager: the setting words are matched by the old patterns, unchanged, so
   "sympathy" still picks the road and "search" the gate. The Setting card shows the
   whole word it matched, so the cause is visible, and the lock overrides it.
