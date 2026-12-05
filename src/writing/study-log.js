@@ -42,6 +42,15 @@ export function summary(l = log) {
     badge_clicks: count("badge_clicked"),
     syncs_opened: count("sync_opened"),
     syncs_applied: count("sync_applied"),
+    manga_tabs_opened: count("manga_tab_opened"),
+    ai_draws_started: count("ai_draw_started"),
+    stories_generate_started: count("story_generate_started"),
+    outlines_regenerated: count("outline_regenerated"),
+    outline_edits: count("outline_edited"),
+    stories_written: count("story_written"),
+    story_scenes_written: ev.filter((e) => e.type === "story_written").reduce((n, e) => n + (e.completed || 0), 0),
+    story_runs_stopped: ev.filter((e) => e.type === "story_written" && e.stopped).length,
+    story_generate_failures: count("story_generate_failed"),
   };
 }
 export function exportLog() {

@@ -741,7 +741,7 @@ export function mountWriting(root, api) {
       el("p", { class: "w-hint" }, "If both sides changed the same relationship differently, choose which version to keep. Cancel keeps your edits; Undo restores both sides after applying."),
       el("p", { class: "w-hint" }, "Select a scene on the timeline to arrange it in the Stager. The Manga tab draws the chapter from the current draft, cast and visual notes as you write; ✦ Draw with AI is the only step that generates anything."),
       el("p", { class: "w-hint" }, "Your projects save in this browser. Use Export to keep a portable backup."),
-      el("p", { class: "w-hint" }, "Study log: Sync previews, badges, reviews, accept/reject decisions, opening the Manga tab and AI drawing runs are logged in this browser only, never in projects."),
+      el("p", { class: "w-hint" }, "Study log: Sync previews, badges, reviews, accept/reject decisions, opening the Manga tab, AI drawing runs and Generate a story with AI (start, outline edits and regenerations, scenes written, failures) are logged in this browser only, never in projects."),
       el("button", { type: "button", class: "w-btn w-small", onclick: () => { exportLog(); closePopover(); } }, "Export study log (JSON)"),
     ));
   }

@@ -87,6 +87,12 @@ preview_shown (action, trigger: hover | focus | long-press, counts), badge_click
 (scene, badge: unsynced | pending), sync_opened and sync_applied; since the demo
 integration also manga_tab_opened (status line text, scenes) and ai_draw_started
 (count, scope: missing | scene | all | panel, backgroundPhoto, backgroundPhotos).
+Generate a story with AI adds story_generate_started (characters, scenes, tone;
+continued: true for Continue generating), outline_regenerated (change: whether a
+note was given), outline_edited (what: title | character | net | relation | scene
+| scene order; one per kind of edit and pause), story_written (completed, total,
+stopped) and story_generate_failed (stage: outline | scene, scene number, status).
+The export summary counts them, and manga_tab_opened and ai_draw_started too.
 
 Why: feedforward and Norman's two gulfs. Norman describes two gulfs between a
 person and a system (Hutchins, Hollan & Norman 1985; Norman 2013). The gulf of

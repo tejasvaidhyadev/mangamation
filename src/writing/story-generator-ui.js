@@ -95,8 +95,9 @@ export function openStoryGenerator({ onCreate, log = logEvent } = {}) {
   }
 
   // ------------------------------------------------------------ 2. outline
-  let editTimer = null;
-  const edited = (what) => { clearTimeout(editTimer); editTimer = setTimeout(() => log("outline_edited", { what }), 800); };
+  // one outline_edited per kind of edit and pause (typing a name is one edit, not one per key)
+  const editTimers = new Map();
+  const edited = (what) => { clearTimeout(editTimers.get(what)); editTimers.set(what, setTimeout(() => { editTimers.delete(what); log("outline_edited", { what }); }, 800)); };
   function outlineView(o, message = "") {
     let outline = o;
     const err = el("p", { class: "w-error", role: "alert", hidden: !message }, message);
