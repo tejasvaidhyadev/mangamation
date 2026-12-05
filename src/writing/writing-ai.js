@@ -20,7 +20,24 @@ export function setAIEnabled(on) {
     /* preferences are optional */
   }
 }
+// When the app runs from the dev server on this computer (npm run dev with
+// MANGAMATION_OPENAI_KEY_FILE set), connect with the key the dev server
+// provides. Opened as a file or from anywhere else, nothing is requested; the
+// built app served by npm start asks too, but that server never answers with a key.
+let localKeyTried = null;
+function connectLocalKey() {
+  const loc = globalThis.location;
+  if (!loc || !/^https?:$/.test(loc.protocol) || !["127.0.0.1", "localhost"].includes(loc.hostname)) return Promise.resolve();
+  return (localKeyTried ??= fetch("/__local/openai-key", { cache: "no-store", credentials: "omit" })
+    .then(async (res) => {
+      if (!res.ok || browserAI.status().configured) return;
+      const key = (await res.text()).trim();
+      if (key) browserAI.connect(key);
+    })
+    .catch(() => {}));
+}
 export async function refreshAIStatus() {
+  await connectLocalKey();
   Object.assign(ai, browserAI.status());
   return ai;
 }

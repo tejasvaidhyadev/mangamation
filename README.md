@@ -54,6 +54,8 @@ This is an optional way to serve the same built HTML file. It is useful if your 
 
 The same key works for both features. You need an OpenAI API account with billing and access to the models used by the app. OpenAI checks the key on the first request; clicking **Use key** does not validate it or generate anything.
 
+**Connect automatically on your own computer (optional).** Keep your key in a text file outside the project, then start the development server with `MANGAMATION_OPENAI_KEY_FILE` set to that file's path and `npm run dev`. The development server gives the key only to the page it serves at `http://127.0.0.1`; other websites are refused, and the key is never written into the HTML file, your projects or browser storage. The built app (`npm start`, or opening the HTML file directly) never receives it: there you paste the key as before.
+
 Your key stays in the current tab's memory. Reloading the page or clicking **Forget key** clears it. It is never included in saved projects. The page can access the key, so only enter your own key in a copy of the app you trust. AI requests send the relevant story or images directly to OpenAI and are billed to your API account.
 
 Without a key, Sync uses simple rules for explicit character names and relationships. If an AI writing request fails, Sync can fall back to those rules. You review proposed changes before applying them.

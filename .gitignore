@@ -13,3 +13,7 @@ coverage/
 
 # Personal launchers (may name local key files)
 *.local.cmd
+
+# Local OpenAI key files: never committed
+openai.txt
+*.key
