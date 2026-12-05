@@ -3,11 +3,12 @@
 import { activeNet, copy, validateProject } from "../model.js";
 import { initializeSync, refreshPanels, relationStatements } from "../sync.js";
 import {
-  ensureWriting, graphChanges, unsyncedParagraphs, paragraphs, paragraphTime,
+  ensureWriting, initializeNetBase, paragraphs, paragraphTime,
   scenesOfNet, pairKey, isMutual, inferWithRules, buildProposal,
   confirmProposal, settleChange, describeChange, nameOf,
 } from "./writing-model.js";
 import { inferFromText, normLabel, sentenceForChange, escapeRe } from "./writing-rules.js";
+import { planWritingUpdate, planGraphUpdate } from "./writing-plan.js";
 
 const signature = (r) => !r || r.operation === "remove" ? "" :
   `${normLabel(r.label)}:${isMutual(r.label) ? pairKey(r.from, r.to) : `${r.from}>${r.to}`}`;
@@ -33,30 +34,35 @@ export function syncFingerprint(p) {
   return JSON.stringify(p);
 }
 
-export function syncPending(p) {
-  // The status updates while typing. Do not copy images, boards or manga panels.
-  const probe = { personas: p.personas, nets: p.nets,
-    scenes: p.scenes.map(s => ({ ...s })),
-    writing: { ...p.writing, suggestions: [], netBase: { ...p.writing?.netBase } } };
-  const graph = graphChanges(probe).length;
-  const writing = probe.scenes.filter(s => s.draft !== s.sync?.draft).length;
-  // paragraphs of the draft the graph has not read yet (graphChanges filled in
-  // the probe's missing baselines, as Sync would)
-  const paragraphs = unsyncedParagraphs(probe).length;
-  return { graph, writing, paragraphs, count: graph + writing };
+/**
+ * What Sync has to do, from the dry runs in writing-plan.js, the one source for
+ * the Sync button's count, the scene badges and the Manga tab's status line
+ * (pass `plans` = { writing, graph } when they are already worked out). Nothing
+ * here changes the project.
+ *   graph       graph changes Sync would write into the draft
+ *   paragraphs  paragraphs Sync would read into the graph
+ *   count       graph + paragraphs: the Sync button's n; 0 means "Up to date"
+ *   writing     scenes whose draft differs from their last sync at all, including
+ *               punctuation-only and deletion-only edits. Sync records those as the
+ *               new baseline when it runs, but they add nothing to `count`.
+ */
+export function syncPending(p, plans = {}) {
+  const writing = plans.writing || planWritingUpdate(p);
+  const graph = plans.graph || planGraphUpdate(p);
+  const edited = new Set([...graph.scenes.map((s) => s.sceneId), ...graph.editedOnly]).size;
+  return { graph: writing.length, paragraphs: graph.passages.length, writing: edited, count: writing.length + graph.passages.length };
 }
 
 /**
- * The Manga tab's status line, from syncPending (the project is not changed).
- * { pending, text, parts }: text is "Up to date with your draft" when nothing is
- * pending, otherwise the parts joined with " · ".
+ * The Manga tab's status line: the same numbers as the Sync button and the badges.
+ * { pending, text, parts }: text is "Up to date with your draft" when Sync has
+ * nothing to read or write, otherwise the parts joined with " · ".
  */
-export function mangaStatus(p) {
-  const n = syncPending(p);
+export function mangaStatus(p, plans) {
+  const n = syncPending(p, plans);
   const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
   const parts = [];
   if (n.paragraphs) parts.push(`${plural(n.paragraphs, "paragraph isn’t", "paragraphs aren’t")} in the graph yet`);
-  else if (n.writing) parts.push(`${plural(n.writing, "scene’s edits aren’t", "scenes’ edits aren’t")} in the graph yet`);
   if (n.graph) parts.push(`${plural(n.graph, "graph change isn’t", "graph changes aren’t")} in the draft`);
   return { pending: parts.length > 0, parts, text: parts.length ? parts.join(" · ") : "Up to date with your draft" };
 }
@@ -67,8 +73,11 @@ export async function prepareSync(project, { infer, suggest } = {}) {
   ensureWriting(source);
   const previousSuggestions = source.writing.suggestions;
   source.writing.suggestions = [];
-  const changes = graphChanges(source);
-  const passages = unsyncedParagraphs(source).sort((a, b) => a.time - b.time);
+  // The same plans drive the Sync button's preview (writing-plan.js), so what
+  // the preview shows and what Sync reads and writes come from one place.
+  const changes = planWritingUpdate(source).map((item) => item.change);
+  const passages = planGraphUpdate(source).passages;
+  initializeNetBase(source); // as graphChanges(source) did before the planners worked on copies
   const edits = [];
   const conflicts = [];
   const warnings = [];
@@ -132,10 +141,19 @@ function remapInference(p, inferred) {
     from: ids.get(r.from) || r.from, to: ids.get(r.to) || r.to })) };
 }
 
-function writeGraphChange(p, original, change) {
+/**
+ * Write one graph change into the draft of `p`. Returns the scenes whose draft
+ * changed and, in `ops`, what happened where (paragraph indexes refer to
+ * `original`): "rewrite" or "remove" an existing sentence, "keep" one that
+ * already says it, "insert" a new sentence before a paragraph (null = at the
+ * scene's end), or "skip" when the graph no longer holds the change. Sync
+ * applies these edits; planWritingUpdate runs this same routine on a copy.
+ */
+export function writeGraphChange(p, original, change) {
   const net = p.nets.find(n => n.id === change.netId);
   const current = net.relations.find(r => samePair(r, change));
-  if (change.from && (change.type === "relation_removed" ? !!current : signature(current) !== signature(change))) return;
+  if (change.from && (change.type === "relation_removed" ? !!current : signature(current) !== signature(change)))
+    return { changed: [], ops: [{ kind: "skip", sceneId: change.sceneId }] };
   const host = p.scenes.find(s => s.id === change.sceneId);
   const w = ensureWriting(p);
   const remember = (sceneId, text) => {
@@ -145,11 +163,13 @@ function writeGraphChange(p, original, change) {
   };
   let inserted = false;
   const changed = [];
+  const ops = [];
   for (const scene of p.scenes) {
     const originalScene = original.scenes.find(s => s.id === scene.id);
     const before = scene.draft;
     const list = paragraphs(scene.draft).map((text, index) => {
       const originalIndex = paragraphs(originalScene.draft).indexOf(text);
+      const at = originalIndex < 0 ? index : originalIndex;
       const time = paragraphTime(originalScene, originalIndex < 0 ? index : originalIndex);
       if (activeNet(p, time).id !== net.id) return text;
       const matches = statements(p, text).filter(r => change.from ? samePair(r, change) :
@@ -162,8 +182,13 @@ function writeGraphChange(p, original, change) {
         if (!matches.some(r => r.sentence === link.text)) matches.push({ ...link, sentence: link.text });
       for (const r of matches) {
         // Keep a sentence that already states the chosen graph value.
-        if (change.type !== "relation_removed" && change.from && signature(r) === signature(change)) { inserted = true; continue; }
+        if (change.type !== "relation_removed" && change.from && signature(r) === signature(change)) {
+          inserted = true;
+          ops.push({ kind: "keep", sceneId: scene.id, index: at, sentence: r.sentence });
+          continue;
+        }
         const replacement = change.type === "relation_removed" || change.type === "persona_removed" ? "" : change.text;
+        ops.push({ kind: replacement ? "rewrite" : "remove", sceneId: scene.id, index: at, sentence: r.sentence });
         text = text.replace(r.sentence, () => replacement);
         w.linkedText = w.linkedText.filter(link => link.sceneId !== scene.id || link.text !== r.sentence);
         remember(scene.id, replacement);
@@ -177,13 +202,15 @@ function writeGraphChange(p, original, change) {
   if (!inserted && host && !["relation_removed", "persona_removed"].includes(change.type)) {
     const list = paragraphs(host.draft);
     const at = change.anchor ? list.indexOf(change.anchor) : -1;
+    const before = at < 0 ? -1 : paragraphs(original.scenes.find(s => s.id === host.id)?.draft).indexOf(list[at]);
     list.splice(at < 0 ? list.length : at, 0, change.text);
     host.draft = list.join("\n\n");
     remember(host.id, change.text);
     changed.push(host.id);
+    ops.push({ kind: "insert", sceneId: host.id, before: before < 0 ? null : before });
   }
   settleChange(p, net.id, change);
-  return changed;
+  return { changed, ops };
 }
 
 export function applySyncPlan(plan, resolutions = {}) {
@@ -217,7 +244,7 @@ export function applySyncPlan(plan, resolutions = {}) {
       settleChange(next, change.netId, change);
       continue;
     }
-    for (const id of writeGraphChange(next, plan.source, change) || []) textEdits.add(id);
+    for (const id of writeGraphChange(next, plan.source, change).changed) textEdits.add(id);
   }
   // A reviewed draft deletion is not a request to delete graph relationships.
   // Refresh exact baselines, so a second Sync cannot echo generated text back.

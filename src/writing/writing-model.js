@@ -85,10 +85,30 @@ export function sceneAt(p, t) {
 }
 
 // ------------------------------------------------------------------ draft
-/** Status for every paragraph of a scene: "synced" | "unsynced". */
+/**
+ * What a paragraph says, for deciding whether it is already in the graph: edits
+ * that only touch whitespace or punctuation (fixing a comma) do not count.
+ */
+export const paragraphKey = (text) => String(text).replace(/[\s\p{P}]+/gu, "");
+/**
+ * Status for every paragraph of a scene: "synced" | "unsynced". A paragraph is
+ * synced when it says what a synced paragraph said (punctuation aside), or when it
+ * only lost sentences: its sentences appear, in order, in one synced paragraph.
+ * Deleting never adds anything for Sync to read (and never removes a relationship).
+ */
 export function paragraphStatus(scene) {
-  const base = new Set(paragraphs(scene.sync?.draft || ""));
-  return paragraphs(scene.draft).map((t) => (base.has(t) ? "synced" : "unsynced"));
+  const old = paragraphs(scene.sync?.draft || "");
+  const base = new Set(old.map(paragraphKey));
+  const oldSentences = old.map((t) => sentences(t).map(paragraphKey).filter(Boolean));
+  const shortened = (t) => {
+    const mine = sentences(t).map(paragraphKey).filter(Boolean);
+    return mine.length > 0 && oldSentences.some((list) => {
+      let i = 0;
+      for (const k of list) if (k === mine[i]) i++;
+      return i === mine.length;
+    });
+  };
+  return paragraphs(scene.draft).map((t) => (base.has(paragraphKey(t)) || shortened(t) ? "synced" : "unsynced"));
 }
 export function paragraphTime(scene, index) {
   const n = paragraphs(scene.draft).length;

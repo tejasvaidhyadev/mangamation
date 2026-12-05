@@ -107,7 +107,7 @@ export function createArtTools(w) {
       st.artModel = model.value || st.artModel;
       st.artQuality = quality.value;
       const keys = queue().map((x) => x.key);
-      if (keys.length) start(keys);
+      if (keys.length) start(keys, dialog.only ? "panel" : scopes?.querySelector("input:checked")?.value || "missing");
     } }, "Draw");
     const update = () => {
       const n = queue().length;
@@ -129,8 +129,11 @@ export function createArtTools(w) {
   }
 
   /** Draw the panels with these keys, one after another (the service takes one request at a time). */
-  async function start(keys) {
+  async function start(keys, scope = "panel") {
     if (run) return;
+    // study log: how many, which scope, and whether a background photo goes along
+    const queued = plan().filter((x) => keys.includes(x.key));
+    w.log?.("ai_draw_started", { count: keys.length, scope, backgroundPhoto: photosIn(api.project, queued) > 0, backgroundPhotos: photosIn(api.project, queued) });
     const abort = new AbortController();
     run = { total: keys.length, done: 0, label: "", abort, error: "" };
     st.showArt = true;
@@ -192,7 +195,7 @@ export function createArtTools(w) {
         closePopover();
         await refresh();
         if (!status?.configured) { open([key]); return; }
-        start([key]);
+        start([key], "panel");
       } }, has ? "✦ Redraw with AI" : "✦ Draw this panel with AI"),
       has ? el("button", { type: "button", class: "w-btn w-small", onclick: () => {
         closePopover();

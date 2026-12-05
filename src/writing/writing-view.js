@@ -6,8 +6,8 @@
 import { el, icon, ICONS, popover, closePopover, modal } from "./writing-dom.js";
 import { activeNet, netAt, setRelation, reconcileScenes } from "../model.js";
 import {
-  ensureWriting, graphChanges, acceptSuggestion, rejectSuggestion, regenerateText,
-  unsyncedParagraphs, paragraphs, isMutual, proposalSummary, confirmProposal, discardProposal,
+  ensureWriting, acceptSuggestion, rejectSuggestion, regenerateText,
+  paragraphs, isMutual, proposalSummary, confirmProposal, discardProposal,
   setItemStatus, newPersona, netName, netsByTime, sceneAt, scenesByTime, round1,
   contextFor, pruneWriting, sceneEnd, setParagraph, setSentence, setDialogueLine, setSceneTitle, newSceneAt, freeSlot, renamePersona,
 } from "./writing-model.js";
@@ -19,7 +19,9 @@ import { createBoard } from "./writing-board.js";
 import { loadLayout, saveLayout, makeSplitter } from "./writing-split.js";
 import { createArtTools } from "./manga-ai-art.js";
 import { ai, refreshAIStatus, useAI, setAIEnabled, connectKey, forgetKey, onAIChange, aiSuggest, aiInfer } from "./writing-ai.js";
-import { prepareSync, applySyncPlan, syncPending, syncFingerprint } from "./writing-sync.js";
+import { prepareSync, applySyncPlan, syncPending, syncFingerprint, mangaStatus } from "./writing-sync.js";
+import { planWritingUpdate, planGraphUpdate, divergence, previewSummary } from "./writing-plan.js";
+import { logEvent, exportLog } from "./study-log.js";
 
 export function mountWriting(root, api) {
   const st = { playhead: 0, tab: "writing", tool: "select", selection: null, connectFrom: null, pan: {}, sceneId: null, busy: {}, focusKey: null, leftMode: "net", sketching: false, linkFrom: null, rightSceneId: null };
@@ -42,8 +44,18 @@ export function mountWriting(root, api) {
     st.rightSceneId = id;
     draft.render();
   };
-  w.pendingChanges = () => graphChanges(api.project).length;
-  w.unsyncedCount = () => (api.project.writing?.proposal ? 0 : unsyncedParagraphs(api.project).length);
+  w.log = (type, detail) => logEvent(type, detail);
+  // Dry runs of Sync (writing-plan.js) for the preview, badges and button count.
+  // Recomputed on every refresh, and 300 ms after typing stops.
+  let planTimer = null;
+  function recomputePlans() {
+    clearTimeout(planTimer);
+    planTimer = null;
+    const p = api.project;
+    const writing = planWritingUpdate(p), graph = planGraphUpdate(p);
+    w.plans = { writing, graph, div: divergence(p, { writing, graph }), pending: syncPending(p, { writing, graph }) };
+  }
+  recomputePlans();
 
   w.selectScene = (id, { keepPlayhead = false } = {}) => {
     const s = api.project.scenes.find((x) => x.id === id);
@@ -68,11 +80,12 @@ export function mountWriting(root, api) {
   };
   const aiChip = el("button", { type: "button", class: "w-ai-chip", title: "OpenAI settings · without a key, Sync uses offline rules", onclick: (e) => anchored(e, aiMenu) });
   const menuBtn = el("button", { type: "button", class: "w-help-btn", onclick: (e) => anchored(e, helpMenu) }, "Help");
-  const syncBtn = el("button", { type: "button", class: "w-btn w-sync-btn", title: "Review changes in writing and relationships together", onclick: () => act.sync() });
+  const syncTip = el("div", { class: "w-sync-tip", id: `w-sync-tip-${Math.random().toString(36).slice(2, 8)}`, role: "tooltip", hidden: true });
+  const syncBtn = el("button", { type: "button", class: "w-btn w-sync-btn", "aria-describedby": syncTip.id, onclick: () => previewClick() });
   const syncStatus = el("span", { class: "w-sync-status", role: "status", "aria-live": "polite" });
   const syncBar = el("div", { class: "w-workspace-bar" },
     el("div", { class: "w-sync-group", role: "group", "aria-label": "Sync graph and writing" },
-      syncBtn, syncStatus),
+      syncBtn, syncStatus, syncTip),
     el("div", { class: "w-workspace-options", role: "group", "aria-label": "Writing assistance" }, aiChip, menuBtn));
   // The arrows between the panes carry the selected scene across (as in 6.6):
   // → shows the left scene in the draft or manga, ← shows the right scene on the stager.
@@ -147,17 +160,134 @@ export function mountWriting(root, api) {
   applyLayout();
 
   function refreshSync() {
-    const pending = syncPending(api.project);
+    const { pending, writing, graph } = w.plans;
     const busy = !!st.busy.sync;
-    syncBtn.replaceChildren(icon(ICONS.regen, 16), busy ? "Syncing…" : "Sync");
+    // Total = graph changes to write + paragraphs to read (the badges' units).
+    const total = writing.length + graph.passages.length;
+    syncBtn.replaceChildren(icon(ICONS.regen, 16), busy ? "Syncing…" : total ? `Sync (${total})` : "Sync");
     syncBtn.classList.toggle("w-ready", !!pending.count);
     syncBtn.disabled = busy;
     syncBtn.setAttribute("aria-busy", String(busy));
+    // Stays focusable when there is nothing to do; act.sync then says so.
+    syncBtn.setAttribute("aria-disabled", String(!pending.count && !busy));
     syncStatus.textContent = busy ? "Checking writing and graph…" :
-      pending.graph && pending.writing ? "Writing and graph changed" :
-      pending.graph ? "Graph changed" : pending.writing ? "Writing changed" : "Up to date";
+      pending.graph && pending.paragraphs ? "Writing and graph changed" :
+      pending.graph ? "Graph changed" : pending.paragraphs ? "Writing changed" : "Up to date";
+    renderTip();
   }
+
+  // ---------------------------------------------------------------- Sync preview (feedforward)
+  // Hover, keyboard focus or a long press on Sync shows what it will do: where
+  // graph changes will be written (↻ rewrite / + insert) and which yellow
+  // paragraphs it will read, on the timeline and in the draft, plus a summary.
+  function buildPreview(trigger) {
+    const { writing, graph } = w.plans;
+    const key = (sceneId, index) => `${sceneId}:${index}`;
+    const pv = { trigger, marks: new Map(), rewrites: new Map(), reads: new Set(), readScenes: new Set(), writeScenes: new Set(), nets: new Set() };
+    for (const item of writing) {
+      pv.nets.add(item.netId);
+      for (const t of item.targets) {
+        if (t.kind === "keep") continue;
+        pv.writeScenes.add(t.sceneId);
+        if (t.kind === "insert") {
+          const list = pv.marks.get(t.sceneId) || [];
+          list.push({ before: t.before, label: item.label });
+          pv.marks.set(t.sceneId, list);
+        } else {
+          const k = key(t.sceneId, t.index);
+          pv.rewrites.set(k, [...(pv.rewrites.get(k) || []), { sentence: t.sentence, label: item.label, kind: t.kind }]);
+        }
+      }
+    }
+    for (const s of graph.scenes) {
+      pv.readScenes.add(s.sceneId);
+      for (const x of s.paragraphs) pv.reads.add(key(s.sceneId, x.index));
+    }
+    return pv;
+  }
+  function renderTip() {
+    syncTip.hidden = !st.preview;
+    const summary = previewSummary(api.project, w.plans, { ai: useAI() });
+    syncTip.replaceChildren(...(summary.inSync
+      ? [el("div", {}, w.plans.pending.count ? "Nothing new to write or read" : "Graph and text are in sync")]
+      : [...summary.lines.map((t) => el("div", {}, t)), ...summary.extra.map((t) => el("div", { class: "w-sync-tip-note" }, t))]));
+  }
+  let pressTimer = null, pressed = false, touching = false;
+  function showPreview(trigger) {
+    if (st.busy.sync || destroyed || syncDialog) return;
+    if (st.preview?.trigger === trigger) return;
+    const first = !st.preview;
+    recomputePlans();
+    st.preview = buildPreview(trigger);
+    timeline.render();
+    draft.render();
+    refreshSync();
+    if (first) {
+      const { writing, graph } = w.plans;
+      const n = (k) => writing.filter((x) => x.kind === k).length;
+      w.log("preview_shown", { action: "sync", trigger, rewrites: n("rewrite"), inserts: n("insert"), removals: n("remove"),
+        graphChanges: writing.length, paragraphs: graph.passages.length, scenes: graph.scenes.length, inSync: !w.plans.pending.count, ai: useAI() });
+    }
+  }
+  function hidePreview() {
+    clearTimeout(pressTimer);
+    if (!st.preview) return;
+    st.preview = null;
+    syncTip.hidden = true;
+    timeline.render();
+    draft.render();
+  }
+  function previewClick() {
+    if (pressed) { pressed = false; return; } // the release that ends a long press only shows the preview
+    hidePreview();
+    act.sync();
+  }
+  syncBtn.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") showPreview("hover"); });
+  syncBtn.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hidePreview(); clearTimeout(pressTimer); });
+  syncBtn.addEventListener("focus", () => { if (syncBtn.matches(":focus-visible")) showPreview("focus"); });
+  syncBtn.addEventListener("blur", hidePreview);
+  syncBtn.addEventListener("keydown", (e) => { if (e.key === "Escape" && st.preview) { e.stopPropagation(); hidePreview(); } });
+  syncBtn.addEventListener("pointerdown", (e) => {
+    touching = e.pointerType !== "mouse";
+    if (!touching) return;
+    pressed = false;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => { pressed = true; showPreview("long-press"); }, 450);
+  });
+  for (const type of ["pointerup", "pointercancel"]) syncBtn.addEventListener(type, () => clearTimeout(pressTimer));
+  syncBtn.addEventListener("contextmenu", (e) => { if (touching) e.preventDefault(); }); // a long press is the preview
+  // After a long press the preview stays until the next tap elsewhere.
+  const onOutside = (e) => { if (st.preview?.trigger === "long-press" && !syncBtn.contains(e.target)) { pressed = false; hidePreview(); } };
+  document.addEventListener("pointerdown", onOutside, true);
+
+  // ---------------------------------------------------------------- divergence badges
+  // ✎ n on a scene bar: paragraphs not yet in the graph; ◆ n: graph changes not yet
+  // written into the scene. Each tap shows the next one in the draft.
+  act.badge = (sceneId, type) => {
+    const d = w.plans.div.get(sceneId);
+    const items = (type === "text" ? d?.unsyncedItems : d?.pendingItems) || [];
+    if (!items.length) return;
+    const same = st.badgeCycle?.sceneId === sceneId && st.badgeCycle.type === type;
+    const i = same ? (st.badgeCycle.i + 1) % items.length : 0;
+    st.badgeCycle = { sceneId, type, i };
+    w.log("badge_clicked", { scene: sceneId, badge: type === "text" ? "unsynced" : "pending", item: i, of: items.length });
+    const s = api.project.scenes.find((x) => x.id === sceneId);
+    st.sceneId = sceneId;
+    st.rightSceneId = sceneId;
+    st.playhead = s.start;
+    st.tab = "writing";
+    refresh();
+    if (stacked()) showPane("writing");
+    draft.showParagraph(sceneId, items[i].index);
+    const of = items.length > 1 ? ` (${i + 1} of ${items.length})` : "";
+    api.notify(type === "text"
+      ? `Not yet in the graph${of}: Sync will read this paragraph.`
+      : `${items[i].label}${of}: Sync will write it ${items[i].index === null ? "at the end of" : "here in"} “${s.title}”.`);
+  };
+
   function refresh() {
+    recomputePlans();
+    if (st.preview) st.preview = buildPreview(st.preview.trigger);
     const staging = st.leftMode === "stager";
     if (st.focus && !staging) st.focus = false;
     main.classList.toggle("w-focus", !!st.focus);
@@ -173,7 +303,13 @@ export function mountWriting(root, api) {
     refreshSync();
   }
   w.refresh = refresh;
-  w.refreshCounts = () => { if (st.leftMode === "net") netView.render(); draft.render(); refreshSync(); };
+  w.refreshCounts = () => {
+    if (st.leftMode === "net") netView.render();
+    draft.render();
+    clearTimeout(planTimer);
+    // the badges, Sync (n) and the Manga tab's status line move together
+    planTimer = setTimeout(() => { if (destroyed) return; recomputePlans(); timeline.render(); refreshSync(); if (st.tab === "manga") draft.render(); }, 300);
+  };
 
   // ---------------------------------------------------------------- graph → text
   const personasPayload = (p) => p.personas.map(({ id, name, role, description }) => ({ id, name, role, description: description.slice(0, 600) }));
@@ -203,11 +339,11 @@ export function mountWriting(root, api) {
     if (!s) return;
     const edited = text && text.trim() !== s.text ? text.trim() : null;
     api.commit(() => acceptSuggestion(api.project, id, edited), null, "Accept suggestion");
-
+    w.log("suggestion_accepted", { edited: !!edited, source: s.source });
   };
   act.reject = (id) => {
     api.commit(() => rejectSuggestion(api.project, id), null, "Reject suggestion");
-
+    w.log("suggestion_rejected");
   };
   act.regenerate = async (id) => {
     const s = api.project.writing?.suggestions.find((x) => x.id === id);
@@ -254,7 +390,8 @@ export function mountWriting(root, api) {
     if (st.busy.sync || destroyed) return;
     document.activeElement?.blur();
     draft.flushEdits();
-    if (!syncPending(api.project).count) { api.notify("Writing and graph are up to date."); return; }
+    recomputePlans();
+    if (!w.plans.pending.count) { api.notify("Writing and graph are up to date."); return; }
     st.busy.sync = true;
     refreshSync();
     try {
@@ -288,6 +425,8 @@ export function mountWriting(root, api) {
       if (!result) return;
       const ok = api.commit(() => Object.assign(api.project, result.project), null, "Sync writing and graph");
       if (ok) {
+        w.log("sync_applied", { graphEdits: result.graphEdits.reduce((n, e) => n + e.items.length, 0), textEdits: result.textEdits.length,
+          conflicts: plan.conflicts.length, writingChosen: Object.values(choices).filter((c) => c === "writing").length, ai: plan.usedModel });
         const first = result.graphEdits[0];
         if (first) { st.playhead = first.time; st.leftMode = "net"; st.sceneId = first.sceneId; }
         syncDialog.close();
@@ -334,6 +473,7 @@ export function mountWriting(root, api) {
       el("div", { class: "w-row w-end" }, cancel, apply)),
       { label: "Sync writing and graph", className: "w-sync-modal", onClose: () => { syncDialog = null; if (!destroyed) syncBtn.focus(); } });
     renderPreview();
+    w.log("sync_opened", { graphChanges: plan.graph.length, passages: plan.edits.length, conflicts: plan.conflicts.length, ai: plan.usedModel });
     cancel.focus();
   }
   act.confirmProposal = () => {
@@ -537,7 +677,11 @@ export function mountWriting(root, api) {
     api.notify(`${s.title} now reads ${netName(api.project, now)}${dropped.length ? ` · ${dropped.join(", ")} left the scene (not in ${netName(api.project, now)})` : ""}.`);
   };
   act.setPlayhead = (t) => { st.playhead = round1(Math.max(0, t)); const s = sceneAt(api.project, st.playhead); if (s) st.sceneId = s.id; refresh(); };
-  act.setTab = (tab) => { st.tab = tab; refresh(); };
+  act.setTab = (tab) => {
+    if (tab === "manga" && st.tab !== "manga") w.log("manga_tab_opened", { status: mangaStatus(api.project, w.plans).text, scenes: api.project.scenes.length });
+    st.tab = tab;
+    refresh();
+  };
 
   // ---------------------------------------------------------------- text edited in the manga
   act.editMangaText = (data, { text, speakerId }) => {
@@ -597,6 +741,8 @@ export function mountWriting(root, api) {
       el("p", { class: "w-hint" }, "If both sides changed the same relationship differently, choose which version to keep. Cancel keeps your edits; Undo restores both sides after applying."),
       el("p", { class: "w-hint" }, "Select a scene on the timeline to arrange it in the Stager. The Manga tab draws the chapter from the current draft, cast and visual notes as you write; ✦ Draw with AI is the only step that generates anything."),
       el("p", { class: "w-hint" }, "Your projects save in this browser. Use Export to keep a portable backup."),
+      el("p", { class: "w-hint" }, "Study log: Sync previews, badges, reviews, accept/reject decisions, opening the Manga tab and AI drawing runs are logged in this browser only, never in projects."),
+      el("button", { type: "button", class: "w-btn w-small", onclick: () => { exportLog(); closePopover(); } }, "Export study log (JSON)"),
     ));
   }
 
@@ -628,6 +774,7 @@ export function mountWriting(root, api) {
 
   // ---------------------------------------------------------------- keyboard
   const onKey = (e) => {
+    if (e.key === "Escape" && st.preview) { hidePreview(); return; }
     if (!root.isConnected || document.querySelector(".w-modal-backdrop")) return;
     if (e.target.closest?.("input,textarea,select,[contenteditable]")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -643,7 +790,7 @@ export function mountWriting(root, api) {
   return {
     update() { pruneQuietly(); refresh(); },
     focusScene: (id) => w.selectScene(id),
-    destroy() { destroyed = true; unsubscribeAI(); syncDialog?.close(); document.removeEventListener("keydown", onKey); document.removeEventListener("keydown", onFocusEsc, true); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },
+    destroy() { destroyed = true; clearTimeout(planTimer); clearTimeout(pressTimer); document.removeEventListener("pointerdown", onOutside, true); unsubscribeAI(); syncDialog?.close(); document.removeEventListener("keydown", onKey); document.removeEventListener("keydown", onFocusEsc, true); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },
   };
   function pruneQuietly() {
     const p = api.project;

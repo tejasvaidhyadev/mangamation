@@ -2504,4 +2504,75 @@ body.w-resizing-y * {
 .w-board-scroll.w-drop-ok {
   outline: 2px dashed var(--w-accent-ink);
   outline-offset: -4px;
+
+/* ------------------------------------------------------------ Sync preview and divergence badges
+   Feedforward on the Sync button (hover, focus, long press) and badges on scene
+   bars. Reuses the teal (graph → text) and yellow (text → graph) families; every
+   mark also carries an icon or words, never colour alone. */
+.w-sync-group { position: relative; }
+.writing-root .w-sync-btn { -webkit-touch-callout: none; user-select: none; }
+.writing-root .w-sync-btn[aria-disabled="true"] { color: var(--w-muted); background: #f6f6f8; cursor: default; }
+.w-sync-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  width: max-content;
+  max-width: min(440px, calc(100vw - 28px));
+  padding: 8px 10px;
+  border: 1.5px solid var(--w-accent-ink);
+  border-radius: 5px;
+  background: var(--w-paper);
+  color: var(--w-ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.12);
+  pointer-events: none;
+}
+.w-sync-tip[hidden] { display: none; }
+.w-sync-tip-note { color: var(--w-muted); font-size: 12px; }
+
+/* timeline */
+.w-bar.preview-write .w-bar-body { stroke: var(--w-accent-ink); stroke-width: 2.6; stroke-dasharray: 5 3; }
+.w-bar.preview-read .w-bar-body { stroke: var(--w-yellow-line); stroke-width: 2.6; }
+.w-bar.preview-write.preview-read .w-bar-body { stroke: var(--w-accent-ink); }
+.w-diamond.preview-net rect { stroke: var(--w-accent-ink); stroke-width: 3; }
+.w-diamond.preview-net text { fill: var(--w-accent-ink); font-weight: 700; }
+.w-badge { cursor: pointer; outline: none; }
+.w-badge rect { stroke-width: 1.2; }
+.w-badge text { font-size: 10.5px; font-weight: 650; pointer-events: none; }
+.w-badge.text rect { fill: var(--w-yellow); stroke: var(--w-yellow-line); }
+.w-badge.text text { fill: #6b5200; }
+.w-badge.graph rect { fill: var(--w-accent); stroke: var(--w-accent-ink); }
+.w-badge.graph text { fill: #0f3f39; }
+.w-badge:hover rect { stroke-width: 2; }
+.w-badge:focus-visible rect { stroke: #3b82f6; stroke-width: 2.5; }
+
+/* draft */
+.w-insert-mark {
+  margin: 4px 0;
+  padding: 1px 0 0 10px;
+  border-left: 3px solid var(--w-accent-ink);
+  border-top: 1.5px dashed var(--w-accent-mid);
+  color: var(--w-accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+  user-select: none;
+  pointer-events: none;
+}
+.w-para.preview-read { box-shadow: 0 0 0 2px var(--w-yellow-line); }
+.w-preview-sentence {
+  border-radius: 3px;
+  outline: 2px dashed var(--w-accent-ink);
+  outline-offset: 1px;
+  background: rgb(196 232 227 / 0.45);
+}
+.w-preview-sentence.remove { text-decoration: line-through; text-decoration-color: var(--w-accent-ink); }
+.w-preview-tag {
+  color: var(--w-accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 2px;
+  user-select: none;
 }

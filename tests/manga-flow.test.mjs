@@ -4,6 +4,7 @@ import { figureOneProject, setRelation, copy } from "../src/model.js";
 import { initializeSync, refreshChangedPanels, refreshPanels, mangaSource } from "../src/sync.js";
 import { ensureWriting } from "../src/writing/writing-model.js";
 import { mangaStatus, syncPending } from "../src/writing/writing-sync.js";
+import { planWritingUpdate, planGraphUpdate, divergence } from "../src/writing/writing-plan.js";
 import { renderPages } from "../src/writing/manga-render.js";
 
 function fresh() {
@@ -86,11 +87,47 @@ test("the status line counts what Sync has not reconciled, without changing the 
   assert.equal(syncPending(p).paragraphs, 2);
 });
 
-test("a scene whose only edit is a deletion still reads as not in the graph", () => {
+// the badges, Sync (n) and the status line come from the same dry runs (writing-plan.js)
+function everyCount(p) {
+  const writing = planWritingUpdate(p), graph = planGraphUpdate(p);
+  const plans = { writing, graph };
+  const badges = [...divergence(p, plans).values()].reduce((n, d) => n + d.unsynced + d.pending, 0);
+  return { badges, count: syncPending(p, plans).count, status: mangaStatus(p, plans).text, plans };
+}
+
+test("a comma edit and a deleted sentence leave the badges, Sync (n) and the status line at Up to date", () => {
   const p = fresh();
+  assert.deepEqual((({ plans, ...x }) => x)(everyCount(p)), { badges: 0, count: 0, status: "Up to date with your draft" });
+  // a comma (punctuation only)
   const s = p.scenes.find((x) => x.draft.split(/\n\s*\n/).length > 1);
+  s.draft = s.draft.replace(".", ",");
+  assert.notEqual(s.draft, s.sync.draft);
+  assert.deepEqual((({ plans, ...x }) => x)(everyCount(p)), { badges: 0, count: 0, status: "Up to date with your draft" });
+  // and a deleted sentence (paragraph)
   s.draft = s.draft.split(/\n\s*\n/).slice(1).join("\n\n");
-  assert.deepEqual(mangaStatus(p).parts, ["1 scene’s edits aren’t in the graph yet"]);
+  assert.deepEqual((({ plans, ...x }) => x)(everyCount(p)), { badges: 0, count: 0, status: "Up to date with your draft" });
+  assert.equal(syncPending(p).writing, 1, "Sync would still record the edit as its new baseline");
+  // a new sentence moves all three together
+  s.draft += "\n\nA lantern swings over the gate.";
+  const after = everyCount(p);
+  assert.equal(after.badges, 1);
+  assert.equal(after.count, 1);
+  assert.equal(after.status, "1 paragraph isn’t in the graph yet");
+});
+
+test("working out the plans, badges, count and status line never changes the project", () => {
+  const p = fresh();
+  first(p).draft += "\n\nMika laughs.";
+  const net = p.nets.find((n) => n.relations.length);
+  const r = net.relations[0];
+  setRelation(p, net, r.from, r.to, r.label === "Rivals" ? "Allies" : "Rivals");
+  delete p.scenes[1].sync; // a scene never synced: the planners fill its baseline on a copy
+  const before = JSON.stringify(p);
+  const all = everyCount(p);
+  syncPending(p);
+  mangaStatus(p);
+  assert.equal(JSON.stringify(p), before);
+  assert.ok(all.count >= 2 && all.badges >= 2);
 });
 
 test("old-project artwork stays on its own wording, not on the sentence that replaced it", () => {
@@ -205,4 +242,17 @@ test("the Drawings | AI art switch appears once a panel has AI art, and picks wh
   assert.ok(!renderPages(p, { art: false }).join("").includes(PNG), "Drawings");
   // the switch is view state: the count on the button does not depend on it
   assert.equal(drawButton(artPlan(p)).missing, artPlan(p).length - 1);
+});
+
+test("deleting one sentence from a longer paragraph is silent too; changing one is not", () => {
+  const p = fresh();
+  const s = first(p);
+  s.draft = "Rain falls on the gate. A arrives in the village and meets B at the well. The lanterns are lit.";
+  s.sync.draft = s.draft;
+  s.draft = "Rain falls on the gate. The lanterns are lit.";
+  assert.deepEqual((({ plans, ...x }) => x)(everyCount(p)), { badges: 0, count: 0, status: "Up to date with your draft" });
+  s.draft = "Rain falls on the gate. The lanterns are dark.";
+  assert.equal(everyCount(p).status, "1 paragraph isn’t in the graph yet");
+  s.draft = "The lanterns are lit. Rain falls on the gate.";
+  assert.equal(everyCount(p).count, 1, "reordered sentences are read again");
 });

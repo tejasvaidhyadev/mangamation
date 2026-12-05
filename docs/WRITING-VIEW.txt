@@ -178,7 +178,16 @@ Manga            Always up to date: there is no build step. Every edit that chan
                  scene's story refreshes that scene's panels in the same undo step
                  (sync.js refreshChangedPanels, from app.js record). A status line
                  at the top says "Up to date with your draft" or what Sync has not
-                 reconciled yet, with a Sync link to the usual review. The toolbar
+                 reconciled yet, with a Sync link to the usual review. Its numbers
+                 are the Sync button's: syncPending(project, plans) and
+                 mangaStatus(project, plans) read the same dry runs as the badges
+                 (writing-plan.js planWritingUpdate / planGraphUpdate, computed once
+                 per refresh as w.plans), so ✎/◆ badges, "Sync (n)" and this line
+                 always agree; none of them changes the project. Punctuation-only
+                 and deletion-only edits (a removed paragraph, or sentences removed
+                 from one) add nothing for Sync to read, so all three stay at "Up to
+                 date"; Sync still records them as the new baseline when it runs.
+                 The toolbar
                  is [Drawings | AI art] · ✦ Draw with AI (n) · ⋯: the switch shows
                  once a panel has AI art; ⋯ holds Book / Scroll / By width (the
                  default: Scroll below 520px) and the reading order. ⤢ Full screen
@@ -334,6 +343,18 @@ All: allowlisted, bounded input; store:false; maxRetries:0; one request at a tim
 sanitized errors. Without a key, or if a request fails, the client falls back to
 the offline rules in src/writing/writing-rules.js and says so. The header chip
 shows which is active; every result still waits for the author.
+
+SYNC PREVIEW AND BADGES (from feature/sync-preview; details and rationale in
+docs/IMPLEMENTATION.txt)
+Sync (n)         n = graph changes to write + paragraphs to read. Hover, keyboard
+                 focus or a long press shows the preview: where each change will be
+                 rewritten (↻) or inserted (+), which yellow paragraphs will be read,
+                 on the timeline and in the draft, plus a summary.
+Badges           ✎ n on a scene bar: paragraphs not yet in the graph; ◆ n: graph
+                 changes not yet written into the scene. A tap shows the next one.
+One source       writing-plan.js works on a light copy; Sync itself (prepareSync), the
+                 preview, the badges, the Sync count and the Manga tab's status line
+                 all take their numbers from it.
 
 STUDY SUPPORT (proposal §4)
 src/writing/study-log.js logs drafting edits, suggestion requests, regenerations,
