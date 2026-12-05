@@ -370,7 +370,7 @@ export function buildStoryProject(outline, written = []) {
     const cast = s.cast.map((name) => idOf.get(name));
     const scene = { ...makeScene(s.start, 0, cast), id: unique(slug(s.title, "scene"), used), title: s.title, duration: s.duration, background: s.setting.preset, action: s.summary };
     if (s.setting.description)
-      scene.board = { notes: [{ id: "note-place", kind: "place", text: s.setting.description, x: 2, y: 86, color: "green", link: { kind: "card", id: "background" } }], images: [], pos: {} };
+      scene.board = { notes: [{ id: "note-place", kind: "place", text: s.setting.description, x: 2, y: 4, color: "green", link: { kind: "card", id: "background" } }], images: [], pos: {} };
     return scene;
   });
   p.scenes.forEach((scene, i) => { if (written[i]) fill(p, scene, written[i], idOf); });
