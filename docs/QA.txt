@@ -317,3 +317,52 @@ window.fetch for openai.com faked before load; console errors: none):
    brings back the synced state.
 Not tested: a live OpenAI request on purpose, npm run dev in a browser, a
 screen reader, real touch.
+
+GENERATE A STORY WITH AI — feature/story-generator
+No real OpenAI request was made. Tests use a mocked client (responses.create
+returns canned JSON); the browser check replaced fetch for api.openai.com before
+the page loaded and typed a dummy key. The preview served for it had
+MANGAMATION_OPENAI_KEY_FILE unset (its key route answers with the app page).
+openai.txt was not opened.
+Automated: npm run check passes; npm test 171/171 (14 in
+tests/story-generator.test.mjs, 1 in tests/study-log-summary.test.mjs); npm run
+build verified (797 KiB, single file). Run on the committed branch alone, in a
+separate worktree.
+Mocked tests:
+- cost line 1 + N; an invalid premise and a missing key send nothing;
+- the outline request is strict json_schema, store false; checkOutline keeps one
+  rival, maps "partners" to Allies, drops "Frenemies" and unknown people, drops
+  cast outside the net in force, maps an unknown preset to the closest one
+  (lighthouse → rooftop), rejects fewer than 2 characters or 3 scenes;
+- a malformed outline or scene is retried once, then reported; Retry / Skip /
+  Stop after the report;
+- a rename, a rewritten summary, a deleted scene and a changed label are what the
+  scene requests carry (the old name appears in no request);
+- a full run (1 + 6 requests) builds a valid project: "Up to date", every scene
+  drawn, Place card with the setting description, an expression kept;
+- Stop after 3 of 6: 6 scenes saved, 3 written, 3 with their summary in What
+  happens, empty draft, 0 beats, 0 panels, still "Up to date";
+- Continue generating writes only scenes 4–6, into a copy (the saved project
+  deep-equals itself before and after);
+- the open project is never modified.
+Browser check (headless Chrome, built app, console errors: none; every OpenAI
+request mocked, no other external request):
+1. Story title → Generate a story with AI. No request before Generate outline;
+   the cost line follows the scene count (1 + 4 = 5); without a key the sheet says
+   "Add your OpenAI key first." and sends nothing.
+2. Outline: 10 cards. Renaming Ren → Taro by keyboard reached casts and the
+   summary; a relation label set to Rivals; scene 2 moved later with focus
+   following it.
+3. Write the story: scene 1 failed twice (malformed), "Scene 1 could not be
+   written…", Retry scene, then "Writing scene 3 of 4…"; 1 + 4 + 2 requests.
+4. The new story opened: four scenes, Manga "✓ Up to date with your draft",
+   Sync with no count, no badges.
+5. A second run stopped after 1 of 4: Save as a new story kept 4 scenes; Manga
+   "Up to date", 3 panels.
+6. Continue generating (3): 3 requests, "Wrote 3 of 3 scenes. Undo takes them
+   back."; 15 panels, "Up to date"; Undo brought the empty drafts back.
+7. Study log: story_generate_started, outline_edited (character, relation, scene
+   order), story_generate_failed {scene, 502}, story_written {completed, total,
+   stopped}, and the continued run.
+Not tested: a live OpenAI request (left for the author's first run), a screen
+reader, real touch.

@@ -444,6 +444,60 @@ Show what the AI will do, and its cost, before it runs. Amershi et al. (2019, G1
    long; outdated AI panels are visible because an edited panel goes back to its
    drawing and the count goes up by one.
 
+GENERATE A STORY WITH AI
+Story title (or Projects) → Generate a story with AI. Code: src/ai/story-generator.js
+(schemas, checks, the project builder, the scene loop; no DOM, no network) and
+src/writing/story-generator-ui.js (the sheet). Requests go through the writing
+service's structured() call: the same model, key (tab memory), one-request lock,
+cancellation and error messages as Sync.
+1. Premise: premise, characters 2–6 (4), scenes 3–10 (6), tone, constraints. The
+   cost line ("About 1 + N = T text requests … · no images") and, without a key,
+   the key field. Nothing is sent before Generate outline.
+2. Outline: one request, strict JSON schema; checkOutline then corrects it: unique
+   names, at most one rival, relation labels mapped to the known set (others
+   dropped), relations only between known people, nets from t 0 in order, scenes
+   laid end to end, cast only from the net in force (never empty), a preset plus
+   the place description. Cards: rename (reaches casts, nets and summaries), role,
+   description, net label, relation label, scene title, What happens, setting,
+   Place, ↑ ↓ ×, + Character, + Scene; Regenerate outline with a change note.
+3. Scenes: one request each, in order, with the outline, the net in force and the
+   previous scenes (summary and last sentence). checkScene keeps only the cast as
+   speakers, only shot words the Visual note understands, the eight faces, and
+   clamps stage positions. A malformed response is retried once; then Retry
+   scene / Skip it / Stop. Stop keeps what is done: Save as a new story (all
+   scenes; unwritten ones keep the summary in What happens and an empty draft,
+   draw no panels and do not count as out of sync), Continue or Discard.
+4. The new story is built like the test story (initializeSync, ensureWriting,
+   refreshPanels, validateProject), so the Manga tab says "Up to date". Each
+   setting description is a Place card pinned to Setting, which the drawing and
+   ✦ Draw with AI read. No AI artwork is drawn.
+Continue generating (story title menu, when scenes have no draft) writes only the
+empty scenes into a copy and applies it as one undoable change.
+
+STORY GENERATOR: DESIGN RATIONALE
+Outline before prose. Prompting a model means guessing what it will make from
+   what you type: the gulf of envisioning (Subramonyam et al., CHI 2024). A short
+   outline is cheap to make and quick to check, so the author confirms the intent
+   (who, which relationships, which scenes) before the costly part, and corrects it
+   where it is wrong instead of rewriting six scenes.
+You decide, the AI proposes. Mixed initiative (Horvitz 1999; Amershi et al. 2019,
+   G8–G9 support efficient correction and dismissal): every outline field is an
+   editable card, Regenerate takes a note, nothing is saved until Write the story,
+   and the result is a new story the author edits like any other.
+Cost and effect before running. Weisz et al. (2024) ask generative tools to make
+   their effects and costs clear; the sheet counts the requests before anything is
+   sent, says no images are drawn, says what each Regenerate or retry adds, and
+   the key is asked for in the same sheet only when it is missing.
+Stop, and keep what is done. User control and easy reversal (Shneiderman's golden
+   rules; Shneiderman 2022, Human-Centered AI): Stop works between scenes and never
+   throws work away; unwritten scenes are kept as plans the author can write or
+   generate later; Continue generating is one undoable change.
+Design for imperfection (Weisz et al. 2024). Model output is treated as a
+   proposal that may be wrong: strict schemas limit its shape, then app-side
+   checks correct names, labels, casts, shots and faces, or drop them, never save
+   them as-is; a malformed answer is retried once and then shown as a clear choice
+   (retry, skip, stop) instead of a silent failure.
+
 KNOWN LIMITS AND OPEN DESIGN QUESTIONS
 - Background photo: one per scene, used for every panel of it, whatever words in
   the draft pick as the backdrop (an indoor sentence in a scene with a street photo
@@ -454,8 +508,14 @@ KNOWN LIMITS AND OPEN DESIGN QUESTIONS
   after an edit the old key is orphaned, and which panel it belonged to cannot be
   told reliably (deleting or adding a sentence looks the same). The edited panel
   is simply counted as missing; its old picture stays in the project.
-- Manga: the study log (study-log.js) is not on main (it is on feature/sync-
-  preview), so ai_draw_started and manga_tab_opened are not logged yet.
+- Generate a story with AI: the cost line counts requests, not money (prices
+  change); it is "about" because Regenerate and retries add requests. Stop takes
+  effect between scenes: the request in flight is cancelled, not finished.
+- Generate a story with AI: a rename also replaces the old name as a whole word in
+  summaries and descriptions, so a name that is also a common word ("Rose") can
+  change other text; the cards show it before writing.
+- Generate a story with AI: settings outside the five presets are drawn with the
+  closest preset; the full description is on the Place card for ✦ Draw with AI.
 - Stager: the setting words are matched by the old patterns, unchanged, so
   "sympathy" still picks the road and "search" the gate. The Setting card shows the
   whole word it matched, so the cause is visible, and the lock overrides it.

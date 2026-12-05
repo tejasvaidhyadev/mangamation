@@ -68,6 +68,19 @@ Without a key, Sync uses simple rules for explicit character names and relations
 4. Select a scene on the timeline to arrange its cast, dialogue, and visual notes in the **Stager**.
 5. Open the **Manga** tab. It is drawn from your draft as you write, so there is nothing to build; a line at the top says if Sync has anything left to reconcile. AI artwork is optional.
 
+## Generate a story with AI
+
+Mangamation can draft a whole new story for you to edit. It uses your own OpenAI key and never changes the story you have open.
+
+1. Click the story title at the top, or **Projects**, then **Generate a story with AI**.
+2. Write a premise of a few sentences. Choose how many characters (2–6) and scenes (3–10), a tone, and optional constraints such as "set in a mountain village" or "include a betrayal".
+3. The sheet says what it will cost before anything is sent, for example "About 1 + 6 = 7 text requests to OpenAI with your key · no images": one request for the outline and one per scene. Regenerating the outline or retrying a scene adds one each. If no key is connected yet, paste it in the same sheet.
+4. Click **Generate outline**. Check the characters, the relationships over story time and the scenes. Rename, rewrite, reorder, add or remove anything, or use **Regenerate outline** with a note on what to change.
+5. Click **Write the story**. Scenes are written one at a time ("Writing scene 3 of 6…"). **Stop** keeps what is done. If a scene fails twice, choose **Retry scene**, **Skip it** or **Stop**.
+6. The result opens as a new story in your library, with the graph and draft in sync and the Manga tab drawn. AI artwork is not drawn; use **✦ Draw with AI** in the Manga tab for that.
+
+After **Stop**, **Save as a new story** keeps every scene: the unwritten ones keep their title and summary in **What happens** with an empty draft. Write them yourself, or click the story title and **Continue generating**, which writes only the empty scenes. Undo takes them back.
+
 ## Save, back up, and move stories
 
 The app normally saves stories in the browser you are using. They are not uploaded to an account or written back into the HTML file.
