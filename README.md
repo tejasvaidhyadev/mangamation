@@ -50,7 +50,7 @@ This is an optional way to serve the same built HTML file. It is useful if your 
 
 1. Click **Add OpenAI key**, beside **Sync**.
 2. Paste your own API key and click **Use key**.
-3. Use **Sync** for AI-assisted writing and relationship updates, or **AI artwork** in the manga preview to draw panels.
+3. Use **Sync** for AI-assisted writing and relationship updates, or **✦ Draw with AI** in the Manga tab to draw panels.
 
 The same key works for both features. You need an OpenAI API account with billing and access to the models used by the app. OpenAI checks the key on the first request; clicking **Use key** does not validate it or generate anything.
 

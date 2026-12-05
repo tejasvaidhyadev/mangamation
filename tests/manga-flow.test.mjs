@@ -105,3 +105,92 @@ test("old-project artwork stays on its own wording, not on the sentence that rep
   assert.ok(s.panels.some((x) => x.artwork === "asset-old"), "the art is kept in the project");
   assert.ok(!renderPages(p).join("").includes(data), "but not drawn on text it was not made for");
 });
+
+// ---------------------------------------------------------------- ✦ Draw with AI
+import { artPlan } from "../src/writing/manga-render.js";
+import { drawButton, drawQueue, drawEstimate, drawSummary } from "../src/writing/manga-ai-plan.js";
+import { removeUnusedArtwork } from "../src/media.js";
+
+const PNG = "data:image/png;base64,QUlBUlQ=";
+/** Give these plan items AI art, as a finished drawing run would. */
+function drawn(p, items) {
+  p.assets ??= {};
+  for (const x of items) {
+    const id = "asset-ai-" + x.key;
+    p.assets[id] = { name: "ai.png", type: "image/png", data: PNG };
+    const s = p.scenes.find((q) => q.id === x.sceneId);
+    s.mangaArt ??= {};
+    s.mangaArt[x.key] = id;
+  }
+}
+
+test("the button counts panels without AI art, and says when there are none", () => {
+  const p = fresh();
+  const plan = artPlan(p);
+  assert.ok(plan.length > 3);
+  assert.deepEqual(drawButton(plan), { ...drawButton(plan), label: `✦ Draw with AI (${plan.length})`, missing: plan.length, disabled: false });
+  drawn(p, plan.slice(0, 2));
+  const b = drawButton(artPlan(p));
+  assert.equal(b.missing, plan.length - 2);
+  assert.equal(b.label, `✦ Draw with AI (${plan.length - 2})`);
+  drawn(p, plan);
+  const done = drawButton(artPlan(p));
+  assert.equal(done.label, "✦ Drawn with AI");
+  assert.equal(done.disabled, true);
+  assert.match(done.title, /Tap a panel to redraw it/);
+  assert.equal(drawButton([]).disabled, true);
+});
+
+test("editing the text of a panel with AI art counts it again, and keeps its old picture", () => {
+  const p = fresh();
+  drawn(p, artPlan(p));
+  assert.equal(drawButton(artPlan(p)).missing, 0);
+  const target = artPlan(p).find((x) => p.scenes.find((s) => s.id === x.sceneId).draft.includes("."));
+  const s = p.scenes.find((q) => q.id === target.sceneId);
+  const kept = { ...s.mangaArt };
+  // change one sentence of that scene
+  const sentence = s.draft.split(/(?<=[.!?])\s+/)[0];
+  commit(p, () => { s.draft = s.draft.replace(sentence, "A completely different sentence happens here."); });
+  const after = artPlan(p);
+  const missing = drawQueue(after);
+  assert.ok(missing.length >= 1, "the edited panel needs drawing again");
+  assert.ok(missing.every((x) => x.sceneId === s.id), "only panels of the edited scene");
+  assert.equal(drawButton(after).label, `✦ Draw with AI (${missing.length})`);
+  assert.deepEqual(s.mangaArt, kept, "the drawings stay in the project");
+  removeUnusedArtwork(p);
+  for (const id of Object.values(kept)) assert.ok(p.assets[id], "and survive the clean-up");
+});
+
+test("the default scope draws missing panels only; the options draw one scene or everything", () => {
+  const p = fresh();
+  const plan0 = artPlan(p);
+  drawn(p, plan0.filter((_, i) => i % 2 === 0));
+  const plan = artPlan(p);
+  const queue = drawQueue(plan);
+  assert.deepEqual(queue.map((x) => x.key), plan.filter((x) => !x.hasArt).map((x) => x.key));
+  assert.equal(queue.length, plan0.filter((_, i) => i % 2 === 1).length);
+  const sceneId = plan[0].sceneId;
+  assert.ok(drawQueue(plan, "scene", sceneId).every((x) => x.sceneId === sceneId));
+  assert.equal(drawQueue(plan, "all").length, plan.length);
+});
+
+test("the sheet says how many, who pays and roughly how long", () => {
+  assert.equal(drawEstimate(1), "under a minute");
+  assert.equal(drawEstimate(12), "about 8 min");
+  assert.equal(drawEstimate(12, "low"), "about 4 min");
+  assert.equal(drawEstimate(12, "high"), "about 15 min");
+  assert.equal(drawSummary(12, "medium"), "Draw 12 panels · billed to your OpenAI account · about 8 min");
+  assert.equal(drawSummary(1), "Draw 1 panel · billed to your OpenAI account · under a minute");
+});
+
+test("an old project's AI art is still shown after opening, and after an unrelated edit", () => {
+  const p = fresh();
+  const plan = artPlan(p);
+  drawn(p, plan);
+  const saved = copy(p);
+  assert.equal(artPlan(saved).filter((x) => x.hasArt).length, plan.length);
+  const other = saved.scenes.find((s) => s.id !== plan[0].sceneId) || saved.scenes[0];
+  commit(saved, () => { other.title += " (renamed)"; });
+  assert.equal(artPlan(saved).filter((x) => x.hasArt).length, plan.length);
+  assert.ok(renderPages(saved).join("").includes(PNG));
+});

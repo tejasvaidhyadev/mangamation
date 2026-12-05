@@ -2030,7 +2030,24 @@ body.w-resizing-y * {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  border: 0;
+  margin: 0;
+  padding: 0;
 }
+.w-art-scopes legend { font-weight: 600; padding: 0; margin-bottom: 2px; }
+/* nothing left to draw: still focusable, so a tap or hover says why */
+.w-ai-art.done {
+  border-color: var(--w-line) !important;
+  color: var(--w-muted) !important;
+  font-weight: 500 !important;
+  cursor: default;
+}
+.w-art-summary { margin: 0; font-weight: 600; }
+.w-art-key { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.w-art-options { border-top: 1px solid var(--w-soft-line); padding-top: 8px; }
+.w-art-options > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.w-art-options[open] > summary { margin-bottom: 8px; }
+.w-art-options > * + * { margin-top: 10px; }
 .w-art-bar {
   height: 10px;
   border: 1.5px solid var(--w-line);
@@ -2043,6 +2060,7 @@ body.w-resizing-y * {
   background: var(--w-accent-mid);
   transition: width 0.3s;
 }
+@media (prefers-reduced-motion: reduce) { .w-art-bar i { transition: none; } }
 .w-art-progress small {
   color: var(--w-muted);
 }
