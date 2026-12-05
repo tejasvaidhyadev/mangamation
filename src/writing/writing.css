@@ -2576,3 +2576,105 @@ body.w-resizing-y * {
   margin-bottom: 2px;
   user-select: none;
 }
+/* Generate a story with AI: premise, outline cards, progress */
+.w-art.w-gen {
+  width: min(720px, calc(100vw - 48px));
+}
+.w-gen .w-row > .w-field {
+  flex: 1 1 140px;
+}
+.w-gen textarea,
+.w-gen input:not([type="password"]),
+.w-gen select {
+  font: inherit;
+}
+.w-gen-cost {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: var(--w-accent-soft, #eef6f3);
+  font-size: 13px;
+}
+.w-gen-outline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.w-gen-outline h3 {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+.w-gen-card {
+  border: 1px solid var(--w-line, #d6d6dc);
+  border-radius: 6px;
+  margin: 0;
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.w-gen-card legend {
+  font-weight: 600;
+  font-size: 12px;
+  padding: 0 4px;
+}
+.w-gen-card .w-row {
+  align-items: flex-end;
+}
+.w-gen-moves {
+  display: flex;
+  gap: 4px;
+}
+.w-gen .w-icon-btn {
+  min-width: 32px;
+  min-height: 32px;
+}
+.w-gen-rels {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.w-gen-rels li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.w-gen-rels li > span {
+  min-width: 140px;
+}
+.w-gen-regen {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.w-gen-regen > .w-field {
+  flex: 1 1 260px;
+}
+.w-gen-status {
+  font-weight: 600;
+  margin: 0;
+}
+.w-gen-marks {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--w-muted);
+}
+.w-gen-marks li.done {
+  color: var(--w-ink);
+}
+.w-gen-failure {
+  border-left: 3px solid #c0392b;
+  padding: 6px 10px;
+}
+.w-gen-scene .w-row > .w-field:last-child {
+  flex: 3 1 220px;
+}

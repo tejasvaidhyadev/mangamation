@@ -65,13 +65,14 @@ export function closePopover() {
   onClose?.();
 }
 
-export function modal(content, { className = "", onClose, label = "Dialog" } = {}) {
+// canClose: while it returns false, Escape and a tap outside do not close (a run in progress).
+export function modal(content, { className = "", onClose, label = "Dialog", canClose = () => true } = {}) {
   const box = el("div", { class: "w-modal " + className, role: "dialog", "aria-modal": "true", "aria-label": label }, content);
   const backdrop = el("div", { class: "w-modal-backdrop" }, box);
   document.body.appendChild(backdrop);
   const close = () => { backdrop.remove(); document.removeEventListener("keydown", onKey, true); onClose?.(); };
   const onKey = (e) => {
-    if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); }
+    if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); if (canClose()) close(); }
     if (e.key === "Tab") {
       const f = [...box.querySelectorAll("button:not([disabled]),input,textarea,select,summary,[tabindex='0']")];
       if (!f.length) return;
@@ -80,7 +81,7 @@ export function modal(content, { className = "", onClose, label = "Dialog" } = {
     }
   };
   document.addEventListener("keydown", onKey, true);
-  backdrop.addEventListener("pointerdown", (e) => { if (e.target === backdrop) close(); });
+  backdrop.addEventListener("pointerdown", (e) => { if (e.target === backdrop && canClose()) close(); });
   return { box, close };
 }
 

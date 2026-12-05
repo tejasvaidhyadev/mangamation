@@ -13,6 +13,8 @@ import { renderHeader, button, field } from "./app-ui.js";
 import { ProjectLibrary } from "./library.js";
 import { mountWriting } from "./writing/writing-view.js";
 import { mangaHTML } from "./writing/manga-export.js";
+import { openStoryGenerator, openContinueStory } from "./writing/story-generator-ui.js";
+import { unwrittenScenes } from "./ai/story-generator.js";
 import testStory from "../docs/test-stories/test-story.mangamation.json";
 import morphdom from "morphdom";
 
@@ -308,7 +310,7 @@ function download(filename, content, type) {
 function projectModal() {
   openModal(
     "Your story",
-    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("example", "Open example", "book", "secondary")}${button("figure-example", "Open relationship example", "book", "secondary")}${button("test-story", "Open test story", "book", "secondary", 'title="A six-scene story that uses every shot, sound effects, four relation nets and a background photo slot"')}</div>`,
+    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("example", "Open example", "book", "secondary")}${button("figure-example", "Open relationship example", "book", "secondary")}${button("test-story", "Open test story", "book", "secondary", 'title="A six-scene story that uses every shot, sound effects, four relation nets and a background photo slot"')}${button("generate-story", "Generate a story with AI", "book", "secondary", 'title="An outline to check and edit, then the scenes: opens as a new story"')}${unwrittenScenes(project).length ? button("continue-story", `Continue generating (${unwrittenScenes(project).length})`, "book", "secondary", 'title="Write only the scenes that have no draft yet"') : ""}</div>`,
     (f) =>
       saveModal(() => {
         project.title = f.get("title");
@@ -371,6 +373,35 @@ const actions = {
   "figure-example": () => createStory(figureOneProject()),
   // the full test story (docs/test-stories), bundled into the app so it opens offline
   "test-story": () => createStory(validateProject(copy(testStory), { restoreSuggestions: true })),
+  // Generate a story with AI: a new story; the open one is never changed
+  "generate-story": () => {
+    closeModal();
+    openStoryGenerator({
+      onCreate: async (p) => {
+        await createStory(p);
+        notify("Your generated story opened as a new story. The Manga tab draws it.");
+      },
+    });
+  },
+  // Continue generating: only the scenes with no draft, as one undoable change
+  "continue-story": () => {
+    closeModal();
+    const start = copy(project);
+    openContinueStory({
+      project: start,
+      onDone: async (next, result) => {
+        if (JSON.stringify(project) !== JSON.stringify(start)) {
+          await createStory(next);
+          notify("The story changed meanwhile, so the result opened as a separate story.");
+          return;
+        }
+        const before = copy(project);
+        project = next;
+        record(before);
+        notify(`Wrote ${result.completed} of ${result.total} scenes. Undo takes them back.`);
+      },
+    });
+  },
   library: () => libraryModal(),
   archived: () => libraryModal(true),
   "open-project": async (el) => {
@@ -402,7 +433,7 @@ async function libraryModal(archived = false) {
   const list = await library.list({ archived });
   openModal(
     archived ? "Archived stories" : "Your story library",
-    `<p class="modal-intro">${library.sessionOnly ? "Browser saving is unavailable. Stories last for this tab only." : "Each story saves separately in this browser and location."} Export a project file to keep a portable backup.</p><div class="library-toolbar">${button("new", "New story", "plus", "primary")}${button("import", "Import project", "upload", "secondary")}${button("save-copy", "Save current as a copy", "copy", "secondary")}</div><label class="field"><span>Find a story</span><input id="library-search" type="search" placeholder="Search titles"></label><div class="library-list">${list.map((r) => `<article class="library-item" data-library-title="${esc(r.title.toLowerCase())}"><button type="button" class="library-open" data-action="${archived ? "restore-project" : "open-project"}" data-id="${r.id}"><strong>${esc(r.title)} ${r.id === projectId ? "· Open" : ""}</strong><small>${r.scenes} scenes · ${r.panels} panels · ${new Date(r.updatedAt).toLocaleDateString()}</small></button>${archived ? button("restore-project", "Restore", "", "secondary small", `data-id="${r.id}"`) : button("archive-project", "Archive", "", "small", `data-id="${r.id}" ${r.id === projectId ? 'disabled title="Open another story before archiving this one"' : ""}`)}</article>`).join("") || '<p class="form-help">No stories here yet.</p>'}</div>${button(archived ? "library" : "archived", archived ? "← All stories" : "Archived stories", "", "small")}`,
+    `<p class="modal-intro">${library.sessionOnly ? "Browser saving is unavailable. Stories last for this tab only." : "Each story saves separately in this browser and location."} Export a project file to keep a portable backup.</p><div class="library-toolbar">${button("new", "New story", "plus", "primary")}${button("import", "Import project", "upload", "secondary")}${button("save-copy", "Save current as a copy", "copy", "secondary")}${button("generate-story", "Generate a story with AI", "book", "secondary")}</div><label class="field"><span>Find a story</span><input id="library-search" type="search" placeholder="Search titles"></label><div class="library-list">${list.map((r) => `<article class="library-item" data-library-title="${esc(r.title.toLowerCase())}"><button type="button" class="library-open" data-action="${archived ? "restore-project" : "open-project"}" data-id="${r.id}"><strong>${esc(r.title)} ${r.id === projectId ? "· Open" : ""}</strong><small>${r.scenes} scenes · ${r.panels} panels · ${new Date(r.updatedAt).toLocaleDateString()}</small></button>${archived ? button("restore-project", "Restore", "", "secondary small", `data-id="${r.id}"`) : button("archive-project", "Archive", "", "small", `data-id="${r.id}" ${r.id === projectId ? 'disabled title="Open another story before archiving this one"' : ""}`)}</article>`).join("") || '<p class="form-help">No stories here yet.</p>'}</div>${button(archived ? "library" : "archived", archived ? "← All stories" : "Archived stories", "", "small")}`,
     null,
     { wide: true },
   );
