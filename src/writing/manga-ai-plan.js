@@ -1,12 +1,10 @@
-// What "✦ Draw with AI" would do, worked out from artPlan() without the DOM, so the
-// button, the sheet and the tests agree. A panel's AI art is stored under a key made
-// from its kind, text, dialogue and cast: when the text changes the key changes, the
-// panel falls back to the built-in drawing and counts as missing again (its old
-// picture stays in the project). Which missing panel "used to" have art cannot be
-// told reliably, so there is one count: panels without AI art.
+// Generation scopes and exact image requests, shared by Build and its inspector.
+// Generated mode shows an unfinished placeholder where art is missing; saved
+// artwork remains available and provenance marks outdated images for rebuilding.
+// Scene panels and the separate book cover share the four-reference limit.
 
-import { referenceFor } from "./manga-render.js";
-import { sceneBoardText } from "./scene-board-context.js";
+import { characterReferenceFor } from "./manga-render.js";
+import { sceneBoardText, sceneSettingText } from "./scene-board-context.js";
 import { sketchLabels } from "./sketch-labels.js";
 import { resolveSceneReferences } from "./scene-references.js";
 
@@ -56,6 +54,19 @@ export const SOFT_BACKGROUND = new Set(["close", "hands"]);
 /** The most reference images the image service accepts in one request. */
 export const MAX_REFERENCES = 4;
 export const MAX_IMAGE_PROMPT = 8000;
+const MANGA_REFERENCE_STYLE = "Reference rendering: every supplied image provides subject information, not the final rendering style. Redraw all people, faces, clothing, objects and environments as hand-inked Japanese manga with expressive drawn features, clean contour lines, hatching, solid blacks and screentones. Preserve recognizable identity and authored details while translating photographic textures into drawn shapes. Never return a grayscale photograph, photorealistic portrait, live-action still, photo collage, pasted photo face or camera-rendered skin.";
+
+function settingPriority(project, scene, { cover = false } = {}) {
+  if (!scene) return "";
+  const custom = scene.settingDescription?.trim() || resolveSceneReferences(project, scene).setting;
+  if (custom) return `Setting precedence: the assigned setting image and explicit setting description define this location (${sceneSettingText(project, scene)}). Use the setting image for its layout and landmarks and the description for authored details; these override inferred or generic location names. Visual notes add relevant detail within this setting, rather than replacing it because they mention another location.`;
+  if (scene.settingLocked) return `Setting precedence: the author locked this scene to ${sceneSettingText(project, scene)}. Keep that setting; incidental location words in narration or visual notes must not replace it. Apply relevant lighting, objects and staging within the locked setting.`;
+  return `Setting precedence: there is no locked setting, custom setting description or assigned setting image. An explicit location in the ${cover ? "opening scene's" : "current scene's"} complete visual notes is authoritative over automatically inferred or generic location names in the Shot and Setting above; those names are fallback guesses. Use the authored location for this ${cover ? "cover" : "moment"}, preserving its relevant landmarks. A mention of a prop, doorway or nearby room must not replace the authored place with a generic interior. Notes for other moments or later scenes do not move this ${cover ? "cover" : "panel"} to those locations.`;
+}
+
+function visualNotes(scene) {
+  return typeof scene?.notes === "string" && scene.notes.trim() ? scene.notes : "";
+}
 
 /** A scene's background photo, chosen with "Use as background": { imageId, caption, data } or null. */
 export function backgroundPhoto(project, scene) {
@@ -77,6 +88,7 @@ export function aiRequestFor(project, plan, item, { sketch = null } = {}) {
   const resolved = resolveSceneReferences(project, scene);
   const photo = backgroundPhoto(project, scene);
   let prompt = item.prompt;
+  prompt += `\n${MANGA_REFERENCE_STYLE}`;
   const addReference = (role, label, data, instruction, limit = MAX_REFERENCES) => {
     if (!data) return;
     const previous = references.findIndex(ref => ref.data === data);
@@ -104,15 +116,12 @@ export function aiRequestFor(project, plan, item, { sketch = null } = {}) {
     addReference("background", "Background photo", photo.data,
       `is a photo of this scene's setting. Use it as the place: keep its layout, landmarks and light, but redraw it completely as black-and-white manga ink and screentone, never as a photo${soft ? `. This panel is ${item.kind === "hands" ? "a close-up of hands" : "a close-up"}: keep the place soft and out of focus behind ${item.kind === "hands" ? "the hands" : "the character"}` : ""}. This image takes priority over default location names in the scene text.`);
   }
-  const design = referenceFor(project, plan, item);
-  addReference("character", `Design of ${name(item.main)}`, design,
-    `shows the design of ${name(item.main)}: keep their face, hair and clothes the same. Its appearance takes priority over written appearance defaults; use it for identity, not its background.`);
-  // Reserve one slot for the combined staging/sketch guide. A normal two-person
-  // scene fits its setting, both character drawings, and the guide in four images.
-  for (const character of resolved.characters) {
-    if (!(item.cast || []).includes(character.personaId) || character.personaId === item.main) continue;
-    addReference("character", `Design of ${name(character.personaId)}`, character.data,
-      `shows the design of ${name(character.personaId)}: keep their face, hair and clothes the same. Its appearance takes priority over written appearance defaults; use it for identity, not its background.`, MAX_REFERENCES - (sketch ? 1 : 0));
+  // Every visible character gets the same identity lookup, including inherited
+  // drawings and usable face panels. The guide reserves one of four image slots.
+  for (const personaId of item.cast || []) {
+    const design = characterReferenceFor(project, plan, item, personaId);
+    addReference("character", `Design of ${name(personaId)}`, design,
+      `shows the design of ${name(personaId)}: keep their face, hair, age, clothing and proportions the same. This image is authoritative for appearance; conflicting written appearance defaults must not replace it. Use it for identity, not its background. If it is a photograph, reinterpret the recognizable person as drawn manga; do not reproduce photographic skin, lighting or texture.`, MAX_REFERENCES - (sketch ? 1 : 0));
   }
   const hasLabels = sketchLabels(scene).length > 0;
   addReference("sketch", "Scene staging and sketch", sketch,
@@ -129,6 +138,10 @@ export function aiRequestFor(project, plan, item, { sketch = null } = {}) {
       person ? `is a visual reference for ${name(person)}.` : "is a visual reference for this scene. Use the details that fit the current panel.");
   }
   if (scene?.settingDescription?.trim()) prompt += `\nSetting description: ${scene.settingDescription.trim()}`;
+  prompt += `\n${settingPriority(project, scene)}`;
+  const notes = visualNotes(scene);
+  if (notes) prompt += "\nComplete scene visual notes (authored guidance, not extra story events):\n" + notes +
+    "\nUse the details relevant to the current Shot and Moment only. If these notes describe a sequence of camera views or actions, choose the matching view; do not combine the sequence into a collage, repeat the whole sequence in each panel, or add another story event. Preserve the selected setting precedence above.";
   if (scene?.settingLocked && scene.background === "blank" && !photo && references.length) {
     prompt += hasLabels
       ? "\nUse the author's labelled sketches and keep the rest of the backdrop simple."
@@ -149,6 +162,7 @@ function coverRequestFor(project, plan, item) {
   const resolved = scenes.map(scene => ({ scene, refs: resolveSceneReferences(project, scene) }));
   const references = [], omittedReferences = [];
   let prompt = item.prompt;
+  prompt += `\n${MANGA_REFERENCE_STYLE}`;
   const add = (role, label, data, instruction, required) => {
     if (!data) return;
     const existing = references.findIndex(ref => ref.data === data);
@@ -166,15 +180,17 @@ function coverRequestFor(project, plan, item) {
   };
   for (const personaId of item.cast) {
     const person = project.personas.find(value => value.id === personaId);
-    const design = resolved.map(({ refs }) => refs.characters.find(value => value.personaId === personaId)).find(Boolean);
-    const prior = !design && plan.find(panel => panel.kind !== "cover" && panel.cast.includes(personaId) && project.assets?.[project.scenes.find(scene => scene.id === panel.sceneId)?.mangaArt?.[panel.key]]?.data);
-    const data = design?.data || (prior && project.assets[project.scenes.find(scene => scene.id === prior.sceneId).mangaArt[prior.key]].data);
+    const data = characterReferenceFor(project, plan, item, personaId);
     add("character", `Design of ${person?.name || personaId}`, data,
-      `shows ${person?.name || personaId}. Keep this character's face, hair, clothing and proportions consistent. Use only their identity from this image, not the panel composition, background, lettering or other people.`, true);
+      `shows ${person?.name || personaId}. Keep this character's face, hair, age, clothing and proportions consistent. This image is authoritative for appearance; conflicting written appearance defaults must not replace it. Use only their identity from this image, not the panel composition, background, lettering or other people. If it is a photograph, reinterpret the recognizable person as drawn manga; do not reproduce photographic skin, lighting or texture.`, true);
   }
   const setting = resolved[0]?.refs.setting;
   add("background", "Opening setting", setting?.data,
     "shows the opening setting. Redraw its atmosphere and landmarks in manga ink as the cover background; preserve the character designs from their own reference images.", false);
+  if (scenes[0]) prompt += `\nOpening ${settingPriority(project, scenes[0], { cover: true })}`;
+  const notes = scenes.filter(scene => visualNotes(scene)).map(scene => `${scene.title || scene.id}:\n${visualNotes(scene)}`);
+  if (notes.length) prompt += "\nComplete story visual notes (scene-specific context for the cover):\n" + notes.join("\n\n") +
+    "\nUse these notes for consistent designs, relevant visual motifs and atmosphere in one cover composition. The opening setting remains authoritative. Later locations and camera/action sequences are context, not a request for a collage, sequential panels, or every event at once. Draw no text from these notes.";
   const promptOverflow = prompt.length > MAX_IMAGE_PROMPT ? { characters: prompt.length, limit: MAX_IMAGE_PROMPT } : null;
   return { prompt, size: item.size, references, omittedReferences, promptOverflow };
 }

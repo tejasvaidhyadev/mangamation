@@ -338,7 +338,11 @@ export function writeGraphChange(p, original, change) {
   let inserted = false;
   const changed = [];
   const ops = [];
+  const affected = new Set(scenesForChanges(p, [change]).map(scene => scene.id));
   for (const scene of p.scenes) {
+    // Earlier dry-run changes may have inserted paragraphs into this work copy.
+    // Their synthetic indexes must never make a later net rewrite another scene.
+    if (!affected.has(scene.id)) continue;
     const originalScene = original.scenes.find(s => s.id === scene.id);
     const before = scene.draft;
     const list = paragraphs(scene.draft).map((text, index) => {

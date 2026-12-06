@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { figureOneProject, copy, validateProject } from "../src/model.js";
-import { artPlan, referenceFor } from "../src/writing/manga-render.js";
+import { artPlan, characterReferenceFor } from "../src/writing/manga-render.js";
 import { aiRequestFor, serviceBody, backgroundPhoto, photosIn, drawSummary } from "../src/writing/manga-ai-plan.js";
 import { createImageService, validateImageRequest, IMAGE_MODELS, MAX_REFERENCES } from "../src/ai/image-service.js";
 import { makePNG } from "../scripts/png.mjs";
@@ -114,7 +114,8 @@ test("photo and character design go together, photo first, each labelled (no one
   const item = plan.find((x) => x.sceneId === s.id && x.main === "pa");
   const req = aiRequestFor(p, plan, item);
   assert.deepEqual(req.references.map((r) => [r.role, r.label]), [["background", "Background photo"], ["character", "Design of A"]]);
-  assert.match(req.prompt, /^Image 2 shows the design of A: keep their face, hair and clothes the same\./m);
+  assert.match(req.prompt, /^Image 2 shows the design of A:/m);
+  assert.match(req.prompt, /authoritative.*appearance/i);
   const body = serviceBody(req, OPTS);
   assert.deepEqual(body.references, [PHOTO, DESIGN]);
   assert.equal(body.reference, undefined);
@@ -125,36 +126,47 @@ test("photo and character design go together, photo first, each labelled (no one
   assert.deepEqual(await bytes(images[1]), Buffer.from(DESIGN.split(",")[1], "base64"));
 });
 
-test("requests without new board context still use the original single-design or prompt-only format", async () => {
-  // Figure 1 with a design pinned to A and an earlier AI panel: the old code built
-  // { prompt, model, size, quality } plus reference = referenceFor(...)
+test("identity requests preserve prompt-only and single-image formats and send every visible identity", async () => {
   const p = figureOneProject();
   p.assets = { "asset-design": { name: "a.png", data: DESIGN }, "asset-ai": { name: "ai.png", data: PHOTO } };
   const s = p.scenes[0];
   s.board = { notes: [], images: [{ id: "img-design", asset: "asset-design", caption: "", x: 30, y: 80, link: { kind: "persona", id: "pa" } }], pos: {} };
-  const first = artPlan(p)[0];
+  const first = artPlan(p).find(item => item.faceIds.includes("pb"));
   p.scenes.find((x) => x.id === first.sceneId).mangaArt = { [first.key]: "asset-ai" };
-  let withRef = 0, without = 0;
+  let single = 0, multiple = 0, without = 0;
   for (const project of [figureOneProject(), p]) {
     const plan = artPlan(project);
     for (const item of plan) {
-      const legacy = { prompt: item.prompt, model: OPTS.model, size: item.size, quality: OPTS.quality };
-      const ref = referenceFor(project, plan, item);
-      if (ref) { legacy.reference = ref; withRef++; } else without++;
-      const now = serviceBody(aiRequestFor(project, plan, item), OPTS);
-      assert.ok(now.prompt.startsWith(legacy.prompt), item.label);
-      if (ref) assert.match(now.prompt, /Image 1 shows the design/);
-      assert.deepEqual({ ...now, prompt: legacy.prompt }, legacy);
+      const refs = [...new Set(item.cast.map(id => characterReferenceFor(project, plan, item, id)).filter(Boolean))];
+      const request = aiRequestFor(project, plan, item);
+      assert.deepEqual(request.references.map(ref => ref.data), refs, `${item.label}: every visible person's identity is supplied`);
+      const now = serviceBody(request, OPTS);
+      assert.ok(now.prompt.startsWith(item.prompt), item.label);
       validateImageRequest(now);
-      const [a, b] = [await send(now), await send(legacy)];
-      assert.equal(a.method, b.method);
-      if (a.method === "edit") {
-        assert.equal(a.params.image.name, b.params.image.name, "one file, named as before");
-        assert.deepEqual(await bytes(a.params.image), await bytes(b.params.image));
-      } else assert.equal(JSON.stringify(a.params), JSON.stringify(b.params));
+      const call = await send(now);
+      if (!refs.length) {
+        without++;
+        assert.equal(now.reference, undefined);
+        assert.equal(now.references, undefined);
+        assert.equal(call.method, "generate");
+      } else {
+        assert.equal(call.method, "edit");
+        if (refs.length === 1) {
+          single++;
+          assert.equal(now.reference, refs[0], "one identity retains the single-reference API format");
+          assert.equal(now.references, undefined);
+        } else {
+          multiple++;
+          assert.deepEqual(now.references, refs);
+          assert.equal(now.reference, undefined);
+        }
+        const images = [].concat(call.params.image);
+        assert.equal(images.length, refs.length);
+        for (let i = 0; i < refs.length; i++) assert.deepEqual(await bytes(images[i]), Buffer.from(refs[i].split(",")[1], "base64"), "identity bytes arrive in the declared order");
+      }
     }
   }
-  assert.ok(withRef > 0 && without > 0, "the check covered requests with and without a reference");
+  assert.ok(single > 0 && multiple > 0 && without > 0, "the check covered zero, one and multiple identity images");
 });
 
 test("an unpinned note, reference caption and freehand sketch guide the same scene request", () => {

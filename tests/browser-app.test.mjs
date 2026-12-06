@@ -154,7 +154,7 @@ test("connection cannot change mid-request and all views receive key changes", a
 test("manga export contains the same current pages, escapes author text and needs no external assets", () => {
   const project = figureOneProject();
   project.title = '<script>alert("title")</script>';
-  project.scenes[0].draft += "\n\nA looks up at the moon.";
+  project.scenes[0].draft += "\n\nA remembers the promise.";
   const before = structuredClone(project);
   const html = mangaHTML(project);
   for (const page of renderPages(project, { rtl: false })) assert.ok(html.includes(page));
@@ -163,8 +163,8 @@ test("manga export contains the same current pages, escapes author text and need
     html
       .replace(/<[^>]*>/g, " ")
       .replace(/\s+/g, " ")
-      .includes("A looks up at the moon"),
-    "Export includes the new draft sentence",
+      .includes("A remembers the promise"),
+    "Export includes the new unseen story fact",
   );
   assert.ok(html.includes("&lt;script&gt;"));
   assert.doesNotMatch(html, /<script|(?:src|href)="https?:/);

@@ -4,15 +4,16 @@ import { el, svg, icon, ICONS, popover, closePopover, positionPopover } from "./
 import { activeNet, EXPRESSIONS, okUrl, uid } from "../model.js";
 import { readArtwork, addArtwork } from "../media.js";
 import { resolveSceneReferences } from "./scene-references.js";
+import { assignedCharacterReference } from "./identity-references.js";
 import { assignImageUse, imageUseValue } from "./board-image-roles.js";
 import { boardMaterial, boardConnection, connectBoardMaterial } from "./board-connections.js";
 import { captureBoardImport } from "./board-import-target.js";
-import { BOARD_ZOOM_MIN, BOARD_ZOOM_MAX, clampBoardZoom, boardSurface, zoomBoardAt, fitBoardZoom, boardPoint, boardPercent, boardDragPercent } from "./board-viewport.js";
-import { canvasSpace, canvasPosition, canvasPercent, stageRectangle, canvasBounds, unionCanvasBounds, resizeCanvasBox } from "./board-canvas.js";
+import { BOARD_ZOOM_MIN, BOARD_ZOOM_MAX, clampBoardZoom, boardSurface, preserveBoardView, zoomBoardAt, panBoardBy, fitBoardZoom, boardPoint, boardPercent } from "./board-viewport.js";
+import { createCanvasSpaceResolver, canvasPercent, stageRectangle, stageGrabOffset, stageDragPosition, canvasBounds, unionCanvasBounds, resizeCanvasBox } from "./board-canvas.js";
+import { captureCanvasDrag } from "./board-pointer-drag.js";
 import "./board-enhancements.css";
-import { scenePanelCount } from "./panel-count.js";
 import { lookOf, palette, toneDefs, bust } from "./manga-art.js";
-import { explainShots, SHOT_LABELS, chapterBeats, nearer, CARD_USE } from "./manga-render.js";
+import { explainShots, SHOT_LABELS, chapterBeats, scenePacingSummary, nearer, CARD_USE } from "./manga-render.js";
 import {
   MAX_SKETCH_LABELS, MAX_SKETCH_LABEL, MAX_SKETCH_PROMPT,
   sketchLabels, looseStrokeIndices, strokeBounds, selectSketchStrokes, deleteSketchDrawing, eraseSketchStrokes,
@@ -151,12 +152,15 @@ export function createBoard(w) {
     return api.commit(() => { const s = api.project.scenes.find((x) => x.id === id); if (s) fn(s, api.project); }, null, label);
   };
   const references = (s) => resolveSceneReferences(api.project, s);
-  const drawingFor = (s, id) => references(s).characters.find(ref => ref.personaId === id);
-  const referenceSignature = (s) => JSON.stringify([references(s).characters.map(ref => [ref.personaId, ref.assetId]), references(s).setting?.assetId]);
+  const drawingFor = (s, id) => assignedCharacterReference(api.project, s, id);
+  const referenceSignature = (s) => JSON.stringify([s.cast.map(id => {
+    const ref = drawingFor(s, id); return ref && [ref.personaId, ref.assetId, ref.sceneId, ref.inherited, api.project.scenes.find(source => source.id === ref.sceneId)?.title];
+  }), references(s).setting?.assetId]);
   const importTarget = (sceneId, spot) => captureBoardImport(api, sceneId, { ...spot, space: { ...spaceFor(sceneId) } }, () => !destroyed);
-  const spaceFor = (id = sid()) => canvasSpace(api.project.scenes.find(s => s.id === id), Math.max(200, scroll.clientWidth), Math.max(760, scroll.clientHeight));
+  const referenceSpace = createCanvasSpaceResolver();
+  const spaceFor = (id = sid()) => referenceSpace(api.project.scenes.find(s => s.id === id), scroll.clientWidth, scroll.clientHeight);
   const preserveSpace = (s, space = spaceFor(s.id)) => { s.board ??= { notes: [], images: [], pos: {} }; s.board.space ??= { ...space }; };
-  let viewBounds = null, resizeGesture = null, applyingView = false, edgeFrame = null;
+  let viewBounds = null, resizeGesture = null;
   function contentBounds() {
     const s = scene(), space = spaceFor();
     const rectangles = [];
@@ -181,9 +185,12 @@ export function createBoard(w) {
       viewportWidth: Math.max(1, scroll.clientWidth), viewportHeight: Math.max(1, scroll.clientHeight), scale: boardZoom() };
   }
   function applyBoardZoom(preserve = false) {
-    const oldLeft = parseFloat(board.style.left) || 0, oldTop = parseFloat(board.style.top) || 0;
-    const view = boardSurface(boardExtent());
-    applyingView = true;
+    const previous = { left: parseFloat(board.style.left) || 0, top: parseFloat(board.style.top) || 0,
+      scrollLeft: scroll.scrollLeft, scrollTop: scroll.scrollTop };
+    const extent = boardExtent();
+    const preserved = preserve ? preserveBoardView(extent, previous) : null;
+    if (preserved) viewBounds = preserved.bounds;
+    const view = preserved?.surface || boardSurface(extent);
     Object.assign(surface.style, { width: `${view.width}px`, height: `${view.height}px` });
     Object.assign(board.style, { left: `${view.left}px`, top: `${view.top}px`, transform: `scale(${view.scale})` });
     board.style.setProperty("--canvas-left", `${viewBounds.left}px`);
@@ -193,15 +200,14 @@ export function createBoard(w) {
     const space = spaceFor();
     Object.assign(sketch.style, { left: `${viewBounds.left}px`, top: `${viewBounds.top}px`, width: `${viewBounds.right - viewBounds.left}px`, height: `${viewBounds.bottom - viewBounds.top}px` });
     sketch.setAttribute("viewBox", `${viewBounds.left / space.width * 100} ${viewBounds.top / space.height * 100} ${(viewBounds.right-viewBounds.left)/space.width*100} ${(viewBounds.bottom-viewBounds.top)/space.height*100}`);
-    if (preserve) scroll.scrollTo(scroll.scrollLeft + view.left - oldLeft, scroll.scrollTop + view.top - oldTop);
-    if (preserve && panDrag) { panDrag.left += view.left - oldLeft; panDrag.top += view.top - oldTop; }
-    applyingView = false;
+    if (preserved) scroll.scrollTo(preserved.scrollLeft, preserved.scrollTop);
     zoomReset.textContent = `${Math.round(view.scale * 100)}%`;
     zoomOut.disabled = view.scale <= BOARD_ZOOM_MIN;
     zoomIn.disabled = view.scale >= BOARD_ZOOM_MAX;
   }
+  const viewGestureActive = () => drag || pinDrag || stroke || selection || erasure || panDrag || stageDragging || resizeGesture;
   function setBoardZoom(scale, cursor = null) {
-    if (!scene() || drag || pinDrag || stroke || selection || erasure || panDrag || stageDragging || resizeGesture) return;
+    if (!scene() || viewGestureActive()) return;
     const view = boardExtent();
     const next = zoomBoardAt({ ...view, scrollLeft: scroll.scrollLeft, scrollTop: scroll.scrollTop,
       cursorX: cursor?.x ?? view.viewportWidth / 2, cursorY: cursor?.y ?? view.viewportHeight / 2 }, scale);
@@ -212,35 +218,38 @@ export function createBoard(w) {
     drawLinks();
   }
   function fitBoard() {
+    if (!scene() || viewGestureActive()) return;
     viewBounds = contentBounds();
     const view = boardExtent();
     setBoardZoom(fitBoardZoom(view.worldWidth, view.worldHeight, view.viewportWidth, view.viewportHeight));
     scroll.scrollTo(0, 0);
   }
-  function growCanvas() {
-    edgeFrame = null;
-    if (!root.isConnected || applyingView || !viewBounds || st.leftMode !== "stager") return;
-    const margin = Math.max(400, Math.max(scroll.clientWidth, scroll.clientHeight) / boardZoom());
-    let changed = false;
-    if (scroll.scrollLeft < 40) { viewBounds.left -= margin; changed = true; }
-    if (scroll.scrollTop < 40) { viewBounds.top -= margin; changed = true; }
-    if (scroll.scrollWidth - scroll.scrollLeft - scroll.clientWidth < 40) { viewBounds.right += margin; changed = true; }
-    if (scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40) { viewBounds.bottom += margin; changed = true; }
-    if (changed) { applyBoardZoom(true); drawLinks(); }
+  function panCanvasBy(dx, dy) {
+    if (!scene() || (!dx && !dy)) return;
+    const next = panBoardBy({ ...boardExtent(), scrollLeft: scroll.scrollLeft, scrollTop: scroll.scrollTop }, dx, dy);
+    viewBounds = next.bounds;
+    applyBoardZoom();
+    scroll.scrollTo(next.scrollLeft, next.scrollTop);
   }
-  scroll.addEventListener("scroll", () => { if (!edgeFrame && !applyingView) edgeFrame = requestAnimationFrame(growCanvas); });
   const cursorInBoard = (event) => {
     const rect = scroll.getBoundingClientRect();
     const x = event.clientX - rect.left - scroll.clientLeft, y = event.clientY - rect.top - scroll.clientTop;
     return { x: x >= 0 && x <= scroll.clientWidth ? x : scroll.clientWidth / 2,
       y: y >= 0 && y <= scroll.clientHeight ? y : scroll.clientHeight / 2 };
   };
-  let nativeGesture = null, panDrag = null, stageDragging = false;
+  let nativeGesture = null, panDrag = null, stageDragging = false, cancelStageDrag = null;
   scroll.addEventListener("wheel", event => {
-    if (!event.ctrlKey && !event.metaKey) return;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroll.clientHeight : 1;
+    if (!event.ctrlKey && !event.metaKey) {
+      // Text fields keep their own scrolling; the surrounding canvas pans freely.
+      if (event.target.closest("textarea,select,[contenteditable]")) return;
+      event.preventDefault(); event.stopPropagation();
+      panCanvasBy(event.shiftKey && !event.deltaX ? event.deltaY * unit : event.deltaX * unit,
+        event.shiftKey && !event.deltaX ? 0 : event.deltaY * unit);
+      return;
+    }
     event.preventDefault(); event.stopPropagation();
     if (nativeGesture) return;
-    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroll.clientHeight : 1;
     const delta = Math.max(-500, Math.min(500, event.deltaY * unit));
     setBoardZoom(boardZoom() * Math.exp(-delta * 0.002), cursorInBoard(event));
   }, { passive: false });
@@ -256,18 +265,31 @@ export function createBoard(w) {
   scroll.addEventListener("gestureend", event => { event.preventDefault(); event.stopPropagation(); endNativeGesture(); }, { passive: false });
   document.addEventListener("gestureend", endNativeGesture);
   scroll.addEventListener("pointerdown", event => {
-    if (event.button !== 1 || !scene()) return;
+    if (viewGestureActive()) { event.preventDefault(); event.stopPropagation(); return; }
+    const rect = scroll.getBoundingClientRect();
+    if (event.clientX >= rect.left + scroll.clientLeft + scroll.clientWidth || event.clientY >= rect.top + scroll.clientTop + scroll.clientHeight) return;
+    const background = event.button === 0 && (!event.pointerType || event.pointerType === "mouse") && !st.sketching && !labelMode && !eraseMode && !st.linkFrom &&
+      !event.target.closest("[data-ckey],[data-token],[data-sketch-label],button,input,textarea,select,a");
+    if ((event.button !== 1 && !background) || !scene()) return;
     event.preventDefault(); event.stopPropagation();
+    scroll.focus({ preventScroll: true });
+    if (background) selectCard(null);
     scroll.setPointerCapture(event.pointerId);
-    panDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: scroll.scrollLeft, top: scroll.scrollTop };
+    panDrag = { id: event.pointerId, x: event.clientX, y: event.clientY };
     scroll.classList.add("is-panning");
   }, true);
   scroll.addEventListener("pointermove", event => {
     if (!panDrag || event.pointerId !== panDrag.id) return;
     event.preventDefault(); event.stopPropagation();
-    scroll.scrollTo(panDrag.left - (event.clientX - panDrag.x), panDrag.top - (event.clientY - panDrag.y));
+    const dx = panDrag.x - event.clientX, dy = panDrag.y - event.clientY;
+    panDrag.x = event.clientX; panDrag.y = event.clientY;
+    panCanvasBy(dx, dy);
   });
-  const endPan = event => { if (panDrag?.id === event.pointerId) { panDrag = null; scroll.classList.remove("is-panning"); } };
+  const endPan = event => {
+    if (panDrag?.id !== event.pointerId) return;
+    panDrag = null; scroll.classList.remove("is-panning");
+    if (scroll.hasPointerCapture(event.pointerId)) scroll.releasePointerCapture(event.pointerId);
+  };
   scroll.addEventListener("pointerup", endPan);
   scroll.addEventListener("pointercancel", endPan);
   scroll.addEventListener("lostpointercapture", endPan);
@@ -555,7 +577,8 @@ export function createBoard(w) {
         el("button", { type: "button", class: "w-x", "aria-label": `Remove ${q.name} from this scene`, onclick: () => removePersona(id) }, "×")),
         el("div", { class: "w-drawing-actions" },
           el("button", { type: "button", class: "w-btn w-small", "aria-label": `${drawing ? "Replace" : "Upload"} drawing for ${q.name}`, onclick: () => uploadDrawing(s.id, id) }, drawing ? "Replace drawing" : "Upload drawing"),
-          drawing ? el("button", { type: "button", class: "w-btn w-small", "aria-label": `Remove drawing for ${q.name}`, onclick: () => removeDrawing(s.id, id) }, "Remove drawing") : null));
+          drawing && !drawing.inherited ? el("button", { type: "button", class: "w-btn w-small", "aria-label": `Remove drawing for ${q.name}`, onclick: () => removeDrawing(s.id, id) }, "Remove drawing") : null),
+        drawing?.inherited ? el("p", { class: "w-hint" }, `Drawing from ${p.scenes.find(source => source.id === drawing.sceneId)?.title || "another scene"}. Replace it here to use a different drawing.`) : null);
     });
     const absent = net.personaIds.filter((id) => !s.cast.includes(id));
     const available = absent.map((id) => {
@@ -631,13 +654,14 @@ export function createBoard(w) {
       tok.style.setProperty("--token-size", `${baseSize * (pl.scale || 1)}px`);
       tok.dataset.baseSize = baseSize;
       tok.append(sizeHandle(`persona:${id}`, `Resize ${q.name}`));
-      const place = (pos) => inScene((sc) => {
-        preserveSpace(sc);
+      const place = (pos, sceneId = s.id, space = spaceFor(sceneId)) => editScene(sceneId, (sc) => {
+        if (!sc.cast.includes(id)) return;
+        preserveSpace(sc, space);
         const v = sc.placements.find((x) => x.id === id);
         if (v) { v.x = pos.x; v.y = pos.y; } else sc.placements.push({ id, x: pos.x, y: pos.y, scale: 1 });
       }, "Place persona");
       tok.addEventListener("keydown", (e) => {
-        if (e.target !== tok) return;
+        if (e.target !== tok || viewGestureActive()) return;
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openFaces(tok, id); return; }
         const d = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, -5], ArrowDown: [0, 5] }[e.key];
         if (!d) return;
@@ -646,40 +670,35 @@ export function createBoard(w) {
         requestAnimationFrame(() => stage.querySelector(`[data-token="${CSS.escape(id)}"]`)?.focus());
       });
       tok.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0 || st.linkFrom) return;
+        if (e.button !== 0 || st.linkFrom || viewGestureActive()) return;
         e.preventDefault();
         e.stopPropagation();
         stageDragging = true;
-        tok.setPointerCapture(e.pointerId);
         let pos = { x: pl.x, y: pl.y };
-        const start = [e.clientX, e.clientY];
-        let moved = false;
-        const move = (ev) => {
-          if (!moved && Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) < 6) return;
-          moved = true;
-          tok.classList.add("is-moving");
-          panAtEdge(ev);
-          pos = stageCoordinates(box.getBoundingClientRect(), ev.clientX, ev.clientY);
-          tok.style.left = pos.x + "%";
-          tok.style.top = pos.y + "%";
-          drawLinks();
-        };
-        const up = (ev) => {
-          stageDragging = false;
-          tok.removeEventListener("pointermove", move);
-          tok.removeEventListener("pointerup", up);
-          tok.removeEventListener("pointercancel", up);
-          tok.removeEventListener("lostpointercapture", up);
-          tok.classList.remove("is-moving");
-          if (ev.type !== "pointerup") { tok.style.left = pl.x + "%"; tok.style.top = pl.y + "%"; return; }
-          // a tap (no move) opens the face picker and records nothing
-          if (!moved) openFaces(tok, id);
-          else if (pos.x !== pl.x || pos.y !== pl.y) place(pos);
-        };
-        tok.addEventListener("pointermove", move);
-        tok.addEventListener("pointerup", up);
-        tok.addEventListener("pointercancel", up);
-        tok.addEventListener("lostpointercapture", up);
+        const offset = stageGrabOffset(box.getBoundingClientRect(), pos, e);
+        const space = { ...spaceFor(s.id) };
+        cancelStageDrag = captureCanvasDrag(e, { target: tok,
+          isCurrent: () => !destroyed && sid() === s.id && tok.isConnected,
+          onMove: ev => {
+            tok.classList.add("is-moving");
+            panAtEdge(ev);
+            pos = stageDragPosition(box.getBoundingClientRect(), offset, ev);
+            tok.style.left = pos.x + "%";
+            tok.style.top = pos.y + "%";
+            drawLinks();
+          },
+          onFinish: ({ moved, cancelled }) => {
+            stageDragging = false; cancelStageDrag = null;
+            tok.classList.remove("is-moving");
+            if (cancelled) {
+              tok.style.left = pl.x + "%"; tok.style.top = pl.y + "%";
+              drawLinks(); return;
+            }
+            // A tap opens the face picker and records nothing.
+            if (!moved) openFaces(tok, id);
+            else if (pos.x !== pl.x || pos.y !== pl.y) place(pos, s.id, space);
+          },
+        });
       });
       box.appendChild(tok);
     });
@@ -773,9 +792,9 @@ export function createBoard(w) {
     const seen = el("div", { class: "w-shots", "aria-live": "polite", "aria-label": "How the panels read this note" });
     const show = () => {
       const parts = explainShots(ta.value, p);
-      seen.replaceChildren(...parts.map((x) => x.understood
-        ? el("span", { class: "w-shot" }, `${x.text} → ${[x.kind ? SHOT_LABELS[x.kind] : "Shadow", x.kind && x.shadow ? "in shadow" : "", ...x.who.map(name)].filter(Boolean).join(" · ")}`)
-        : el("span", { class: "w-shot off", title: "The panels ignore this. Try one of the shots below." }, `${x.text} — not understood`)));
+      seen.replaceChildren(...parts.filter(x => x.understood).map(x =>
+        el("span", { class: "w-shot" }, `${x.text} → ${[x.kind ? SHOT_LABELS[x.kind] : "Shadow", x.kind && x.shadow ? "in shadow" : "", ...x.who.map(name)].filter(Boolean).join(" · ")}`)),
+        ...(ta.value.trim() ? [el("span", { class: "w-hint" }, "All visual notes guide the generated manga.")] : []));
     };
     let timer = null;
     ta.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(show, 250); });
@@ -1137,9 +1156,10 @@ export function createBoard(w) {
         ? [...textBody("dialogue", s, "One line per speech bubble", 4), dialogueToggle()]
         : dialogueBody(s);
     } else {
+      const pacing = scenePacingSummary(api.project, s.id);
       content = [settingBody(s), el("h4", {}, "What happens"), ...textBody("action", s, "Describe the action in this scene", 5),
         el("h4", {}, "Visual notes"), ...textBody("notes", s, "For example, close-up of hands", 3),
-        el("p", { class: "w-hint w-scene-time" }, `Story time ${s.start}–${round1(sceneEnd(s))} · ${scenePanelCount(s)} panel${scenePanelCount(s) === 1 ? "" : "s"} · reads ${netName(api.project, net)}`)];
+        el("p", { class: "w-hint w-scene-time" }, `Story time ${s.start}–${round1(sceneEnd(s))} · ${pacing.panels} panel${pacing.panels === 1 ? "" : "s"}${pacing.extra ? ` (${pacing.extra} added for text)` : ""} · reads ${netName(api.project, net)}`)];
     }
     editorBody.replaceChildren(...content.filter(Boolean));
   }
@@ -1249,7 +1269,6 @@ export function createBoard(w) {
     applyBoardZoom(!newScene);
     if (newScene) {
       scroll.scrollTo(Math.max(0, parseFloat(board.style.left) - 24), Math.max(0, parseFloat(board.style.top) - 24));
-      growCanvas();
     }
     requestAnimationFrame(drawLinks);
     renderDrawer();
@@ -1266,7 +1285,7 @@ export function createBoard(w) {
     const r = scroll.getBoundingClientRect(), edge = 28;
     const dx = event.clientX < r.left + edge ? -24 : event.clientX > r.right - edge ? 24 : 0;
     const dy = event.clientY < r.top + edge ? -24 : event.clientY > r.bottom - edge ? 24 : 0;
-    if (dx || dy) { scroll.scrollBy(dx, dy); growCanvas(); }
+    if (dx || dy) panCanvasBy(dx, dy);
   }
   function saveCanvasBox(key, rect, space, sceneId, move = false) {
     return editScene(sceneId, sc => {
@@ -1288,6 +1307,7 @@ export function createBoard(w) {
       const node = sizeTarget(key);
       if (!node) return null;
       return { node, x: node.offsetLeft, y: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight,
+        ...(key === "stage" ? stageRectangle(scene(), spaceFor()) : {}),
         ...(key.startsWith("persona:") ? { scale: scene().placements.find(item => item.id === key.slice(8))?.scale || 1, baseSize: Number(node.dataset.baseSize) } : {}) };
     };
     const change = (original, dx, dy) => {
@@ -1306,35 +1326,31 @@ export function createBoard(w) {
       applyBoardZoom(true); drawLinks();
     };
     button.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || st.linkFrom) return;
+      if (event.button !== 0 || st.linkFrom || viewGestureActive()) return;
       event.preventDefault(); event.stopPropagation();
       const original = read(); if (!original) return;
-      button.setPointerCapture(event.pointerId);
-      resizeGesture = { key, original, next: original, sceneId: sid(), space: { ...spaceFor() },
+      const pending = { key, original, next: original, sceneId: sid(), space: { ...spaceFor() },
         point: boardPoint(event.clientX, event.clientY, board.getBoundingClientRect(), boardZoom()), pointerId: event.pointerId, moved: false };
+      resizeGesture = pending;
+      pending.cancel = captureCanvasDrag(event, { target: button,
+        isCurrent: () => !destroyed && pending.sceneId === sid() && button.isConnected,
+        onMove: ev => {
+          panAtEdge(ev);
+          const point = boardPoint(ev.clientX, ev.clientY, board.getBoundingClientRect(), boardZoom());
+          pending.next = change(original, point.x - pending.point.x, point.y - pending.point.y);
+          preview(pending.next);
+        },
+        onFinish: ({ moved, cancelled }) => {
+          resizeGesture = null;
+          if (moved && !cancelled && saveCanvasBox(key, pending.next, pending.space, pending.sceneId, move)) return;
+          if (key.startsWith("persona:")) original.node.style.setProperty("--token-size", `${original.width}px`);
+          if (!destroyed) render();
+        },
+      });
     });
-    button.addEventListener("pointermove", event => {
-      if (resizeGesture?.pointerId !== event.pointerId) return;
-      event.stopPropagation(); panAtEdge(event);
-      const point = boardPoint(event.clientX, event.clientY, board.getBoundingClientRect(), boardZoom());
-      const dx = point.x - resizeGesture.point.x, dy = point.y - resizeGesture.point.y;
-      if (Math.abs(dx) + Math.abs(dy) < 2 && !resizeGesture.moved) return;
-      resizeGesture.moved = true;
-      resizeGesture.next = change(resizeGesture.original, dx, dy);
-      preview(resizeGesture.next);
-    });
-    const finish = event => {
-      if (resizeGesture?.pointerId !== event.pointerId) return;
-      const pending = resizeGesture; resizeGesture = null;
-      if (pending.moved && event.type === "pointerup" && pending.sceneId === sid() && saveCanvasBox(key, pending.next, pending.space, pending.sceneId, move)) return;
-      if (key.startsWith("persona:")) pending.original.node.style.setProperty("--token-size", `${pending.original.width}px`);
-      render();
-    };
-    button.addEventListener("pointerup", finish);
-    button.addEventListener("pointercancel", finish);
-    button.addEventListener("lostpointercapture", finish);
     button.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); });
     button.addEventListener("keydown", event => {
+      if (viewGestureActive()) return;
       const delta = { ArrowRight: [20, 0], ArrowLeft: [-20, 0], ArrowDown: [0, 20], ArrowUp: [0, -20] }[event.key];
       if (!delta) return;
       event.preventDefault(); event.stopPropagation();
@@ -1657,8 +1673,9 @@ export function createBoard(w) {
   scroll.addEventListener("pointerdown", (e) => {
     if (!e.target.closest("[data-ckey], [data-token], button, input, textarea, select, a")) scroll.focus({ preventScroll: true });
   });
-  board.addEventListener("dblclick", (e) => {
-    if (!st.sketching && !labelMode && !eraseMode && !st.linkFrom && (e.target === board || e.target.matches(".w-playground"))) {
+  scroll.addEventListener("dblclick", (e) => {
+    if (!st.sketching && !labelMode && !eraseMode && !st.linkFrom &&
+      (e.target === scroll || e.target === surface || e.target === board || e.target === stage || scrapHint.contains(e.target) || e.target.matches(".w-playground"))) {
       addKind("note", spotAt(e.clientX, e.clientY));
     }
     const card = e.target.closest("[data-ckey]");
@@ -1770,6 +1787,11 @@ export function createBoard(w) {
       return;
     }
     if (typing() || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    if (e.target === scroll) {
+      const pan = { ArrowLeft: [-60, 0], ArrowRight: [60, 0], ArrowUp: [0, -60], ArrowDown: [0, 60],
+        PageUp: [0, -scroll.clientHeight * .8], PageDown: [0, scroll.clientHeight * .8] }[e.key];
+      if (pan) { e.preventDefault(); panCanvasBy(...pan); return; }
+    }
     if (e.shiftKey) return;
     const shortcut = { n: noteButton, i: imageButton, p: sketchBtn, v: moveBtn, e: eraseBtn, l: labelBtn }[e.key.toLowerCase()];
     if (shortcut && !shortcut.hidden && !e.repeat) {
@@ -2056,6 +2078,7 @@ export function createBoard(w) {
   const selectionBox = (a, b) => ({ left: Math.min(a[0], b[0]), top: Math.min(a[1], b[1]),
     right: Math.max(a[0], b[0]), bottom: Math.max(a[1], b[1]) });
   sketch.addEventListener("pointermove", (e) => {
+    if (erasure?.pointerId === e.pointerId || stroke?.pointerId === e.pointerId || selection?.pointerId === e.pointerId) panAtEdge(e);
     if (erasure?.pointerId === e.pointerId) traceEraser(e);
     if (stroke?.pointerId === e.pointerId && stroke.pts.length < 3000) addPoint(e);
     if (selection?.pointerId !== e.pointerId) return;
@@ -2139,6 +2162,7 @@ export function createBoard(w) {
   scroll.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     if (st.sketching || labelMode || eraseMode || !board.contains(e.target)) return;
+    if (viewGestureActive()) return;
     const selected = e.target.closest("[data-ckey]");
     selectCard(selected?.dataset.ckey || null,
       !!selected && !e.target.closest("button,input,select,textarea,a"));
@@ -2153,13 +2177,13 @@ export function createBoard(w) {
     const W = board.clientWidth, H = board.clientHeight;
     const key = card.dataset.ckey;
     const kind = key.startsWith("img:") ? "image" : kindOf(itemOf(scene(), key));
-    drag = { key, kind, card, sceneId: sid(), sx: e.clientX, sy: e.clientY,
+    drag = { key, kind, card, handle, pointerId: e.pointerId, sceneId: sid(), sx: e.clientX, sy: e.clientY,
       x0: card.offsetLeft / W * 100, y0: card.offsetTop / H * 100, W, H, scale: boardZoom(),
       space: { ...spaceFor() }, point: boardPoint(e.clientX, e.clientY, board.getBoundingClientRect(), boardZoom()), moved: false, target: null };
     card.classList.add("dragging");
   });
   board.addEventListener("pointermove", (e) => {
-    if (!drag) return;
+    if (!drag || drag.pointerId !== e.pointerId) return;
     panAtEdge(e);
     const point = boardPoint(e.clientX, e.clientY, board.getBoundingClientRect(), boardZoom());
     const dx = (point.x - drag.point.x) / drag.W * 100, dy = (point.y - drag.point.y) / drag.H * 100;
@@ -2176,9 +2200,10 @@ export function createBoard(w) {
     drawLinks();
   });
   const endDrag = (e) => {
-    if (!drag) return;
+    if (!drag || drag.pointerId !== e.pointerId) return;
     const d = drag;
     drag = null;
+    if (d.handle.hasPointerCapture(d.pointerId)) d.handle.releasePointerCapture(d.pointerId);
     d.card.classList.remove("dragging");
     clearMaterialPreview();
     if (!d.moved) return;
@@ -2216,14 +2241,17 @@ export function createBoard(w) {
 
   const resize = new ResizeObserver(() => { if (st.leftMode === "stager") render(); });
   resize.observe(scroll);
+  const cancelGesture = () => {
+    const active = !!(resizeGesture || stageDragging || drag || panDrag);
+    resizeGesture?.cancel?.();
+    cancelStageDrag?.();
+    if (drag) endDrag({ type: "pointercancel", pointerId: drag.pointerId });
+    if (panDrag) endPan({ pointerId: panDrag.id });
+    return active;
+  };
   const onEscape = (e) => {
     if (e.key !== "Escape" || !root.isConnected) return;
-    if (resizeGesture) {
-      resizeGesture = null;
-      stage.dataset.sig = "";
-      render();
-      e.preventDefault();
-    }
+    if (cancelGesture()) e.preventDefault();
     if (pinDrag?.moved) {
       pinDrag.cancelled = true;
       pinDrag.moved = false;
@@ -2235,7 +2263,7 @@ export function createBoard(w) {
     if (st.linkFrom) cancelPin();
   };
   document.addEventListener("keydown", onEscape);
-  return { el: root, render,
+  return { el: root, render, cancelGesture,
     /** Esc: hide the scene panel when it covers the canvas. */
     closeOverlay() {
       if (st.leftMode !== "stager" || !overlayMode() || !panelVisible()) return false;
@@ -2259,5 +2287,5 @@ export function createBoard(w) {
       if (s.strokes.length) options.push(["Clear sketch", clearSketch, true]);
       return options;
     },
-    destroy: () => { destroyed = true; if (edgeFrame) cancelAnimationFrame(edgeFrame); pendingImage = pendingDrawing = pendingSetting = null; resize.disconnect(); document.removeEventListener("gestureend", endNativeGesture); document.removeEventListener("keydown", onEscape); document.removeEventListener("paste", onPaste); } };
+    destroy: () => { destroyed = true; cancelStageDrag?.(); resizeGesture?.cancel?.(); pendingImage = pendingDrawing = pendingSetting = null; resize.disconnect(); document.removeEventListener("gestureend", endNativeGesture); document.removeEventListener("keydown", onEscape); document.removeEventListener("paste", onPaste); } };
 }

@@ -15,6 +15,7 @@ import { sentenceForChange, inferFromText, normLabel, mentionsName, escapeRe } f
 export const round1 = (t) => Math.round(t * 10) / 10;
 export const paragraphs = (text) => (text || "").split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean);
 export const joinParagraphs = (list) => list.map((t) => t.trim()).filter(Boolean).join("\n\n");
+const namedSpeechTag = /^[\p{Lu}][\p{L}\p{M}\p{N}’'-]*\s+(?:says|said|asks|asked|whispers|whispered|shouts|shouted|calls|called|replies|replied|answers|answered|murmurs|murmured|mutters|muttered|adds|added|cries|cried|thinks|thought|wonders|wondered|(?:(?:does|did|do|would|could|will)\s+not|doesn['’]t|didn['’]t|don['’]t|wouldn['’]t|couldn['’]t|won['’]t)\s+(?:say|ask|reply|whisper|shout)|never\s+(?:says?|said|asks?|asked|replies|replied))\b/u;
 /** Sentences of a paragraph; quoted speech and its tag ("“Thanks,” he says.") stay one sentence. */
 export function sentences(text) {
   const src = String(text || "");
@@ -30,6 +31,7 @@ export function sentences(text) {
     if (!end || !(i + 1 >= src.length || /\s/.test(src[i + 1]))) continue;
     const rest = src.slice(i + 1).trimStart();
     if (rest && /^[a-z]/.test(rest)) continue; // “Thank you,” he says.
+    if ((c === "”" || c === '"') && namedSpeechTag.test(rest)) continue; // “Thank you,” Edda says.
     if (/(^|\s)\p{Lu}\.$/u.test(cur.trimEnd()) && rest) continue; // an initial, not an ending
     out.push(cur.trim());
     cur = "";
@@ -45,12 +47,14 @@ export function setSentence(p, sceneId, index, sentence, text) {
   if (index < 0 || index >= list.length) return false;
   const parts = sentences(list[index]);
   if (sentence < 0 || sentence >= parts.length) return false;
-  const t = String(text).replace(/\s*\n\s*/g, " ").trim().slice(0, 4000);
+  const t = String(text).replace(/\s*\n\s*/g, " ").trim();
   if (t) parts[sentence] = t;
   else parts.splice(sentence, 1);
   if (parts.length) list[index] = parts.join(" ");
   else list.splice(index, 1);
-  s.draft = joinParagraphs(list);
+  const next = joinParagraphs(list);
+  if (next.length > 20000) return false;
+  s.draft = next;
   return true;
 }
 export const sceneEnd = (s) => s.start + s.duration;
@@ -503,12 +507,19 @@ export function updateStagedScene(p, sceneId, { title, cast, placements, what, d
 }
 /** One paragraph per "What happens" sentence. */
 export function paragraphsFromAction(what) {
-  return (what || "").split(/\n+/).flatMap((line) => line.split(/(?<=[.!?…])\s+(?=\p{Lu})/u)).map((x) => x.trim()).filter(Boolean);
+  return (what || "").split(/\n+/).flatMap(sentences).map((x) => x.trim()).filter(Boolean);
 }
 function mergeDraft(old, fresh) {
-  // keep authored paragraphs that the stager text does not cover; append new stager sentences
+  // Paragraph grouping is presentation, not a new event. Compare complete
+  // sentences as well, while leaving every authored paragraph/repetition intact.
   const out = [...old];
-  for (const t of fresh) if (!out.includes(t)) out.push(t);
+  const key = text => text.trim().replace(/\s+/gu, " ");
+  const known = new Set(old.flatMap(paragraph => [paragraph, ...sentences(paragraph)]).map(key));
+  for (const t of fresh) {
+    if (known.has(key(t))) continue;
+    out.push(t);
+    for (const part of [t, ...sentences(t)]) known.add(key(part));
+  }
   return out;
 }
 export { mentionsName };
@@ -520,10 +531,12 @@ export function setParagraph(p, sceneId, index, text) {
   if (!s) return false;
   const list = paragraphs(s.draft);
   if (index < 0 || index >= list.length) return false;
-  const t = String(text).replace(/\s*\n\s*/g, " ").trim().slice(0, 4000);
+  const t = String(text).replace(/\s*\n\s*/g, " ").trim();
   if (t) list[index] = t;
   else list.splice(index, 1);
-  s.draft = joinParagraphs(list);
+  const next = joinParagraphs(list);
+  if (next.length > 20000) return false;
+  s.draft = next;
   return true;
 }
 export const dialogueLines = (scene) => (scene?.dialogue || "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
@@ -533,13 +546,15 @@ export function setDialogueLine(p, sceneId, index, { text, speakerId = null }) {
   if (!s) return false;
   const lines = dialogueLines(s);
   if (index < 0 || index > lines.length) return false;
-  const t = String(text ?? "").replace(/\s*\n\s*/g, " ").trim().slice(0, 1000);
+  const t = String(text ?? "").replace(/\s*\n\s*/g, " ").trim();
   const old = lines[index] || "";
   const prefix = old.match(/^([^:]{1,40}):\s*/);
   const who = speakerId ? p.personas.find((x) => x.id === speakerId)?.name : prefix?.[1]?.trim();
   if (!t) lines.splice(index, 1);
   else lines[index] = who ? `${who}: ${t}` : t;
-  s.dialogue = lines.join("\n").slice(0, 4000);
+  const next = lines.join("\n");
+  if (next.length > 20000) return false;
+  s.dialogue = next;
   return true;
 }
 /**
@@ -566,12 +581,14 @@ export function setDialogueRow(p, sceneId, index, { speakerId, text }) {
   const rows = dialogueRows(p, s);
   if (index < 0 || index > rows.length) return false;
   const row = rows[index] || { name: null, text: "" };
-  const t = String(text ?? row.text).replace(/\s*\n\s*/g, " ").trim().slice(0, 1000);
+  const t = String(text ?? row.text).replace(/\s*\n\s*/g, " ").trim();
   const who = speakerId === undefined ? row.name : speakerId ? p.personas.find((x) => x.id === speakerId)?.name : null;
   const lines = rows.map((r) => r.raw);
   if (!t) lines.splice(index, 1);
   else lines[index] = who ? `${who}: ${t}` : t;
-  s.dialogue = lines.join("\n").slice(0, 4000);
+  const next = lines.join("\n");
+  if (next.length > 20000) return false;
+  s.dialogue = next;
   return true;
 }
 /**
@@ -757,7 +774,8 @@ export function addBoardImage(scene, asset, { x = 30, y = 40, caption = "" } = {
 /** Sentences of "What happens" that are not in the draft yet, appended as paragraphs. */
 export function writeActionIntoDraft(scene) {
   const list = paragraphs(scene.draft);
-  const fresh = paragraphsFromAction(scene.action).filter((t) => !list.includes(t));
-  scene.draft = joinParagraphs([...list, ...fresh]);
-  return fresh.length;
+  const merged = mergeDraft(list, paragraphsFromAction(scene.action));
+  const added = merged.length - list.length;
+  if (added) scene.draft = joinParagraphs(merged);
+  return added;
 }

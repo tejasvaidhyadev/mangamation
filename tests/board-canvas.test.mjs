@@ -1,9 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canvasSpace, canvasPosition, canvasPercent, stageRectangle, canvasBounds, unionCanvasBounds, resizeCanvasBox } from "../src/writing/board-canvas.js";
+import { canvasSpace, createCanvasSpaceResolver, canvasPosition, canvasPercent, stageRectangle, canvasBounds, unionCanvasBounds, resizeCanvasBox } from "../src/writing/board-canvas.js";
 import { boardSurface, zoomBoardAt, boardPoint } from "../src/writing/board-viewport.js";
 
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} should equal ${expected}`);
+
+test("legacy reference coordinates stay fixed before the first edit when a sidebar or window resizes", () => {
+  const resolve = createCanvasSpaceResolver(), scene = { id: "legacy", board: { notes: [{ x: -20, y: 150 }] } };
+  const before = structuredClone(scene);
+  const initial = resolve(scene, 900, 600);
+  assert.deepEqual(initial, { width: 900, height: 760 });
+  assert.deepEqual(resolve(scene, 420, 900), initial, "opening the inspector does not shrink the reference frame");
+  assert.deepEqual(resolve(structuredClone(scene), 1400, 1100), initial, "Undo/project copies keep the same scene coordinates");
+  assert.deepEqual(scene, before, "viewing a scene never creates an authored edit");
+  assert.deepEqual(canvasPosition(scene.board.notes[0], initial), { x: -180, y: 1140 });
+  scene.board.space = { width: 1200, height: 1000 };
+  assert.deepEqual(resolve(scene, 420, 900), scene.board.space, "saved coordinate metadata remains authoritative");
+  delete scene.board.space;
+  assert.deepEqual(resolve(scene, 420, 900), initial, "Undo of the first edit returns to its original frame");
+  const hidden = { id: "not-visible" };
+  resolve(hidden, 0, 0);
+  assert.deepEqual(resolve(hidden, 700, 800), { width: 700, height: 800 }, "a hidden mount does not lock a fallback frame");
+});
 
 test("captured reference space keeps old card and sketch positions stable when the viewport or board extent grows", () => {
   const legacy = { board: { notes: [{ x: 25, y: 50 }] } };

@@ -14,11 +14,11 @@ export function mangaArtworkStatus(project, { rtl = false, plan = mangaBuildPlan
   const parts = [];
   if (panelGenerated) parts.push(`${panelGenerated} generated`);
   if (panelOutdated) parts.push(`${panelOutdated} need updating`);
-  if (panelMissing) parts.push(`${panelMissing} built-in drawing${panelMissing === 1 ? "" : "s"}`);
-  if (cover) parts.push(cover.outdated ? "Cover needs updating" : cover.hasArt ? "Cover generated" : "Cover built-in");
+  if (panelMissing) parts.push(`${panelMissing} not generated`);
+  if (cover) parts.push(cover.outdated ? "Cover needs updating" : cover.hasArt ? "Cover generated" : "Cover not generated");
   return { items, total: items.length, generated, outdated, missing, cover, panelCount: panels.length,
     text: parts.join(" · ") || "No pages yet",
-    title: `${generated} current generated images; ${outdated} outdated or unverified images; ${missing} without generated art. Built-in drawings remain available. Build manga offers optional generation.` };
+    title: `${generated} current generated images; ${outdated} outdated or unverified images; ${missing} without generated art. Saved artwork remains visible when it needs updating. Use Build manga to generate missing or updated images; Drawings shows the built-in preview.` };
 }
 
 /** All inputs that can change panels, art status, or request references. */

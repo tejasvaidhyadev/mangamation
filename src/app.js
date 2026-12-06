@@ -17,6 +17,8 @@ import { mangaHTML } from "./writing/manga-export.js";
 import { openStoryGenerator, openContinueStory } from "./writing/story-generator-ui.js";
 import { unwrittenScenes } from "./ai/story-generator.js";
 import testStory from "../docs/test-stories/test-story.mangamation.json";
+import thoughtExampleAssets from "../docs/test-stories/thought-cloud-assets.json";
+import { thoughtCloudExampleProject } from "./writing/thought-example.js";
 import morphdom from "morphdom";
 import { syncEditState, changedSyncDirection } from "./writing/sync-direction.js";
 import { initializeSyncTimeline } from "./writing/sync-timeline.js";
@@ -369,7 +371,7 @@ function download(filename, content, type) {
 function projectModal() {
   openModal(
     "Your story",
-    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("example", "Open example", "book", "secondary")}${button("figure-example", "Open relationship example", "book", "secondary")}${button("test-story", "Open test story", "book", "secondary", 'title="A six-scene story that uses every shot, sound effects, four relation nets and a background photo slot"')}${button("generate-story", "Generate a story with AI", "book", "secondary", 'title="An outline to check and edit, then the scenes: opens as a new story"')}${unwrittenScenes(project).length ? button("continue-story", `Continue generating (${unwrittenScenes(project).length})`, "book", "secondary", 'title="Write only the scenes that have no draft yet"') : ""}</div>`,
+    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("example", "Open example", "book", "secondary")}${button("figure-example", "Open relationship example", "book", "secondary")}${button("thought-example", "Thought cloud examples", "book", "secondary")}${button("test-story", "Open test story", "book", "secondary", 'title="A six-scene story that uses every shot, sound effects, four relation nets and a background photo slot"')}${button("generate-story", "Generate a story with AI", "book", "secondary", 'title="An outline to check and edit, then the scenes: opens as a new story"')}${unwrittenScenes(project).length ? button("continue-story", `Continue generating (${unwrittenScenes(project).length})`, "book", "secondary", 'title="Write only the scenes that have no draft yet"') : ""}</div>`,
     (f) =>
       saveModal(() => {
         project.title = f.get("title");
@@ -434,6 +436,7 @@ const actions = {
     ),
   example: () => createStory(exampleProject()),
   "figure-example": () => createStory(figureOneProject()),
+  "thought-example": () => createStory(thoughtCloudExampleProject(thoughtExampleAssets)),
   // the full test story (docs/test-stories), bundled into the app so it opens offline
   "test-story": () => createStory(validateProject(copy(testStory), { restoreSuggestions: true })),
   // Generate a story with AI: a new story; the open one is never changed

@@ -6,6 +6,8 @@
 import { el, icon, ICONS, popover, closePopover, modal } from "./writing-dom.js";
 import { sceneBoardText } from "./scene-board-context.js";
 import { activeNet, netAt, setRelation, reconcileScenes, copy } from "../model.js";
+import { scenePlayheadAfterTiming } from "./scene-timing.js";
+import { stagerNavigation } from "./scene-navigation.js";
 import {
   ensureWriting, acceptSuggestion, rejectSuggestion, regenerateText,
   paragraphs, isMutual, proposalSummary, confirmProposal, discardProposal,
@@ -27,6 +29,8 @@ import { reviseStory } from "./writing-revise.js";
 import { logEvent } from "./study-log.js";
 import { openHelp } from "./help-dialog.js";
 import { createLinker } from "./writing-link.js";
+import { setMangaBubbleSide } from "./manga-bubble-side.js";
+import { setMangaThoughtImage, isMangaThoughtTarget, uploadMangaThoughtImage } from "./manga-thought-image.js";
 
 export function mountWriting(root, api) {
   const st = { playhead: 0, tab: "writing", tool: "select", selection: null, connectFrom: null, pan: {}, sceneId: null, busy: {}, focusKey: null, leftMode: "net", sketching: false, linkFrom: null, rightSceneId: null, mangaRtl: false, mangaLayout: "book" };
@@ -75,6 +79,7 @@ export function mountWriting(root, api) {
     try { board.flushEdits(); draft.flushEdits(); }
     finally { flushingEdits = false; }
   }
+  w.flushEdits = flushEdits;
   const p0 = api.project;
   st.sceneId = scenesByTime(p0)[0]?.id || null;
   st.playhead = scenesByTime(p0)[0]?.start ?? 0;
@@ -83,6 +88,7 @@ export function mountWriting(root, api) {
   // ---------------------------------------------------------------- helpers for components
   w.viewedNet = () => activeNet(api.project, st.playhead);
   w.currentScene = () => api.project.scenes.find((s) => s.id === st.sceneId) || sceneAt(api.project, st.playhead) || scenesByTime(api.project)[0] || null;
+  let selectedTiming = null;
   /** The scene selected on the right (draft paragraph, scene heading or manga page). */
   w.rightScene = () => api.project.scenes.find((s) => s.id === st.rightSceneId) || w.currentScene();
   w.setRightScene = (id) => {
@@ -372,6 +378,9 @@ export function mountWriting(root, api) {
   };
 
   function refresh() {
+    const selectedScene = w.currentScene();
+    st.playhead = scenePlayheadAfterTiming(st.playhead, selectedTiming, selectedScene);
+    selectedTiming = selectedScene ? { id: selectedScene.id, start: selectedScene.start } : null;
     recomputePlans();
     if (st.preview) st.preview = buildPreview(st.preview.trigger);
     const staging = st.leftMode === "stager";
@@ -386,6 +395,7 @@ export function mountWriting(root, api) {
     if (staging) board.render(); else netView.render();
     timeline.render();
     if (!st.focus) draft.render();
+    else w.refreshReader?.();
     aiChip.textContent = useAI() ? "OpenAI" : ai.configured ? "OpenAI paused" : "AI settings";
     aiChip.title = useAI() ? "OpenAI settings · Sync asks OpenAI, then you review" : ai.configured ? "OpenAI settings · enable OpenAI to use Sync" : "OpenAI settings · connect a key to use Sync";
     aiChip.classList.toggle("on", useAI());
@@ -777,7 +787,10 @@ export function mountWriting(root, api) {
   act.visitWorkspace = (view) => withTransition(() => visitWorkspace(view));
   const visitWorkspace = (view) => {
     if (view === "stager") {
-      if (st.leftMode !== "stager") act.showLeft();
+      if (st.leftMode !== "stager") {
+        Object.assign(st, stagerNavigation(api.project, st));
+        act.setLeftMode("stager");
+      }
       else if (stacked()) showPane("graph");
       return;
     }
@@ -804,11 +817,7 @@ export function mountWriting(root, api) {
 
   };
   act.showLeft = () => {
-    const s = w.rightScene();
-    if (s) {
-      st.sceneId = s.id;
-      if (st.playhead < s.start || st.playhead > sceneEnd(s)) st.playhead = s.start;
-    }
+    Object.assign(st, stagerNavigation(api.project, st, { fromWriting: true }));
     act.setLeftMode("stager");
     board.el.querySelector('[data-view="stager"]')?.focus({ preventScroll: true });
   };
@@ -897,7 +906,7 @@ export function mountWriting(root, api) {
     if (opts && !Number.isFinite(opts.start)) {
       // an existing scene's board (or the empty board when there is no scene yet)
       const s = p.scenes.find((x) => x.id === opts.sceneId);
-      if (s) { st.sceneId = s.id; if (st.playhead < s.start || st.playhead > sceneEnd(s)) st.playhead = s.start; }
+      if (s) Object.assign(st, stagerNavigation(p, st, { sceneId: s.id }));
       act.setLeftMode("stager");
       return;
     }
@@ -928,7 +937,7 @@ export function mountWriting(root, api) {
       const field = el("input", (time || duration) ? { type: "number", min: duration ? 0.25 : 0, max: duration ? 100 : 1000, step: "any", required: true, value: duration ? s.duration : s.start }
         : { type: "text", maxlength: 160, required: true, value: s.title });
       const form = el("form", { class: "w-scene-property" }, el("label", {}, label, field),
-        duration ? el("p", { class: "w-hint" }, "One timeline unit gives one manga panel. Fractional units round up; deleted panels stay hidden until restored.") : null);
+        duration ? el("p", { class: "w-hint" }, "One timeline unit starts with one panel, rounded up. Crowded text adds panels to keep the artwork clear. Deleted panels stay hidden until restored.") : null);
       const dialog = modal(form, { label, onClose: restore });
       form.append(el("div", { class: "w-row" },
         el("button", { type: "submit", class: "w-btn w-primary" }, "Save"),
@@ -1009,7 +1018,27 @@ export function mountWriting(root, api) {
   };
 
   // ---------------------------------------------------------------- text edited in the manga
-  act.editMangaText = (data, { text, speakerId }) => {
+  act.editMangaText = (data, { text, speakerId, textChanged, bubbleSide, thoughtImage, thoughtImageFile, signal }) => {
+    if (textChanged === false) {
+      const target = { ...data, speaker: speakerId || data.speaker };
+      if (thoughtImageFile) return uploadMangaThoughtImage(api, target, thoughtImageFile, { signal }).then(() => {
+        w.refreshReader?.(); api.notify("Added a picture to the thought cloud. Your writing is unchanged."); return true;
+      }).catch(error => { if (!signal?.aborted) api.notify(error.message || "The thought image could not be saved."); return false; });
+      let ok = true;
+      if (thoughtImage !== undefined && !isMangaThoughtTarget(api.project, target)) {
+        api.notify("This thought changed. Open its current panel and try again."); return false;
+      }
+      if (bubbleSide !== undefined || thoughtImage !== undefined) api.commit(() => {
+        if (thoughtImage !== undefined) ok = setMangaThoughtImage(api.project, target, thoughtImage);
+        if (ok && bubbleSide !== undefined) ok = setMangaBubbleSide(api.project, target, bubbleSide);
+        if (!ok) throw new Error("This thought picture or position could not be saved. Open its current panel and try again.");
+      }, null, thoughtImage !== undefined ? thoughtImage ? "Set thought picture" : "Restore thought text" : "Move character bubble");
+      w.refreshReader?.();
+      if (!ok) { api.notify("This bubble’s position could not be saved. Open the current panel and try again."); return false; }
+      if (thoughtImage !== undefined) api.notify(thoughtImage ? "Filled the thought cloud with a picture. Your writing is unchanged." : "Restored the thought text.");
+      else if (bubbleSide !== undefined) api.notify(bubbleSide === "auto" ? "Restored automatic bubble placement." : "Moved the character’s bubble.");
+      return true;
+    }
     const index = Number(data.index);
     let ok = false;
     const label = { para: "Edit narration in manga", line: "Edit speech balloon", title: "Rename scene", booktitle: "Rename chapter", storytitle: "Rename book" }[data.edit];
@@ -1027,11 +1056,12 @@ export function mountWriting(root, api) {
       }
     }, null, label);
     w.refreshReader?.();
-    if (!ok) return;
+    if (!ok) { api.notify("This edit could not be saved. Keep the complete scene draft and dialogue under 20,000 characters each. Your original text is unchanged."); return false; }
 
     if (data.edit === "para")
       api.notify(text ? "Changed in the draft too. It stays highlighted until you Sync." : "Removed that paragraph from the draft.");
     else if (data.edit === "line") api.notify(text ? "Updated the scene’s dialogue." : "Removed the line from the scene’s dialogue.");
+    return true;
   };
 
   // ---------------------------------------------------------------- menus
@@ -1080,6 +1110,7 @@ export function mountWriting(root, api) {
   const onFocusEsc = (e) => {
     if (e.key !== "Escape" || !root.isConnected || st.preview) return;
     if (document.querySelector(".w-popover, .w-modal-backdrop, [role=dialog], .modal-backdrop")) return;
+    if (board.cancelGesture()) { e.preventDefault(); e.stopPropagation(); return; }
     if (st.documentFocus) {
       act.toggleDocumentFocus(false);
       return;
@@ -1112,7 +1143,7 @@ export function mountWriting(root, api) {
   return {
     update() { pruneQuietly(); refresh(); },
     buildManga: () => art.build(),
-    mangaOptions: () => ({ rtl: false }),
+    mangaOptions: () => ({ rtl: false, art: st.showArt ?? true }),
     flushEdits,
     focusScene: (id) => w.selectScene(id),
     destroy() { destroyed = true; st.syncAbort?.abort(); linker.destroy(); narrow.removeEventListener("change", onNarrow); clearTimeout(planTimer); clearTimeout(pressTimer); document.removeEventListener("pointerdown", onOutside, true); unsubscribeAI(); syncDialog?.close(); helpDialog?.close(); document.removeEventListener("keydown", onKey); document.removeEventListener("keydown", onFocusEsc, true); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },

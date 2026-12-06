@@ -3,7 +3,7 @@
 // preview both use the same request builder. Lettering stays editable on top.
 
 import { el, modal, popover, closePopover } from "./writing-dom.js";
-import { expandMangaBuildTargets } from "./manga-build-plan.js";
+import { expandMangaBuildTargets, previewMangaBuildRequests, preflightMangaBuild, mangaBuildCapacityIssues } from "./manga-build-plan.js";
 import { readArtwork } from "../media.js";
 import { mangaBuildPlan } from "./manga-render.js";
 import { drawButton, drawQueue, drawSummary, aiRequestFor, serviceBody, photosIn } from "./manga-ai-plan.js";
@@ -20,7 +20,7 @@ export function createArtTools(w) {
   // what each panel's last request sent (prompt and images), for this session only:
   // UI state, never saved in the project
   st.aiSent ??= {};
-  let status = null, statusError = "", run = null, dialog = null, destroyed = false;
+  let status = null, statusError = "", run = null, dialog = null, destroyed = false, lastFailure = null;
 
   const refresh = async () => {
     try { status = imageStatus(); statusError = ""; } catch (e) { status = null; statusError = e.message; }
@@ -44,7 +44,7 @@ export function createArtTools(w) {
     const items = plan(), pending = drawQueue(items).length;
     api.setMangaBuildState?.({ running: !!run, total: run ? run.total : items.length,
       completed: run ? run.done : items.length - pending, pending,
-      message: run?.error || (run ? run.label : "") });
+      message: run?.error || (run ? run.label : lastFailure?.message || "") });
   }
 
   /** The toolbar button: "✦ Draw with AI (n)", or progress while panels are being drawn. */
@@ -52,7 +52,8 @@ export function createArtTools(w) {
     if (run) return el("button", { type: "button", class: "w-btn w-small busy", onclick: () => open(), title: "Follow or stop the manga build" },
       `Building ${Math.min(run.done + 1, run.total)}/${run.total}…`);
     const state = mangaArtworkStatus(api.project, { rtl: false, plan: plan() });
-    return el("span", { class: "w-hint", role: "status", title: state.title }, state.text);
+    return el("span", { class: "w-hint", role: "status", title: lastFailure ? `${lastFailure.message} ${state.title}` : state.title },
+      lastFailure ? `Build stopped · ${state.text}` : state.text);
   }
 
   /** Open the sheet; `only` limits it to these panel keys (a tapped panel). */
@@ -123,18 +124,21 @@ export function createArtTools(w) {
       st.artQuality = quality.value;
       const targets = queue().map(artworkTarget);
       if (targets.length) start(targets, dialog.only ? "panel" : scopes?.querySelector("input:checked")?.value || "missing");
-    } }, "Generate images");
+    } }, lastFailure ? "Continue building" : "Generate images");
     const update = () => {
       const queued = queue(), n = queued.length;
       summary.textContent = drawSummary(n, quality.value, photosIn(api.project, queued), queued.filter(isCoverTarget).length);
-      const requests = queued.map(item => ({ item, request: requestJob(item).request }));
+      const capacity = mangaBuildCapacityIssues(api.project, all, queued);
+      const requests = (capacity.length ? [] : previewMangaBuildRequests(api.project, all, { targets: queued, scope: selectedScope() }))
+        .map(({ item, job }) => ({ item, request: job.request }));
       const omitted = requests.flatMap(({ item, request }) => (request.omittedReferences || [])
         .map(ref => ({ ...ref, scene: isCoverTarget(item) ? "Book cover" : api.project.scenes.find(scene => scene.id === item.sceneId)?.title || "Scene" })));
       const overflow = requests.filter(({ request }) => request.promptOverflow);
       const unique = [...new Map(omitted.map(ref => [`${ref.scene}:${ref.label}`, ref])).values()];
       const blockedReferences = unique.some(ref => ref.required);
-      const blocked = blockedReferences || overflow.length > 0;
+      const blocked = capacity.length > 0 || blockedReferences || overflow.length > 0;
       omissions.replaceChildren(...[
+        ...capacity.map(message => el("p", {}, message)),
         ...(overflow.length ? [el("p", {}, "Generation is blocked because these panels exceed the 8,000-character image prompt limit. Lengthen the scene on the timeline or shorten its content; nothing will be cut silently."),
           el("ul", {}, ...overflow.map(({ item, request }) => el("li", {}, `${item.label} · ${request.promptOverflow.characters.toLocaleString()} characters`)))] : []),
         ...(unique.length ? [
@@ -150,7 +154,9 @@ export function createArtTools(w) {
     quality.addEventListener("change", update);
     update();
     // el() skips null children; the DOM's replaceChildren would print "null"
-    box.replaceChildren(...[head, summary, omissions,
+    box.replaceChildren(...[head,
+      lastFailure ? el("p", { class: "w-error", role: "alert" }, `${lastFailure.scope} stopped after ${lastFailure.done} of ${lastFailure.total} images. Saved images are kept. ${lastFailure.message}`) : null,
+      summary, omissions,
       el("p", { class: "w-hint" }, "Whole-book builds include the cover after the panels. The cover reuses character drawings or generated story panels; each image sends up to four visual references to OpenAI. Attached images add input cost. Right-click the cover or a panel and choose What was sent to AI to inspect its request."),
       key ? el("label", { class: "w-art-key" }, el("span", {}, "Your OpenAI key (kept in this tab’s memory only, never in projects)"), key) : null,
       err,
@@ -167,12 +173,13 @@ export function createArtTools(w) {
     const abort = new AbortController(), projectOwner = owner();
     const currentRun = { total: 0, done: 0, label: "", abort, error: "" };
     run = currentRun;
+    lastFailure = null;
     st.showArt = true;
     let made = 0;
     try {
       const items = plan();
-      const queued = expandMangaBuildTargets(api.project, items, { targets, scope });
-      currentRun.total = queued.length;
+      currentRun.total = expandMangaBuildTargets(api.project, items, { targets, scope }).length;
+      const queued = preflightMangaBuild(api.project, items, { targets, scope });
       const selected = items.filter(item => queued.some(target => targetKey(item) === targetKey(target)));
       w.log?.("ai_draw_started", { count: queued.length, scope, backgroundPhoto: photosIn(api.project, selected) > 0, backgroundPhotos: photosIn(api.project, selected) });
       w.refresh(); paint(); emitBuild();
@@ -182,6 +189,8 @@ export function createArtTools(w) {
         try {
           const item = findArtworkItem(plan(), target);
           if (!item) throw new ArtworkJobError("A queued image changed. Open Build manga again for the current book.");
+          const capacity = mangaBuildCapacityIssues(api.project, plan(), [item]);
+          if (capacity.length) throw new ArtworkJobError(capacity.join(" "));
           currentRun.label = item.label;
           paint(); w.refresh(); emitBuild();
           const job = requestJob(item);
@@ -202,7 +211,7 @@ export function createArtTools(w) {
         } catch (error) {
           if (record) record.outcome = abort.signal.aborted ? "stopped" : "not applied: " + error.message;
           if (destroyed || error.name === "AbortError" || abort.signal.aborted || owner() !== projectOwner) break;
-          currentRun.error = error.message;
+          currentRun.error = `${currentRun.label}: ${error.message}`;
           // Resume is explicit. Never spend on further panels after a failed request.
           break;
         }
@@ -210,6 +219,9 @@ export function createArtTools(w) {
     } catch (error) {
       if (!abort.signal.aborted && !destroyed && owner() === projectOwner) currentRun.error = error.message;
     } finally {
+      if (currentRun.error && !abort.signal.aborted && !destroyed && owner() === projectOwner)
+        lastFailure = { message: currentRun.error, done: currentRun.done, total: currentRun.total,
+          scope: ({ missing: "Whole-book build", all: "Whole-book redraw", scene: "Scene build", panel: "Selected image build", cover: "Cover build" })[scope] || "Build" };
       if (run === currentRun) run = null;
       if (!destroyed) { w.refresh(); emitBuild(); }
     }
@@ -241,8 +253,8 @@ export function createArtTools(w) {
         closePopover(); api.commit(() => {
           if (cover) useBuiltinCover(api.project);
           else useBuiltinMangaPanel(api.project, target);
-        }, null, "Use the built-in drawing");
-      } }, "Use the built-in drawing") : null,
+        }, null, cover ? "Remove generated cover" : "Remove generated image");
+      } }, cover ? "Remove generated cover" : "Remove generated image") : null,
       el("button", { type: "button", class: "w-btn w-small", onclick: () => { closePopover(); showSent(target); } }, "What was sent to AI"),
       !cover ? el("button", { type: "button", class: "w-btn w-small w-danger", onclick: () => {
         closePopover(); if (api.commit(() => deleteMangaPanel(api.project, target), null, "Delete manga panel")) {

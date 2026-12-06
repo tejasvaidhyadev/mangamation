@@ -40,7 +40,7 @@ test("a ten-unit scene stays ten panels and all/missing builds include one separ
   assert.deepEqual(expandMangaBuildTargets(p, items, { targets: drawQueue(items, "cover"), scope: "cover" }), [{ sceneId: null, key: "cover" }]);
   assert.match(drawSummary(11, "medium", 0, 1), /1 cover \+ 10 panels/);
   assert.equal(mangaArtworkStatus(p).panelCount, 10);
-  assert.match(mangaArtworkStatus(p).text, /Cover built-in/);
+  assert.match(mangaArtworkStatus(p).text, /Cover not generated/);
 });
 
 test("cover requests preserve assigned character identities and exact inspected image order", async () => {
@@ -143,8 +143,8 @@ test("whole-book dependency planning includes the cover after changed generated 
   let n = 80;
   for (const target of mangaBuildPlan(p).map(artworkTarget)) save(api, target, n++);
   assert.deepEqual(expandMangaBuildTargets(p, mangaBuildPlan(p)), []);
-  const first = artPlan(p, { rtl: false }).find(item => item.cast.length);
-  delete p.scenes[0].mangaArtSources[first.key];
+  const identity = artPlan(p, { rtl: false }).findLast(item => item.faceIds.length);
+  delete p.scenes[0].mangaArtSources[identity.key];
   const items = mangaBuildPlan(p), targets = expandMangaBuildTargets(p, items);
   assert.ok(targets.some(item => item.key === "cover" && item.sceneId === null));
   assert.equal(targetKey(targets.at(-1)), targetKey(cover(p)));
@@ -156,7 +156,7 @@ test("whole-book dependency planning includes the cover after changed generated 
   assert.ok(mangaArtworkStatus(p).cover.outdated, "scene rebuild retains the cover, clearly marked for a later whole-book build");
 });
 
-test("older saved projects keep a built-in cover until generated", () => {
+test("older saved projects show an unfinished cover until generated", () => {
   const p = validateProject(copy(fresh()));
   assert.equal(p.mangaCover, undefined);
   assert.equal(cover(p).hasArt, false);

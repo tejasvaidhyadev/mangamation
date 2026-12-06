@@ -9,6 +9,22 @@ import { BOOK_ASPECT as ASPECT, bookLayout, bookPosition, bookTurnIndex } from "
 
 const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
+/** Coalesce live artwork updates while lettering is being edited. */
+export function createBookRefresh({ isEditing, render }) {
+  let pending = false, destroyed = false;
+  const flush = () => {
+    if (!pending || destroyed || isEditing()) return false;
+    pending = false;
+    render();
+    return true;
+  };
+  return {
+    request() { if (destroyed) return false; pending = true; return flush(); },
+    flush,
+    destroy() { destroyed = true; pending = false; },
+  };
+}
+
 /**
  * @param {object} o
  * @param {() => {cover: string, pages: string[]}} o.getPages
@@ -31,6 +47,7 @@ export function createBook(o) {
     slider,
     where,
     artworkStatus,
+    o.onDownload ? el("button", { type: "button", class: "w-btn w-small", "aria-haspopup": "menu", onclick: e => o.onDownload(e) }, "Download") : null,
     o.mode === "pane"
       ? el("button", { type: "button", class: "w-btn w-small", onclick: () => o.onExpand?.() }, "⤢ Full screen")
       : el("button", { type: "button", class: "w-btn w-small", onclick: () => o.onClose?.() }, "Close ✕"));
@@ -245,6 +262,7 @@ export function createBook(o) {
   }, { passive: false });
   const onKey = (e) => {
     if (!root.isConnected || root.closest("[hidden]")) return;
+    if (document.body.querySelector(".w-modal-backdrop,.w-popover")) return;
     if (o.mode === "pane" && document.querySelector(".w-reader")) return;
     if (o.mode === "pane" && !root.contains(document.activeElement) && document.activeElement !== document.body) return;
     if (e.key === "Tab" && o.mode === "reader") {
@@ -267,7 +285,8 @@ export function createBook(o) {
   document.addEventListener("keydown", onKey);
   root.tabIndex = 0;
 
-  const editing = attachEditor(stage, o);
+  const liveRefresh = createBookRefresh({ isEditing: () => editing.isOpen(), render });
+  const editing = attachEditor(stage, { ...o, onEditorClose: () => queueMicrotask(liveRefresh.flush) });
   const closeEditor = () => editing.close();
   const openEditor = (t) => editing.open(t);
   Object.defineProperty(editingState, "open", { get: () => editing.isOpen(), configurable: true });
@@ -275,38 +294,95 @@ export function createBook(o) {
   return {
     el: root,
     render: () => render(),
+    refresh: liveRefresh.request,
     resize() { const next = build(); if (next.pageW !== geo.pageW || next.spread !== geo.spread) render(); },
     turn,
     isEditing: () => editing.isOpen(),
-    destroy() { document.removeEventListener("keydown", onKey); closeEditor(); flipping?.finish(); },
+    destroy() { liveRefresh.destroy(); document.removeEventListener("keydown", onKey); closeEditor(); flipping?.finish(); },
   };
 }
 
 /** In-place text editor over a caption, balloon or title inside `host` (position: relative). */
 export function attachEditor(host, o) {
   let editor = null;
+  let cancelPending = null;
   function close() {
+    const wasOpen = !!editor;
+    cancelPending?.(); cancelPending = null;
     editor?.remove();
     editor = null;
     host.querySelectorAll(".m-edit.editing").forEach((n) => n.classList.remove("editing"));
+    if (wasOpen) o.onEditorClose?.();
   }
   function open(target) {
     close();
-    const info = o.editInfo(target.dataset);
+    const data = { ...target.dataset, panel: target.dataset.panel || target.closest(".m-panel-lettering")?.dataset.panel };
+    if (target.querySelector(".m-speech-body,.m-thought-body")) data.bubble = "true";
+    if (target.querySelector(".m-thought-body,.m-thought-image")) data.thought = "true";
+    const info = o.editInfo(data);
     if (!info) return;
     target.classList.add("editing");
     const r = target.getBoundingClientRect();
     const sr = host.getBoundingClientRect();
-    const text = el("textarea", { class: `w-medit-text ${info.kind}`, rows: info.kind === "title" || info.kind === "booktitle" ? 1 : 3, maxlength: info.kind === "line" ? 1000 : 4000, "aria-label": info.label }, info.text);
+    const text = el("textarea", { class: `w-medit-text ${info.kind}`, rows: info.kind === "title" || info.kind === "booktitle" ? 1 : 3, maxlength: info.kind === "title" ? 200 : info.kind === "booktitle" ? 300 : 20000, "aria-label": info.label }, info.text);
     const who = info.speakers?.length
       ? el("select", { "aria-label": "Who says it" }, ...info.speakers.map((s) => el("option", { value: s.id, selected: s.id === info.speakerId }, s.name)))
       : null;
-    const data = { ...target.dataset };
+    const side = info.bubbleSide !== undefined ? el("select", { "aria-label": "Character side in this picture" },
+      ...[["auto", "Automatic"], ["left", "Left"], ["center", "Center"], ["right", "Right"]].map(([value, label]) => el("option", { value, selected: value === info.bubbleSide }, label))) : null;
+    const sideHint = side ? el("small", { class: "w-hint" }, "Position only; keeps the illustration and writing.") : null;
+    const pictures = info.thoughtImages;
+    const picture = pictures ? el("select", { "aria-label": "Thought picture" },
+      el("option", { value: "", selected: !info.thoughtImage }, "Text only"),
+      ...pictures.map(image => el("option", { value: image.id, selected: image.id === info.thoughtImage }, image.label))) : null;
+    const imagePreview = picture ? el("img", { alt: "Selected thought picture", hidden: true,
+      style: { display: "none", maxWidth: "100%", height: "96px", objectFit: "contain", margin: "4px auto" } }) : null;
+    const uploadInput = picture ? el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true, "aria-label": "Upload thought image" }) : null;
+    let uploadedFile = null, saving = false, positionEditor = () => {};
+    const upload = picture ? el("button", { type: "button", class: "w-btn w-small", onclick: () => uploadInput.click() }, "Upload thought image") : null;
+    const imageHint = picture ? el("small", { class: "w-hint" }, "Choose a picture to fill the cloud. The full thought stays in the draft.") : null;
+    const error = el("small", { class: "w-error", role: "status", hidden: true });
+    const updatePreview = () => {
+      if (!picture) return;
+      const image = !uploadedFile && pictures.find(item => item.id === picture.value);
+      imagePreview.hidden = !image; imagePreview.style.display = image ? "block" : "none";
+      if (image) imagePreview.src = image.data;
+      imageHint.textContent = uploadedFile ? `Ready to upload: ${uploadedFile.name}` : "Choose a picture to fill the cloud. The full thought stays in the draft.";
+      positionEditor();
+    };
+    picture?.addEventListener("change", () => { uploadedFile = null; uploadInput.value = ""; refreshSide(); });
+    uploadInput?.addEventListener("change", () => {
+      const file = uploadInput.files?.[0]; if (!file) return;
+      uploadedFile = file; imagePreview.hidden = true; imagePreview.style.display = "none";
+      imageHint.textContent = `Ready to upload: ${file.name}`;
+      refreshSide();
+    });
+    updatePreview();
+    const changed = () => text.value.trim() !== info.text.trim() || !!who && who.value !== info.speakerId;
+    const refreshSide = () => {
+      if (side) { side.disabled = saving || changed() || !!uploadedFile; sideHint.textContent = changed() ? "Save wording first, then place its bubble." : uploadedFile ? "Save the uploaded picture first, then choose the character side." : "Position only; keeps the illustration and writing."; }
+      if (picture) { picture.disabled = upload.disabled = saving || changed(); if (changed()) imageHint.textContent = "Save wording first, then choose its thought picture."; else updatePreview(); }
+    };
+    text.addEventListener("input", refreshSide);
+    who?.addEventListener("change", refreshSide);
     const save = () => {
+      if (saving) return;
       const v = text.value.trim();
       if (!v && !info.removable) { text.focus(); return; }
-      close();
-      o.onSave(data, { text: v, speakerId: who?.value || null });
+      const controller = new AbortController(), currentEditor = editor;
+      const value = { text: v, speakerId: who?.value || data.speaker || null, textChanged: changed(), bubbleSide: side && !side.disabled ? side.value : undefined,
+        ...(picture && !picture.disabled ? uploadedFile ? { thoughtImageFile: uploadedFile, signal: controller.signal } : { thoughtImage: picture.value || null } : {}) };
+      const result = o.onSave(data, value);
+      if (!result?.then) { if (result !== false) close(); return; }
+      saving = true; cancelPending = () => controller.abort();
+      text.disabled = true; if (who) who.disabled = true;
+      refreshSide(); error.hidden = true;
+      result.then(ok => { if (editor === currentEditor && ok !== false) close(); }, failure => {
+        if (editor === currentEditor) { error.textContent = failure?.message || "The image could not be saved."; error.hidden = false; }
+      }).finally(() => {
+        if (editor !== currentEditor) return;
+        saving = false; cancelPending = null; text.disabled = false; if (who) who.disabled = false; refreshSide();
+      });
     };
     text.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); }
@@ -315,17 +391,27 @@ export function attachEditor(host, o) {
     editor = el("div", { class: "w-medit", role: "dialog", "aria-label": info.label },
       el("div", { class: "w-medit-label" }, info.label),
       text,
+      picture ? el("label", { class: "w-medit-who", style: { display: "grid", gap: "4px", margin: "8px 0" } },
+        "Thought picture", picture, imagePreview, upload, uploadInput, imageHint) : null,
+      side ? el("label", { class: "w-medit-who", style: { display: "grid", gap: "4px", margin: "8px 0" } }, "Character side in this picture", side, sideHint) : null,
+      error,
       el("div", { class: "w-row w-between" },
         who ? el("label", { class: "w-medit-who" }, "Said by ", who) : el("span", { class: "w-hint" }, info.note || ""),
         el("div", { class: "w-row" },
-          info.removable ? el("button", { type: "button", class: "w-btn w-small w-danger", onclick: () => { close(); o.onSave(data, { text: "", speakerId: null }); } }, "Delete") : null,
+          info.removable ? el("button", { type: "button", class: "w-btn w-small w-danger", onclick: () => { if (o.onSave(data, { text: "", speakerId: null }) !== false) close(); } }, "Delete") : null,
           el("button", { type: "button", class: "w-btn w-small", onclick: close }, "Cancel"),
           el("button", { type: "button", class: "w-btn w-primary w-small", onclick: save }, "Save"))));
     host.appendChild(editor);
     const width = Math.min(sr.width - 16, Math.max(260, r.width + 24));
     const left = Math.min(sr.width - width - 8, Math.max(8, r.left - sr.left - 12));
-    const top = Math.max(8, Math.min(host.scrollHeight - 180, r.top - sr.top + host.scrollTop - 10));
-    Object.assign(editor.style, { left: left + "px", top: top + "px", width: width + "px" });
+    Object.assign(editor.style, { width: width + "px", maxHeight: Math.max(100, sr.height - 16) + "px", overflowY: "auto" });
+    positionEditor = () => {
+      if (!editor) return;
+      const height = editor.getBoundingClientRect().height;
+      const top = Math.max(8, Math.min(sr.height - height - 8, r.top - sr.top - 10)) + host.scrollTop;
+      Object.assign(editor.style, { left: left + "px", top: top + "px" });
+    };
+    positionEditor();
     text.focus({ preventScroll: true });
     text.select();
   }

@@ -1,18 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { figureOneProject, copy } from "../src/model.js";
-import { artPlan } from "../src/writing/manga-render.js";
+import { artPlan, characterReferenceFor } from "../src/writing/manga-render.js";
 import { captureArtworkJob, prepareArtworkRequest, imageHash, artworkTarget, artworkIsCurrent } from "../src/writing/art-job.js";
 import { mangaArtworkStatus } from "../src/writing/manga-status.js";
-import { expandMangaBuildTargets } from "../src/writing/manga-build-plan.js";
+import { expandMangaBuildTargets, mangaBuildCapacityIssues, preflightMangaBuild } from "../src/writing/manga-build-plan.js";
 import { aiRequestFor } from "../src/writing/manga-ai-plan.js";
 import { makePNG } from "../scripts/png.mjs";
 
 const image = n => `data:image/png;base64,${makePNG(2, 2, () => [n, 60, 90]).toString("base64")}`;
+
+test("adaptive panels cannot trigger paid work beyond per-scene saved-art capacity", () => {
+  const p = figureOneProject(), first = artPlan(p, { rtl: false })[0];
+  const items = Array.from({ length: 401 }, (_, i) => ({ ...first, key: `limit${i}` }));
+  assert.equal(mangaBuildCapacityIssues(p, items.slice(0, 400)).length, 0);
+  assert.match(mangaBuildCapacityIssues(p, items)[0], /401 panels.*400 illustrations/);
+  assert.throws(() => preflightMangaBuild(p, items), /Split it into smaller scenes.*No images were requested/);
+  assert.equal(mangaBuildCapacityIssues(p, items, [{ sceneId: null, key: "cover" }]).length, 0, "cover-only generation remains independent");
+  assert.equal(mangaBuildCapacityIssues(p, items, [{ sceneId: p.scenes[1].id, key: "another" }]).length, 0, "unrelated scenes are not blocked");
+  assert.equal(mangaBuildCapacityIssues(p, items, [items[0]]).length, 1, "a single-panel scope cannot bypass unsafe scene storage");
+});
 let sequence = 0;
 function saveFake(project, item) {
   const plan = artPlan(project, { rtl: false });
-  const job = captureArtworkJob(project, plan, item);
+  const current = plan.find(candidate => candidate.sceneId === item.sceneId && candidate.key === item.key);
+  assert.ok(current, "mock generation resolves its target from the current plan");
+  const job = captureArtworkJob(project, plan, current);
   const id = `test-image-${++sequence}`, data = image(sequence);
   project.assets[id] = { name: id + ".png", data };
   const scene = project.scenes.find(s => s.id === item.sceneId);
@@ -27,11 +40,15 @@ function drawn() {
 }
 
 test("a missing-image run includes identity dependents before confirming its request count", () => {
-  const p = drawn(), items = artPlan(p, { rtl: false }), first = items.find(item => item.main);
+  const p = drawn(), items = artPlan(p, { rtl: false }), first = items.find(item => item.faceIds?.length);
+  const data = p.assets[p.scenes.find(scene => scene.id === first.sceneId).mangaArt[first.key]].data;
+  const dependent = items.find(item => item.sceneId !== first.sceneId && characterReferenceFor(p, items, item, first.faceIds[0]) === data);
+  assert.ok(dependent, "the fixture contains a later scene using this visible face as its identity");
   delete p.scenes.find(s => s.id === first.sceneId).mangaArtSources[first.key];
   const before = copy(p);
   const targets = expandMangaBuildTargets(p, items);
   assert.ok(targets.length > 1, "rebuilding the first identity source also queues its later dependents");
+  assert.ok(targets.some(target => target.sceneId === dependent.sceneId && target.key === dependent.key));
   assert.deepEqual(p, before, "predicting dependencies never changes the authored project");
   for (const target of targets) saveFake(p, artPlan(p, { rtl: false }).find(item => item.sceneId === target.sceneId && item.key === target.key));
   assert.ok(artPlan(p, { rtl: false }).every(item => artworkIsCurrent(p, artPlan(p, { rtl: false }), item)));
@@ -40,7 +57,10 @@ test("a missing-image run includes identity dependents before confirming its req
 
 test("scene and single-panel redraw scopes never expand into other scenes or panels", () => {
   for (const scope of ["scene", "panel"]) {
-    const p = drawn(), items = artPlan(p, { rtl: false }), first = items.find(item => item.main);
+    const p = drawn(), items = artPlan(p, { rtl: false }), first = items.find(item => item.faceIds?.length);
+    const data = p.assets[p.scenes.find(scene => scene.id === first.sceneId).mangaArt[first.key]].data;
+    const dependent = items.find(item => item.sceneId !== first.sceneId && characterReferenceFor(p, items, item, first.faceIds[0]) === data);
+    assert.ok(dependent, "the fixture has a real identity dependency outside the selected scope");
     const targets = [artworkTarget(first)];
     const queue = expandMangaBuildTargets(p, items, { targets, scope });
     assert.ok(queue.length);
@@ -49,6 +69,7 @@ test("scene and single-panel redraw scopes never expand into other scenes or pan
     const other = copy(p.scenes.filter(s => s.id !== first.sceneId));
     for (const target of queue) saveFake(p, artPlan(p, { rtl: false }).find(item => item.sceneId === target.sceneId && item.key === target.key));
     assert.deepEqual(p.scenes.filter(s => s.id !== first.sceneId), other);
+    assert.equal(artworkIsCurrent(p, artPlan(p, { rtl: false }), dependent), false, "the untouched dependent needs a later rebuild");
     assert.ok(mangaArtworkStatus(p, { rtl: false }).outdated > 0, "outside dependencies remain visibly stale for a later whole-book build");
   }
 });

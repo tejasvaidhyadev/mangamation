@@ -1,14 +1,15 @@
 /* The header keeps the story and primary action visible; file actions live in More. */
-.w-topbar.w-compact-header { height: 44px; min-height: 44px; gap: 8px; }
+.w-topbar.w-compact-header { height: 36px; min-height: 36px; padding-inline: 10px; gap: 6px; }
 .w-topbar.w-compact-header .project-name { flex: 1 1 auto; max-width: none; }
-.w-topbar.w-compact-header .project-button { max-width: min(100%, 420px); padding-left: 4px; text-align: left; }
+.w-topbar.w-compact-header .project-button { max-width: min(100%, 420px); min-height: 28px; padding: 3px 4px; text-align: left; }
 .w-topbar.w-compact-header .save-state { display: block; flex-shrink: 0; }
-.w-topbar.w-compact-header .top-actions { margin-left: 8px; gap: 8px; }
+.w-topbar.w-compact-header .top-actions { margin-left: 6px; gap: 6px; }
 .w-topbar.w-compact-header .w-history { border: 0; margin: 0; padding: 0; gap: 1px; }
-.w-topbar.w-compact-header .w-build { padding: 6px 12px; }
+.w-topbar.w-compact-header .w-build { min-height: 28px; padding: 3px 10px; }
+.w-topbar.w-compact-header .w-history .icon-button { width: 28px; height: 28px; padding: 5px; }
 .w-topbar.w-compact-header .w-header-more { position: relative; flex-shrink: 0; }
 .w-topbar.w-compact-header .w-header-more summary {
-  display: flex; align-items: center; gap: 5px; padding: 6px 9px;
+  display: flex; align-items: center; gap: 5px; min-height: 28px; padding: 3px 8px;
   list-style: none; border: 1px solid transparent; border-radius: 5px;
   color: var(--w-ink); font-size: 12px; line-height: 1.4; cursor: pointer;
 }
@@ -27,12 +28,23 @@
 .w-topbar.w-compact-header .w-header-more-actions button:hover { background: #edf6f2; }
 .w-topbar.w-compact-header:has(.save-state.error) { height: auto; }
 @media (max-width: 700px) {
-  .w-topbar.w-compact-header { height: auto; padding: 5px 8px; gap: 5px; }
+  .w-topbar.w-compact-header { height: auto; padding: 3px 6px; gap: 4px; }
   .w-topbar.w-compact-header .project-name { min-width: 80px; }
   .w-topbar.w-compact-header .top-actions { margin-left: 0; gap: 7px; }
   .w-topbar.w-compact-header .w-history { margin-right: auto; }
   .w-topbar.w-compact-header .top-actions > .w-build { margin-right: 0; }
   .w-topbar.w-compact-header .save-state { font-size: 10px; }
+}
+
+@media (min-width: 520px) and (max-width: 700px) {
+  .w-topbar.w-compact-header .top-actions { width: auto; }
+}
+@media (pointer: coarse) {
+  .w-topbar.w-compact-header { height: auto; min-height: 44px; }
+  .w-topbar.w-compact-header .project-button,
+  .w-topbar.w-compact-header .w-build,
+  .w-topbar.w-compact-header .w-header-more summary { min-height: 36px; }
+  .w-topbar.w-compact-header .w-history .icon-button { width: 36px; height: 36px; }
 }
 
 .w-help-dialog {

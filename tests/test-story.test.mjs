@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { validateProject, activeNet } from "../src/model.js";
-import { chapterBeats, renderPages, renderCover, artPlan, settingFor } from "../src/writing/manga-render.js";
+import { chapterBeats, scenePacingSummary, renderPages, renderCover, artPlan, settingFor } from "../src/writing/manga-render.js";
 import { mangaStatus } from "../src/writing/writing-sync.js";
 import { aiRequestFor, backgroundPhoto } from "../src/writing/manga-ai-plan.js";
 import { buildTestStory, STORY_FILE } from "../scripts/make-test-story.mjs";
@@ -24,7 +24,12 @@ test("the test story validates, renders every page and is in sync", () => {
   const pages = renderPages(p);
   assert.ok(pages.length > 0, "the timeline creates manga pages");
   const beats = chapterBeats(p);
-  for (const scene of p.scenes) assert.equal(beats.filter(beat => beat.sceneId === scene.id).length, Math.ceil(scene.duration));
+  for (const scene of p.scenes) {
+    const summary = scenePacingSummary(p, scene.id);
+    assert.equal(summary.baseline, Math.ceil(scene.duration));
+    assert.equal(beats.filter(beat => beat.sceneId === scene.id).length, summary.baseline + summary.extra);
+    assert.equal(summary.deleted, 0);
+  }
   assert.equal((pages.join("").match(/data-beat="/g) || []).length, beats.length, "every timeline panel appears once in the book");
   assert.ok(pages.every((svg) => svg.startsWith("<svg") && !/NaN|undefined/.test(svg)));
   assert.ok(renderPages(p, { layout: "strip" }).length > 0);
@@ -70,7 +75,7 @@ test("the station's background photo slot is sent with the station's panels", ()
   assert.match(photo.data, /^data:image\/png;base64,/);
   const plan = artPlan(p);
   const mine = plan.filter((x) => x.sceneId === station.id);
-  assert.equal(mine.length, Math.ceil(station.duration));
+  assert.equal(mine.length, chapterBeats(p).filter(beat => beat.sceneId === station.id).length, 'every actual continuation gets its setting reference');
   for (const item of mine) assert.equal(aiRequestFor(p, plan, item).references[0]?.data, photo.data);
   for (const item of plan.filter((x) => x.sceneId !== station.id))
     assert.ok(!aiRequestFor(p, plan, item).references.some((r) => r.role === "background"));

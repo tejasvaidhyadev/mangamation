@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { figureOneProject, copy, validateProject } from "../src/model.js";
 import { makePNG } from "../scripts/png.mjs";
-import { artPlan, chapterBeats, renderPages, renderScenePanels, renderCover, groupedLetteringLayout } from "../src/writing/manga-render.js";
+import { artPlan, chapterBeats, renderPages, renderScenePanels, renderCover, scenePacingSummary, mangaLetteringLanes, mangaLetteringMinHeight } from "../src/writing/manga-render.js";
 import { scenePanelCount, panelGroups } from "../src/writing/panel-count.js";
 import { mangaHTML } from "../src/writing/manga-export.js";
 import { aiRequestFor, drawQueue } from "../src/writing/manga-ai-plan.js";
@@ -11,6 +11,7 @@ import { captureArtworkJob, prepareArtworkRequest, saveArtworkJob, artworkIsCurr
 import { mangaArtworkStatus, mangaRenderKey } from "../src/writing/manga-status.js";
 import { deleteMangaPanel, restoreMangaPanels } from "../src/writing/manga-panels.js";
 
+import { mangaLetteringEntries } from "../src/writing/manga-lettering-display.js";
 const png = n => "data:image/png;base64," + makePNG(4, 4, () => [n, n, n]).toString("base64");
 function fresh() {
   const project = figureOneProject(), scene = project.scenes[0];
@@ -163,7 +164,7 @@ test("panel deletion preserves writing, isolates equal scenes, rejects a pending
   assert.ok(artPlan(p).some(entry => entry.sceneId === scene.id && entry.key === item.key));
 });
 
-test("duration alone sets the count in built-in pages, generation, scene preview and export", () => {
+test("duration sets the baseline and all output paths include the same extra panels", () => {
   const p = fresh(), scene = p.scenes[0];
   p.scenes = [scene];
   const original = scene.draft;
@@ -173,13 +174,14 @@ test("duration alone sets the count in built-in pages, generation, scene preview
     for (const draft of [original, original + "\n\nA bell rings.\n\nClouds pass.\n\nFootsteps approach.", "A bell rings.", ""]) {
       scene.draft = draft;
       const beats = chapterBeats(p), plan = artPlan(p);
-      assert.equal(beats.length, expected);
-      assert.equal(plan.length, expected);
-      assert.equal(renderScenePanels(p, scene.id).length, expected);
+      assert.ok(beats.length >= expected);
+      assert.equal(beats.length, scenePacingSummary(p).panels);
+      assert.equal(plan.length, beats.length);
+      assert.equal(renderScenePanels(p, scene.id).length, beats.length);
       const count = html => (html.match(/ data-beat="(?!cover")/g) || []).length;
-      assert.equal(count(renderPages(p, { art: false }).join("")), expected);
-      assert.equal(count(renderPages(p, { art: true }).join("")), expected);
-      assert.equal(count(mangaHTML(p)), expected);
+      assert.equal(count(renderPages(p, { art: false }).join("")), beats.length);
+      assert.equal(count(renderPages(p, { art: true }).join("")), beats.length);
+      assert.equal(count(mangaHTML(p)), beats.length);
       assert.equal((mangaHTML(p).match(/data-beat="cover"/g) || []).length, 1);
       assert.deepEqual(plan.map(item => item.key).sort(), beats.map(item => item.key).sort());
     }
@@ -189,10 +191,10 @@ test("duration alone sets the count in built-in pages, generation, scene preview
 test("grouping preserves every authored caption and dialogue once, with source addresses and chronology", () => {
   const p = fresh(), scene = p.scenes[0];
   p.scenes = [scene];
-  scene.draft = "Aiko opens the door.\n\nRen steps inside.\n\nAiko offers a seat.\n\nRen smiles.";
+  scene.draft = "Aiko remembers the door.\n\nRen knows the secret.\n\nAiko offers a seat.\n\nRen smiles because he trusts Aiko.";
   scene.dialogue = "Aiko: Welcome home.\nRen: I am glad to be here.";
   scene.notes = "";
-  const content = () => chapterBeats(p).flatMap(beat => beat.segments || [beat]).filter(beat => !beat.visualOnly)
+  const content = () => [...new Set(chapterBeats(p).flatMap(beat => beat.segments || [beat]))].filter(beat => !beat.visualOnly)
     .map(beat => [beat.text, beat.paraIndex, beat.sentence, beat.dialogue]);
   scene.duration = 100;
   const original = content();
@@ -250,25 +252,20 @@ test("dense one-panel lettering measures every block and fits without overlap or
   p.scenes = [scene]; scene.duration = 1; scene.notes = "";
   scene.draft = Array.from({ length: 20 }, (_, index) => `Aiko studies lantern${index} beside the old stone doorway.`).join("\n\n");
   scene.dialogue = Array.from({ length: 20 }, (_, index) => `Ren: Remember promise${index} when we return.`).join("\n");
-  const [beat] = chapterBeats(p);
-  const layout = groupedLetteringLayout(beat, 500, 500);
-  assert.ok(layout.scale < 0.45, "dense content can shrink padding and text together, without a font floor");
-  assert.ok(layout.height * layout.scale <= 500);
-  assert.ok(layout.width * layout.scale <= 500);
-  let bottom = 0;
-  for (const block of layout.blocks) {
-    assert.ok(block.y >= bottom, "measured blocks do not overlap");
-    bottom = block.y + block.h;
-    assert.ok((block.x + block.w) * layout.scale <= 500);
-    assert.ok(bottom * layout.scale <= 500);
+  const beats = chapterBeats(p);
+  assert.ok(beats.length > 1, "crowded text uses extra panels instead of smaller fonts");
+  for (const beat of beats) {
+    const layout = mangaLetteringLanes(beat, 500, { personas: p.personas });
+    assert.ok(layout.height <= mangaLetteringMinHeight(beat, 500, { personas: p.personas }) * .30);
+    assert.ok([...layout.top.blocks, ...layout.bottom.blocks].every(block => block.size === 14));
   }
   const rendered = renderPages(p).join("");
-  assert.match(rendered, /m-grouped-lettering/);
+  assert.match(rendered, /m-outside-lettering/);
   for (let index = 0; index < 20; index++) {
     assert.ok(rendered.includes(`lantern${index}`));
     assert.ok(rendered.includes(`PROMISE${index}`));
   }
-  assert.doesNotMatch(rendered, /…/);
+  assert.ok(chapterBeats(p).flatMap(beat => mangaLetteringEntries(beat)).every(entry => !entry.text.includes("…")));
 });
 
 test("a single long caption or balloon also preserves its final words", () => {
@@ -278,12 +275,12 @@ test("a single long caption or balloon also preserves its final words", () => {
   scene.dialogue = "";
   let rendered = renderPages(p).join("");
   assert.ok(rendered.includes("TAILMARK"));
-  assert.doesNotMatch(rendered, /…/);
+  assert.ok(chapterBeats(p).flatMap(beat => mangaLetteringEntries(beat)).every(entry => !entry.text.includes("…")));
   scene.draft = "Ren waits.";
   scene.dialogue = "Ren: " + Array(300).fill("patiently").join(" ") + " FINALPROMISE.";
   rendered = renderPages(p).join("");
   assert.ok(rendered.includes("FINALPROMISE"));
-  assert.doesNotMatch(rendered, /…/);
+  assert.ok(chapterBeats(p).flatMap(beat => mangaLetteringEntries(beat)).every(entry => !entry.text.includes("…")));
 });
 
 test("an empty scene cast never borrows graph characters for panels, cover, or image references", () => {

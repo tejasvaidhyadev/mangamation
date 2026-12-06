@@ -39,7 +39,7 @@
 .w-stager .w-board-links .w-string { stroke-width: 2; }
 .w-stager .w-board { background: none; overflow: visible; }
 .w-stager .w-board::before { content: ""; position: absolute; z-index: -1; left: var(--canvas-left, 0); top: var(--canvas-top, 0); width: var(--canvas-width, 100%); height: var(--canvas-height, 100%); background: radial-gradient(#ded5c1 .9px, transparent 1.1px) 0 0 / 20px 20px #fbf7ed; }
-.w-stager .w-scene-stage { inset: auto; box-sizing: border-box; border: 1px dashed #a9b8a0; border-radius: 5px; }
+.w-stager .w-scene-stage { inset: auto; box-sizing: border-box; border: 1px solid transparent; border-radius: 5px; }
 .w-stager .w-stage-move { position: absolute; left: 8px; top: 8px; z-index: 4; padding: 5px 9px; border: 1px solid #bbc4af; border-radius: 5px; background: #fffdf0e8; color: #4c5b49; font-size: 11px; cursor: move; touch-action: none; }
 .w-stager .w-canvas-resize { position: absolute; right: -5px; bottom: -5px; z-index: 7; width: 24px; height: 24px; display: grid; place-items: center; padding: 1px; border: 1px solid #7e947f; border-radius: 4px; background: #fffdf1; color: #365542; font-size: 17px; line-height: 1; cursor: nwse-resize; touch-action: none; }
 .w-stager .w-canvas-resize:hover, .w-stager .w-canvas-resize:focus-visible, .w-stager .w-stage-move:focus-visible { outline: 2px solid #577e60; outline-offset: 2px; background: #e5efdb; }

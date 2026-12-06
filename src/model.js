@@ -8,6 +8,7 @@ export const EXPRESSIONS = ["neutral", "smile", "grin", "determined", "sad", "sh
 /** Kinds of sticky card on a stager board (note.kind; a note without one is a plain "note"). */
 export const NOTE_KINDS = ["note", "prop", "place", "outfit", "sfx", "mood", "quote", "link"];
 export const MAX_DELETED_PANELS = 2000;
+export const MAX_MANGA_ART_PER_SCENE = 400;
 /** A link card's address: http(s) only, at most 2000 characters. */
 export const okUrl = (v) => typeof v === "string" && v.length <= 2000 && /^https?:\/\/[^\s]+$/i.test(v);
 const LIBRARY_MAX = 200;
@@ -924,16 +925,45 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
       if (!array(s.deletedPanelKeys, MAX_DELETED_PANELS)) delete s.deletedPanelKeys;
       else s.deletedPanelKeys = [...new Set(s.deletedPanelKeys.filter(k => typeof k === "string" && /^[a-z0-9]{1,16}$/.test(k)))];
     }
+    // Discard positions from the reverted free-drag lettering experiment.
+    delete s.mangaLettering;
+    // Bounded character-side corrections for generated pictures; no free offsets.
+    if (s.mangaBubbleSides !== undefined) {
+      if (!record(s.mangaBubbleSides) || Object.keys(s.mangaBubbleSides).length > MAX_MANGA_ART_PER_SCENE) delete s.mangaBubbleSides;
+      else {
+        for (const [key, sides] of Object.entries(s.mangaBubbleSides)) {
+          if (!/^[a-z0-9]{1,16}$/.test(key) || !record(sides) || Object.keys(sides).length > 60) { delete s.mangaBubbleSides[key]; continue; }
+          for (const [id, side] of Object.entries(sides))
+            if (!people.has(id) || !["left", "center", "right"].includes(side)) delete sides[id];
+          if (!Object.keys(sides).length) delete s.mangaBubbleSides[key];
+        }
+        if (!Object.keys(s.mangaBubbleSides).length) delete s.mangaBubbleSides;
+      }
+    }
+    // Thought images are display assignments, independent of generated panel
+    // art. Keep only bounded references to known characters and raster assets.
+    if (s.mangaThoughtImages !== undefined) {
+      if (!record(s.mangaThoughtImages) || Object.keys(s.mangaThoughtImages).length > MAX_MANGA_ART_PER_SCENE) delete s.mangaThoughtImages;
+      else {
+        for (const [key, images] of Object.entries(s.mangaThoughtImages)) {
+          if (!/^[a-z0-9]{1,16}$/.test(key) || !record(images) || Object.keys(images).length > 60) { delete s.mangaThoughtImages[key]; continue; }
+          for (const [id, asset] of Object.entries(images))
+            if (!people.has(id) || typeof asset !== "string" || !Object.hasOwn(p.assets, asset)) delete images[id];
+          if (!Object.keys(images).length) delete s.mangaThoughtImages[key];
+        }
+        if (!Object.keys(s.mangaThoughtImages).length) delete s.mangaThoughtImages;
+      }
+    }
     // null preserves an explicit choice to use the built-in drawing.
     if (s.mangaArt !== undefined) {
       if (!record(s.mangaArt)) delete s.mangaArt;
       else
         for (const [k, v] of Object.entries(s.mangaArt))
           if (!/^[a-z0-9]{1,16}$/.test(k) || (v !== null && (typeof v !== "string" || !Object.hasOwn(p.assets || {}, v)))) delete s.mangaArt[k];
-      if (s.mangaArt && Object.keys(s.mangaArt).length > 400) delete s.mangaArt;
+      if (s.mangaArt && Object.keys(s.mangaArt).length > MAX_MANGA_ART_PER_SCENE) delete s.mangaArt;
     }
     if (s.mangaArtSources !== undefined) {
-      if (!record(s.mangaArtSources) || Object.keys(s.mangaArtSources).length > 400) delete s.mangaArtSources;
+      if (!record(s.mangaArtSources) || Object.keys(s.mangaArtSources).length > MAX_MANGA_ART_PER_SCENE) delete s.mangaArtSources;
       else for (const [key, value] of Object.entries(s.mangaArtSources))
         if (!s.mangaArt?.[key] || typeof value !== "string" || !/^art-v[12]-[a-f0-9]{16}:[a-f0-9]{16}$/.test(value)) delete s.mangaArtSources[key];
     }
