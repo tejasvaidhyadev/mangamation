@@ -14,6 +14,14 @@ test("a sketch selection catches a stroke between points and skips already label
   assert.deepEqual(strokeBounds(scene, [1]), { left: 48, top: 50, right: 52, bottom: 50 });
 });
 
+test("sketch selection and label bounds support ink beyond every original board edge", () => {
+  const scene = { strokes: [[[-240, -130], [-210, -110]], [[160, 220], [180, 240]]] };
+  assert.deepEqual(strokeBounds(scene, [0]), { left: -240, top: -130, right: -210, bottom: -110 });
+  assert.deepEqual(strokeBounds(scene, [1]), { left: 160, top: 220, right: 180, bottom: 240 });
+  assert.deepEqual(selectSketchStrokes(scene, { left: -230, top: -125, right: -215, bottom: -112 }), [0]);
+  assert.deepEqual(selectSketchStrokes(scene, { left: 165, top: 225, right: 175, bottom: 235 }), [1]);
+});
+
 test("deleting a labelled drawing removes its strokes and preserves later labels", () => {
   const lines = [[[10, 10], [20, 20]], [[30, 30], [40, 40]], [[50, 50], [60, 60]]];
   const scene = { strokes: [...lines], sketchLabels: [

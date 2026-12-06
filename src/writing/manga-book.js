@@ -1,18 +1,33 @@
-// The manga as a book: a cover, then facing pages read right to left (or left to
-// right). Pages turn like paper (the leaf lifts and folds over the spine), by
+// The manga as a left-to-right book: a cover, then facing pages. Pages turn
+// like paper (the leaf lifts and folds over the spine), by
 // tapping the page edges, swiping, the arrow buttons, the arrow keys or the page
 // slider. In the full-screen reader, double-tap (or pinch) to zoom and drag to
 // look around. Captions, balloons and scene titles are edited in place.
 
 import { el } from "./writing-dom.js";
+import { BOOK_ASPECT as ASPECT, bookLayout, bookPosition, bookTurnIndex } from "./book-navigation.js";
 
-const ASPECT = 905 / 640;
 const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/** Coalesce live artwork updates while lettering is being edited. */
+export function createBookRefresh({ isEditing, render }) {
+  let pending = false, destroyed = false;
+  const flush = () => {
+    if (!pending || destroyed || isEditing()) return false;
+    pending = false;
+    render();
+    return true;
+  };
+  return {
+    request() { if (destroyed) return false; pending = true; return flush(); },
+    flush,
+    destroy() { destroyed = true; pending = false; },
+  };
+}
 
 /**
  * @param {object} o
  * @param {() => {cover: string, pages: string[]}} o.getPages
- * @param {() => boolean} o.rtl
  * @param {{page: number, index: number}} o.state   persists the open page across renders
  * @param {"pane"|"reader"} o.mode
  * @param {(data: DOMStringMap) => object|null} o.editInfo  current text, speakers…
@@ -26,20 +41,24 @@ export function createBook(o) {
   const prevBtn = el("button", { type: "button", class: "w-turn", "aria-label": "Previous page" });
   const nextBtn = el("button", { type: "button", class: "w-turn", "aria-label": "Next page" });
   const where = el("span", { class: "w-book-where", "aria-live": "polite" });
+  const artworkStatus = o.mode === "reader" && o.getStatus ? el("span", { class: "w-hint", role: "status" }) : null;
   const slider = el("input", { type: "range", class: "w-book-slider", min: 0, max: 0, value: 0, step: 1, "aria-label": "Go to page" });
   const bar = el("div", { class: "w-book-bar" },
     slider,
     where,
+    artworkStatus,
+    o.onDownload ? el("button", { type: "button", class: "w-btn w-small", "aria-haspopup": "menu", onclick: e => o.onDownload(e) }, "Download") : null,
     o.mode === "pane"
       ? el("button", { type: "button", class: "w-btn w-small", onclick: () => o.onExpand?.() }, "⤢ Full screen")
       : el("button", { type: "button", class: "w-btn w-small", onclick: () => o.onClose?.() }, "Close ✕"));
-  const root = el("div", { class: `w-book ${o.mode}` }, stage, bar);
+  const root = el("div", { class: `w-book ${o.mode}`, dir: "ltr", "aria-label": "Manga book, read left to right" }, stage, bar);
   prevBtn.addEventListener("click", (e) => { e.stopPropagation(); turn(-1); });
   nextBtn.addEventListener("click", (e) => { e.stopPropagation(); turn(1); });
   slider.addEventListener("input", () => {
     const v = views[Number(slider.value)];
     if (!v) return;
     o.state.page = v.cover ? 0 : v.first;
+    resetZoom();
     render();
     o.onTurn?.(o.state.page);
   });
@@ -52,64 +71,65 @@ export function createBook(o) {
   const editingState = {};
 
   function measure() {
-    if (o.mode === "reader") return { W: window.innerWidth - 110, H: window.innerHeight - 76 };
+    if (o.mode === "reader") return { W: Math.max(1, root.clientWidth - 100), H: Math.max(1, root.clientHeight - bar.offsetHeight - 34) };
     const pane = root.closest(".w-doc-pane") || root.parentElement;
-    const W = Math.max(140, (root.clientWidth || pane?.clientWidth || 600) - 92);
-    const H = Math.max(150, root.clientHeight - bar.offsetHeight - 28);
+    const W = Math.max(1, (root.clientWidth || pane?.clientWidth || 600) - 92);
+    const H = Math.max(1, root.clientHeight - bar.offsetHeight - 28);
     return { W, H };
   }
   function build() {
-    const { cover, pages } = o.getPages();
     const { W, H } = measure();
-    const singleW = Math.min(W, H / ASPECT);
-    const spreadW = Math.min(W / 2, H / ASPECT);
-    const spread = spreadW >= (o.mode === "reader" ? 300 : 230) && spreadW >= singleW * 0.6;
-    const list = [{ pages: [cover], cover: true }];
-    if (spread) for (let i = 0; i < pages.length; i += 2) list.push({ pages: pages.slice(i, i + 2), first: i + 1 });
-    else pages.forEach((p, i) => list.push({ pages: [p], first: i + 1 }));
-    return { list, pageW: Math.floor(spread ? spreadW : singleW), spread, total: pages.length };
+    return bookLayout(o.getPages(), { width: W, height: H, reader: o.mode === "reader" });
   }
   /** Which side of the spread a page of view `v` sits on. */
-  const sideOf = (v, i, rtl) => (v.pages.length === 1 ? "solo" : (i === 0) === rtl ? "right" : "left");
+  const sideOf = (v, i) => v.pages.length === 1 ? "solo" : i === 0 ? "left" : "right";
   function leaf(svg, side, pageW) {
     return el("div", { class: `w-leaf ${side}`, style: { width: pageW + "px", height: Math.round(pageW * ASPECT) + "px" }, html: svg });
   }
   function render({ slide = 0 } = {}) {
+    const focused = root.contains(document.activeElement) ? document.activeElement : null;
     editing.close();
     flipping?.finish();
-    const { list, pageW, spread, total } = build();
+    const { views: list, pageW, spread, total } = build();
     views = list;
     geo = { pageW, spread };
     // the position is a page number (0 = cover), so pane and reader agree
-    const page = Math.max(0, Math.min(o.state.page || 0, total));
-    let index = views.findIndex((x) => (x.cover ? page === 0 : page >= x.first && page < x.first + x.pages.length));
-    if (index < 0) index = views.length - 1;
+    const { page, index } = bookPosition(views, o.state.page, total);
+    o.state.page = page;
     o.state.index = index;
     const v = views[index];
-    const rtl = o.rtl();
-    const leaves = v.pages.map((svg, i) => leaf(svg, sideOf(v, i, rtl), pageW));
-    if (rtl && leaves.length === 2) leaves.reverse(); // first page sits on the right
-    sheet = el("div", { class: `w-spread ${v.cover ? "cover" : v.pages.length === 2 ? "open" : "single"}${slide ? (slide > 0 ? " turn-next" : " turn-prev") : ""}${rtl ? " rtl" : ""}` }, ...leaves);
+    if (!v) {
+      sheet = null; stage.replaceChildren(); where.textContent = "No pages";
+      prevBtn.disabled = nextBtn.disabled = slider.disabled = true;
+      slider.max = slider.value = "0";
+      return;
+    }
+    const leaves = v.pages.map((svg, i) => leaf(svg, sideOf(v, i), pageW));
+    sheet = el("div", { class: `w-spread ${v.cover ? "cover" : v.pages.length === 2 ? "open" : "single"}${slide ? (slide > 0 ? " turn-next" : " turn-prev") : ""}` }, ...leaves);
     applyZoom();
     // the "next" control sits where the reader's eye goes next
     prevBtn.disabled = index === 0;
     nextBtn.disabled = index === views.length - 1;
-    prevBtn.textContent = rtl ? "›" : "‹";
-    nextBtn.textContent = rtl ? "‹" : "›";
-    stage.replaceChildren(rtl ? nextBtn : prevBtn, sheet, rtl ? prevBtn : nextBtn);
+    prevBtn.textContent = "‹";
+    nextBtn.textContent = "›";
+    stage.replaceChildren(prevBtn, sheet, nextBtn);
     stage.style.minHeight = Math.round(pageW * ASPECT) + 8 + "px";
     slider.max = String(views.length - 1);
     slider.value = String(index);
-    slider.style.direction = rtl ? "rtl" : "ltr"; // manga sliders run right to left too
+    slider.disabled = views.length < 2;
+    slider.style.direction = "ltr";
+    if (artworkStatus) { const status = o.getStatus(); artworkStatus.textContent = status?.text || ""; artworkStatus.title = status?.title || ""; }
     where.textContent = v.cover ? `Cover · ${total} page${total === 1 ? "" : "s"}` : v.pages.length === 2 ? `${v.first}–${v.first + 1} / ${total}` : `${v.first} / ${total}`;
+    slider.setAttribute("aria-valuetext", where.textContent);
+    if (focused && document.activeElement !== focused) (focused.isConnected && !focused.disabled ? focused : root).focus({ preventScroll: true });
   }
   /** Turn the leaf over the spine: the old page lifts and folds onto the other side. */
   function turn(d) {
+    flipping?.finish();
     const from = o.state.index || 0;
-    const next = from + d;
-    if (next < 0 || next >= views.length || flipping) return;
+    const next = bookTurnIndex(views, from, d);
+    if (next < 0 || next === from) return;
     const old = views[from], neu = views[next];
-    const rtl = o.rtl();
     o.state.page = neu.cover ? 0 : neu.first;
     resetZoom();
     const paper = !reduceMotion() && !old.cover && !neu.cover && old.pages.length === neu.pages.length;
@@ -118,13 +138,13 @@ export function createBook(o) {
       o.onTurn?.(o.state.page);
       return;
     }
-    const pageOf = (v, side) => v.pages.find((_, i) => sideOf(v, i, rtl) === side) || "";
+    const pageOf = (v, side) => v.pages.find((_, i) => sideOf(v, i) === side) || "";
     render();
     const { pageW } = geo;
     const H = Math.round(pageW * ASPECT);
     const two = neu.pages.length === 2;
     // the leaf starts on the side the reader turns from
-    const start = (d > 0) === rtl ? "left" : "right";
+    const start = d > 0 ? "right" : "left";
     const land = start === "left" ? "right" : "left";
     const front = two ? pageOf(old, start) : old.pages[0];
     const back = two ? pageOf(neu, land) : "";
@@ -136,8 +156,8 @@ export function createBook(o) {
     if (cover) sheet.appendChild(cover);
     sheet.appendChild(flip);
     const angle = start === "left" ? 180 : -180;
-    const anim = flip.animate([{ transform: "rotateY(0deg)" }, { transform: `rotateY(${angle * 0.5}deg)`, offset: 0.5 }, { transform: `rotateY(${angle}deg)` }], { duration: 620, easing: "cubic-bezier(.45,.05,.35,1)" });
-    const shades = [...flip.querySelectorAll(".w-fold")].map((s) => s.animate([{ opacity: 0 }, { opacity: 0.55, offset: 0.5 }, { opacity: 0 }], { duration: 620 }));
+    const anim = flip.animate([{ transform: "rotateY(0deg)" }, { transform: `rotateY(${angle * 0.5}deg)`, offset: 0.5 }, { transform: `rotateY(${angle}deg)` }], { duration: 320, easing: "cubic-bezier(.45,.05,.35,1)" });
+    const shades = [...flip.querySelectorAll(".w-fold")].map((s) => s.animate([{ opacity: 0 }, { opacity: 0.55, offset: 0.5 }, { opacity: 0 }], { duration: 320 }));
     let done = false;
     const end = () => {
       if (done) return;
@@ -147,7 +167,7 @@ export function createBook(o) {
       flipping = null;
     };
     // the page underneath shows once the leaf has passed the middle
-    if (cover) setTimeout(() => cover.remove(), 330);
+    if (cover) setTimeout(() => cover.remove(), 170);
     anim.onfinish = end;
     flipping = { finish: () => { anim.finish(); shades.forEach((s) => s.finish()); end(); } };
     o.onTurn?.(o.state.page);
@@ -211,15 +231,14 @@ export function createBook(o) {
     const start = down;
     down = null;
     if (zoom.z > 1 && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) return; // that was a pan
-    const rtl = o.rtl();
-    if (zoom.z === 1 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) { turn((dx > 0) === rtl ? 1 : -1); return; }
+    if (zoom.z === 1 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) { turn(dx < 0 ? 1 : -1); return; }
     if (Math.abs(dx) > 8 || Math.abs(dy) > 8) return;
     const target = start.target.closest?.(".m-edit");
     if (target) { openEditor(target); return; }
     const r0 = stage.getBoundingClientRect();
     const mid = (e.clientX - r0.left) / r0.width;
     const panel = start.target.closest?.("[data-beat]");
-    if (panel && o.onPanel && zoom.z === 1 && mid >= 0.16 && mid <= 0.84 && o.mode === "pane") { o.onPanel(panel.dataset.beat, e.clientX, e.clientY); return; }
+    if (panel && o.onPanel && zoom.z === 1 && mid >= 0.16 && mid <= 0.84 && o.mode === "pane") { o.onPanel(panel.dataset.beat, e.clientX, e.clientY, panel.dataset.scene); return; }
     // double tap: zoom in the reader
     const now = Date.now();
     if (o.mode === "reader" && now - lastTap < 320) { lastTap = 0; zoomAt(e.clientX, e.clientY, zoom.z > 1 ? 1 : 2.2); return; }
@@ -227,8 +246,14 @@ export function createBook(o) {
     if (zoom.z > 1) return;
     const r = stage.getBoundingClientRect();
     const fx = (e.clientX - r.left) / r.width;
-    if (fx < 0.16) turn(rtl ? 1 : -1);
-    else if (fx > 0.84) turn(rtl ? -1 : 1);
+    if (fx < 0.16) turn(-1);
+    else if (fx > 0.84) turn(1);
+  });
+  stage.addEventListener("contextmenu", (event) => {
+    const panel = event.target.closest?.("[data-beat]");
+    if (!panel || !o.onPanel || event.target.closest(".w-medit")) return;
+    event.preventDefault();
+    o.onPanel(panel.dataset.beat, event.clientX, event.clientY, panel.dataset.scene);
   });
   stage.addEventListener("wheel", (e) => {
     if (o.mode !== "reader" || !(e.ctrlKey || zoom.z > 1)) return;
@@ -236,17 +261,32 @@ export function createBook(o) {
     zoomAt(e.clientX, e.clientY, Math.max(1, Math.min(3, zoom.z * (e.deltaY < 0 ? 1.12 : 0.89))));
   }, { passive: false });
   const onKey = (e) => {
-    if (!root.isConnected || editingState.open) return;
+    if (!root.isConnected || root.closest("[hidden]")) return;
+    if (document.body.querySelector(".w-modal-backdrop,.w-popover")) return;
+    if (o.mode === "pane" && document.querySelector(".w-reader")) return;
     if (o.mode === "pane" && !root.contains(document.activeElement) && document.activeElement !== document.body) return;
-    const rtl = o.rtl();
-    if (e.key === "ArrowLeft") { e.preventDefault(); turn(rtl ? 1 : -1); }
-    if (e.key === "ArrowRight") { e.preventDefault(); turn(rtl ? -1 : 1); }
-    if (e.key === "Escape" && o.mode === "reader") { if (zoom.z > 1) resetZoom(); else o.onClose?.(); }
+    if (e.key === "Tab" && o.mode === "reader") {
+      const controls = [...root.querySelectorAll("button:not(:disabled), input:not(:disabled), textarea, [tabindex='0']")];
+      const first = controls[0], last = controls.at(-1);
+      if (first && (e.shiftKey ? document.activeElement === first || document.activeElement === root : document.activeElement === last || document.activeElement === root)) {
+        e.preventDefault(); (e.shiftKey ? last : first).focus();
+      }
+      return;
+    }
+    if (editingState.open) return;
+    if (e.key === "Escape" && o.mode === "reader") { if (zoom.z > 1) resetZoom(); else o.onClose?.(); return; }
+    if (e.target.closest?.("input,textarea,select,[contenteditable='true']")) return;
+    if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); turn(-1); }
+    if (["ArrowRight", "PageDown"].includes(e.key)) { e.preventDefault(); turn(1); }
+    if (e.key === "Home" || e.key === "End") {
+      e.preventDefault(); o.state.page = e.key === "Home" ? 0 : build().total; resetZoom(); render(); o.onTurn?.(o.state.page);
+    }
   };
   document.addEventListener("keydown", onKey);
-  root.tabIndex = -1;
+  root.tabIndex = 0;
 
-  const editing = attachEditor(stage, o);
+  const liveRefresh = createBookRefresh({ isEditing: () => editing.isOpen(), render });
+  const editing = attachEditor(stage, { ...o, onEditorClose: () => queueMicrotask(liveRefresh.flush) });
   const closeEditor = () => editing.close();
   const openEditor = (t) => editing.open(t);
   Object.defineProperty(editingState, "open", { get: () => editing.isOpen(), configurable: true });
@@ -254,37 +294,95 @@ export function createBook(o) {
   return {
     el: root,
     render: () => render(),
+    refresh: liveRefresh.request,
+    resize() { const next = build(); if (next.pageW !== geo.pageW || next.spread !== geo.spread) render(); },
     turn,
     isEditing: () => editing.isOpen(),
-    destroy() { document.removeEventListener("keydown", onKey); closeEditor(); flipping?.finish(); },
+    destroy() { liveRefresh.destroy(); document.removeEventListener("keydown", onKey); closeEditor(); flipping?.finish(); },
   };
 }
 
 /** In-place text editor over a caption, balloon or title inside `host` (position: relative). */
 export function attachEditor(host, o) {
   let editor = null;
+  let cancelPending = null;
   function close() {
+    const wasOpen = !!editor;
+    cancelPending?.(); cancelPending = null;
     editor?.remove();
     editor = null;
     host.querySelectorAll(".m-edit.editing").forEach((n) => n.classList.remove("editing"));
+    if (wasOpen) o.onEditorClose?.();
   }
   function open(target) {
     close();
-    const info = o.editInfo(target.dataset);
+    const data = { ...target.dataset, panel: target.dataset.panel || target.closest(".m-panel-lettering")?.dataset.panel };
+    if (target.querySelector(".m-speech-body,.m-thought-body")) data.bubble = "true";
+    if (target.querySelector(".m-thought-body,.m-thought-image")) data.thought = "true";
+    const info = o.editInfo(data);
     if (!info) return;
     target.classList.add("editing");
     const r = target.getBoundingClientRect();
     const sr = host.getBoundingClientRect();
-    const text = el("textarea", { class: `w-medit-text ${info.kind}`, rows: info.kind === "title" || info.kind === "booktitle" ? 1 : 3, maxlength: info.kind === "line" ? 1000 : 4000, "aria-label": info.label }, info.text);
+    const text = el("textarea", { class: `w-medit-text ${info.kind}`, rows: info.kind === "title" || info.kind === "booktitle" ? 1 : 3, maxlength: info.kind === "title" ? 200 : info.kind === "booktitle" ? 300 : 20000, "aria-label": info.label }, info.text);
     const who = info.speakers?.length
       ? el("select", { "aria-label": "Who says it" }, ...info.speakers.map((s) => el("option", { value: s.id, selected: s.id === info.speakerId }, s.name)))
       : null;
-    const data = { ...target.dataset };
+    const side = info.bubbleSide !== undefined ? el("select", { "aria-label": "Character side in this picture" },
+      ...[["auto", "Automatic"], ["left", "Left"], ["center", "Center"], ["right", "Right"]].map(([value, label]) => el("option", { value, selected: value === info.bubbleSide }, label))) : null;
+    const sideHint = side ? el("small", { class: "w-hint" }, "Position only; keeps the illustration and writing.") : null;
+    const pictures = info.thoughtImages;
+    const picture = pictures ? el("select", { "aria-label": "Thought picture" },
+      el("option", { value: "", selected: !info.thoughtImage }, "Text only"),
+      ...pictures.map(image => el("option", { value: image.id, selected: image.id === info.thoughtImage }, image.label))) : null;
+    const imagePreview = picture ? el("img", { alt: "Selected thought picture", hidden: true,
+      style: { display: "none", maxWidth: "100%", height: "96px", objectFit: "contain", margin: "4px auto" } }) : null;
+    const uploadInput = picture ? el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true, "aria-label": "Upload thought image" }) : null;
+    let uploadedFile = null, saving = false, positionEditor = () => {};
+    const upload = picture ? el("button", { type: "button", class: "w-btn w-small", onclick: () => uploadInput.click() }, "Upload thought image") : null;
+    const imageHint = picture ? el("small", { class: "w-hint" }, "Choose a picture to fill the cloud. The full thought stays in the draft.") : null;
+    const error = el("small", { class: "w-error", role: "status", hidden: true });
+    const updatePreview = () => {
+      if (!picture) return;
+      const image = !uploadedFile && pictures.find(item => item.id === picture.value);
+      imagePreview.hidden = !image; imagePreview.style.display = image ? "block" : "none";
+      if (image) imagePreview.src = image.data;
+      imageHint.textContent = uploadedFile ? `Ready to upload: ${uploadedFile.name}` : "Choose a picture to fill the cloud. The full thought stays in the draft.";
+      positionEditor();
+    };
+    picture?.addEventListener("change", () => { uploadedFile = null; uploadInput.value = ""; refreshSide(); });
+    uploadInput?.addEventListener("change", () => {
+      const file = uploadInput.files?.[0]; if (!file) return;
+      uploadedFile = file; imagePreview.hidden = true; imagePreview.style.display = "none";
+      imageHint.textContent = `Ready to upload: ${file.name}`;
+      refreshSide();
+    });
+    updatePreview();
+    const changed = () => text.value.trim() !== info.text.trim() || !!who && who.value !== info.speakerId;
+    const refreshSide = () => {
+      if (side) { side.disabled = saving || changed() || !!uploadedFile; sideHint.textContent = changed() ? "Save wording first, then place its bubble." : uploadedFile ? "Save the uploaded picture first, then choose the character side." : "Position only; keeps the illustration and writing."; }
+      if (picture) { picture.disabled = upload.disabled = saving || changed(); if (changed()) imageHint.textContent = "Save wording first, then choose its thought picture."; else updatePreview(); }
+    };
+    text.addEventListener("input", refreshSide);
+    who?.addEventListener("change", refreshSide);
     const save = () => {
+      if (saving) return;
       const v = text.value.trim();
       if (!v && !info.removable) { text.focus(); return; }
-      close();
-      o.onSave(data, { text: v, speakerId: who?.value || null });
+      const controller = new AbortController(), currentEditor = editor;
+      const value = { text: v, speakerId: who?.value || data.speaker || null, textChanged: changed(), bubbleSide: side && !side.disabled ? side.value : undefined,
+        ...(picture && !picture.disabled ? uploadedFile ? { thoughtImageFile: uploadedFile, signal: controller.signal } : { thoughtImage: picture.value || null } : {}) };
+      const result = o.onSave(data, value);
+      if (!result?.then) { if (result !== false) close(); return; }
+      saving = true; cancelPending = () => controller.abort();
+      text.disabled = true; if (who) who.disabled = true;
+      refreshSide(); error.hidden = true;
+      result.then(ok => { if (editor === currentEditor && ok !== false) close(); }, failure => {
+        if (editor === currentEditor) { error.textContent = failure?.message || "The image could not be saved."; error.hidden = false; }
+      }).finally(() => {
+        if (editor !== currentEditor) return;
+        saving = false; cancelPending = null; text.disabled = false; if (who) who.disabled = false; refreshSide();
+      });
     };
     text.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); }
@@ -293,17 +391,27 @@ export function attachEditor(host, o) {
     editor = el("div", { class: "w-medit", role: "dialog", "aria-label": info.label },
       el("div", { class: "w-medit-label" }, info.label),
       text,
+      picture ? el("label", { class: "w-medit-who", style: { display: "grid", gap: "4px", margin: "8px 0" } },
+        "Thought picture", picture, imagePreview, upload, uploadInput, imageHint) : null,
+      side ? el("label", { class: "w-medit-who", style: { display: "grid", gap: "4px", margin: "8px 0" } }, "Character side in this picture", side, sideHint) : null,
+      error,
       el("div", { class: "w-row w-between" },
         who ? el("label", { class: "w-medit-who" }, "Said by ", who) : el("span", { class: "w-hint" }, info.note || ""),
         el("div", { class: "w-row" },
-          info.removable ? el("button", { type: "button", class: "w-btn w-small w-danger", onclick: () => { close(); o.onSave(data, { text: "", speakerId: null }); } }, "Delete") : null,
+          info.removable ? el("button", { type: "button", class: "w-btn w-small w-danger", onclick: () => { if (o.onSave(data, { text: "", speakerId: null }) !== false) close(); } }, "Delete") : null,
           el("button", { type: "button", class: "w-btn w-small", onclick: close }, "Cancel"),
           el("button", { type: "button", class: "w-btn w-primary w-small", onclick: save }, "Save"))));
     host.appendChild(editor);
     const width = Math.min(sr.width - 16, Math.max(260, r.width + 24));
     const left = Math.min(sr.width - width - 8, Math.max(8, r.left - sr.left - 12));
-    const top = Math.max(8, Math.min(host.scrollHeight - 180, r.top - sr.top + host.scrollTop - 10));
-    Object.assign(editor.style, { left: left + "px", top: top + "px", width: width + "px" });
+    Object.assign(editor.style, { width: width + "px", maxHeight: Math.max(100, sr.height - 16) + "px", overflowY: "auto" });
+    positionEditor = () => {
+      if (!editor) return;
+      const height = editor.getBoundingClientRect().height;
+      const top = Math.max(8, Math.min(sr.height - height - 8, r.top - sr.top - 10)) + host.scrollTop;
+      Object.assign(editor.style, { left: left + "px", top: top + "px" });
+    };
+    positionEditor();
     text.focus({ preventScroll: true });
     text.select();
   }

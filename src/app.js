@@ -17,7 +17,13 @@ import { mangaHTML } from "./writing/manga-export.js";
 import { openStoryGenerator, openContinueStory } from "./writing/story-generator-ui.js";
 import { unwrittenScenes } from "./ai/story-generator.js";
 import testStory from "../docs/test-stories/test-story.mangamation.json";
+import thoughtExampleAssets from "../docs/test-stories/thought-cloud-assets.json";
+import { thoughtCloudExampleProject } from "./writing/thought-example.js";
 import morphdom from "morphdom";
+import { syncEditState, changedSyncDirection } from "./writing/sync-direction.js";
+import { initializeSyncTimeline } from "./writing/sync-timeline.js";
+import { syncPending } from "./writing/writing-sync.js";
+import "./writing/workspace-enhancements.css";
 
 const library = new ProjectLibrary();
 const app = document.getElementById("app"),
@@ -35,7 +41,8 @@ let project,
   history = [],
   future = [],
   modalReturn = null;
-const u = { saving: false, saveError: false };
+const u = { saving: false, saveError: false, mangaBuild: null };
+let lastEditState = null;
 function notify(message, action) {
   const el = document.getElementById("toast");
   el.textContent = message;
@@ -66,7 +73,14 @@ function updateSaveState() {
     el.classList.toggle("error", u.saveError || library.sessionOnly);
   }
 }
-function persist() {
+function persist({ preserveSyncDirection = false } = {}) {
+  const currentEditState = syncEditState(project);
+  const direction = changedSyncDirection(lastEditState, currentEditState);
+  if (!preserveSyncDirection && direction && syncPending(project).count) {
+    project.writing ??= {};
+    project.writing.syncDirection = direction;
+  }
+  lastEditState = currentEditState;
   dirty = true;
   u.saving = true;
   clearTimeout(saveTimer);
@@ -113,12 +127,14 @@ function useRecord(record) {
   project = record.project;
   initializeSync(project);
   project.assets ??= {};
+  initializeSyncTimeline(project);
+  lastEditState = syncEditState(project);
   projectId = record.id;
   revision = record.revision;
   dirty = false;
   history = [];
   future = [];
-  Object.assign(u, { saveError: false, saving: false });
+  Object.assign(u, { saveError: false, saving: false, mangaBuild: null });
   closeModal();
   render();
 }
@@ -130,6 +146,7 @@ function render() {
   if (!project) return;
   const header = renderHeader(project, {
     ...u,
+    moreOpen: !!app.querySelector(".w-header-more[open]"),
     canUndo: !!history.length,
     canRedo: !!future.length,
   });
@@ -179,11 +196,22 @@ const sameStory = (a, b) => {
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
 };
 const writingApi = {
+  get projectId() { return projectId; },
   get project() {
     return project;
   },
   snapshot: () => copy(project),
-  commit(fn, message) {
+  changed: () => persist(),
+  setMangaBuildState(state) {
+    u.mangaBuild = state;
+    const button = app.querySelector('[data-action="build-manga"]');
+    if (!button) return;
+    button.textContent = state?.running ? `Building ${state.completed}/${state.total}…` : "Build manga";
+    button.setAttribute("aria-busy", String(!!state?.running));
+    button.title = state?.running ? "View manga progress" : "Choose scenes and illustration settings";
+  },
+  commit(fn, message, label) {
+    writingView?.flushEdits();
     const before = copy(project);
     try {
       fn();
@@ -197,17 +225,17 @@ const writingApi = {
       render();
       return false;
     }
-    record(before);
-    if (message) notify(message);
-    return true;
+    const preserveSyncDirection = ["Sync writing and graph", "Write graph changes into the draft", "Read the draft into the graph"].includes(label);
+    const saved = record(before, { preserveSyncDirection });
+    if (saved && message) notify(message);
+    return saved;
   },
   record(before) {
     if (sameStory(before, project)) {
       render();
       return false;
     }
-    record(before);
-    return true;
+    return record(before);
   },
   notify: (message) => notify(message),
   notifyUndo(message) {
@@ -221,20 +249,30 @@ const writingApi = {
   },
   render: () => render(),
 };
-function record(before) {
+function record(before, { preserveSyncDirection = false } = {}) {
   document.querySelector("#toast button")?.remove();
-  initializeSync(project);
-  // the manga has no build step: panels follow the story inside the same undo step
-  refreshChangedPanels(before, project);
+  try {
+    initializeSync(project);
+    // Preview panels follow their scene's authored content in the same undo step.
+    refreshChangedPanels(before, project);
+    validateProject(project, { restoreSuggestions: true });
+  } catch (error) {
+    project = before;
+    notify(error.message);
+    render();
+    return false;
+  }
   history.push(before);
   if (history.length > 30) history.shift();
   if (project.readingOrder)
     project.readingOrder = orderedScenes(project).map((s) => s.id);
   future = [];
-  persist();
+  persist({ preserveSyncDirection });
   render();
+  return true;
 }
 function commit(fn, message) {
+  writingView?.flushEdits();
   const before = copy(project);
   try {
     fn();
@@ -244,8 +282,9 @@ function commit(fn, message) {
     render();
     return;
   }
-  record(before);
-  if (message) notify(message);
+  const saved = record(before);
+  if (saved && message) notify(message);
+  return saved;
 }
 
 function openModal(
@@ -277,6 +316,7 @@ function closeModal() {
   modalReturn?.focus();
 }
 function saveModal(fn, message) {
+  writingView?.flushEdits();
   const before = copy(project);
   try {
     fn();
@@ -331,7 +371,7 @@ function download(filename, content, type) {
 function projectModal() {
   openModal(
     "Your story",
-    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("example", "Open example", "book", "secondary")}${button("figure-example", "Open relationship example", "book", "secondary")}${button("test-story", "Open test story", "book", "secondary", 'title="A six-scene story that uses every shot, sound effects, four relation nets and a background photo slot"')}${button("generate-story", "Generate a story with AI", "book", "secondary", 'title="An outline to check and edit, then the scenes: opens as a new story"')}${unwrittenScenes(project).length ? button("continue-story", `Continue generating (${unwrittenScenes(project).length})`, "book", "secondary", 'title="Write only the scenes that have no draft yet"') : ""}</div>`,
+    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("example", "Open example", "book", "secondary")}${button("figure-example", "Open relationship example", "book", "secondary")}${button("thought-example", "Thought cloud examples", "book", "secondary")}${button("test-story", "Open test story", "book", "secondary", 'title="A six-scene story that uses every shot, sound effects, four relation nets and a background photo slot"')}${button("generate-story", "Generate a story with AI", "book", "secondary", 'title="An outline to check and edit, then the scenes: opens as a new story"')}${unwrittenScenes(project).length ? button("continue-story", `Continue generating (${unwrittenScenes(project).length})`, "book", "secondary", 'title="Write only the scenes that have no draft yet"') : ""}</div>`,
     (f) =>
       saveModal(() => {
         project.title = f.get("title");
@@ -340,12 +380,13 @@ function projectModal() {
   );
 }
 const actions = {
+  "build-manga": () => writingView?.buildManga(),
   undo: () => {
     if (!history.length) return;
     document.querySelector("#toast button")?.remove();
     future.push(copy(project));
     project = history.pop();
-    persist();
+    persist({ preserveSyncDirection: true });
     render();
   },
   redo: () => {
@@ -353,7 +394,7 @@ const actions = {
     document.querySelector("#toast button")?.remove();
     history.push(copy(project));
     project = future.pop();
-    persist();
+    persist({ preserveSyncDirection: true });
     render();
   },
   project: projectModal,
@@ -367,7 +408,7 @@ const actions = {
       "application/json",
     ),
   "export-reader": () => {
-    download("mangamation-story.html", mangaHTML(project), "text/html");
+    download("mangamation-story.html", mangaHTML(project, writingView?.mangaOptions()), "text/html");
   },
   "export-text": () =>
     download("mangamation-draft.txt", exportDraft(project), "text/plain"),
@@ -395,6 +436,7 @@ const actions = {
     ),
   example: () => createStory(exampleProject()),
   "figure-example": () => createStory(figureOneProject()),
+  "thought-example": () => createStory(thoughtCloudExampleProject(thoughtExampleAssets)),
   // the full test story (docs/test-stories), bundled into the app so it opens offline
   "test-story": () => createStory(validateProject(copy(testStory), { restoreSuggestions: true })),
   // Generate a story with AI: a new story; the open one is never changed
@@ -468,11 +510,31 @@ async function libraryModal(archived = false) {
       );
   });
 }
+function closeHeaderMenu({ returnFocus = false } = {}) {
+  const menu = app.querySelector(".w-header-more[open]");
+  if (!menu) return;
+  menu.open = false;
+  if (returnFocus) menu.querySelector("summary")?.focus();
+}
+document.addEventListener("pointerdown", (event) => {
+  if (!event.target.closest?.(".w-header-more")) closeHeaderMenu();
+});
+document.addEventListener("focusin", (event) => {
+  if (!event.target.closest?.(".w-header-more")) closeHeaderMenu();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && app.querySelector(".w-header-more[open]")) {
+    event.preventDefault();
+    closeHeaderMenu({ returnFocus: true });
+  }
+});
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-action]");
   if (el) {
     e.preventDefault();
+    if (el.closest(".w-header-more")) closeHeaderMenu({ returnFocus: true });
     try {
+      writingView?.flushEdits();
       Promise.resolve(actions[el.dataset.action]?.(el)).catch((error) =>
         notify(error.message),
       );

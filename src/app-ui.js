@@ -36,16 +36,21 @@ export const button = (action, label, i = "", cls = "", extra = "") =>
 export const field = (label, name, value = "", type = "text", extra = "") =>
   `<label class="field"><span>${label}</span><input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 export function renderHeader(p, u) {
-  return `<header class="topbar w-topbar">
+  return `<header class="topbar w-topbar w-compact-header">
     <a class="brand" href="" aria-label="Mangamation home">${icon("graph")}</a>
     <span class="w-brand-name">Mangamation</span>
     <div class="project-name">${button("project", esc(p.title), "", "project-button", 'title="Story title, chapter and examples"')}</div>
-    <div class="w-chapter" aria-label="Chapter">${esc(p.subtitle.split("·")[0].trim() || "Chapter 1")}</div>
     <span class="save-state ${u.saveError ? "error" : ""}" role="status">${u.saveError ? "Save failed" : u.saving ? "Saving…" : "Saved locally"}</span>
     <div class="top-actions">
-      ${button("library", "Projects", "", "small", 'title="Open your saved projects"')}
       <div class="w-action-group w-history" role="group" aria-label="Edit history">${button("undo", "", "undo", "icon-button", (!u.canUndo ? "disabled " : "") + 'aria-label="Undo" title="Undo (⌘/Ctrl Z)"')}${button("redo", "", "redo", "icon-button", 'aria-label="Redo" title="Redo (⌘/Ctrl Shift Z)" ' + (!u.canRedo ? "disabled" : ""))}</div>
-      <div class="w-action-group" role="group" aria-label="Output">${button("export", "Export", "download", "small", 'title="Download a project, manga or written draft"')}</div>
+      <details class="w-header-more"${u.moreOpen ? " open" : ""}>
+        <summary aria-controls="header-more-actions">More <span aria-hidden="true">⌄</span></summary>
+        <div id="header-more-actions" class="w-header-more-actions" role="group" aria-label="More story actions">
+          ${button("library", "Projects", "book", "", 'title="Open your saved projects"')}
+          ${button("export", "Export", "download", "", 'title="Download a project, manga or written draft"')}
+        </div>
+      </details>
+      ${button("build-manga", u.mangaBuild?.running ? `Building ${u.mangaBuild.completed}/${u.mangaBuild.total}…` : "Build manga", "", "w-build", `aria-busy="${!!u.mangaBuild?.running}" title="${u.mangaBuild?.running ? "View manga progress" : "Choose scenes and illustration settings"}"`)}
     </div>
   </header>`;
 }

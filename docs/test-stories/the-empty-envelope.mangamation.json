@@ -1,0 +1,471 @@
+{
+  "version": 2,
+  "title": "The Empty Envelope",
+  "subtitle": "A quiet mystery · Chapter 1",
+  "personas": [
+    {
+      "id": "edda",
+      "name": "Edda",
+      "role": "Postal worker",
+      "description": "An adult woman of 34 with a neat dark bob, a knee-length raincoat, a pale scarf and a worn leather mail satchel. Observant and practical.",
+      "color": "#526f86",
+      "hair": "bob"
+    },
+    {
+      "id": "noel",
+      "name": "Noel",
+      "role": "Station caretaker",
+      "description": "An adult man of 46 with short dark hair, a plain work jacket, rolled sleeves and a small ring of brass keys. Quiet, patient and kind.",
+      "color": "#8a7554",
+      "hair": "short"
+    }
+  ],
+  "nets": [
+    {
+      "id": "envelope-strangers",
+      "time": 0,
+      "label": "Strangers at the closed station",
+      "personaIds": [
+        "edda",
+        "noel"
+      ],
+      "nodes": {
+        "edda": [
+          25,
+          42
+        ],
+        "noel": [
+          72,
+          42
+        ]
+      },
+      "relations": [
+        {
+          "id": "envelope-g1-link",
+          "from": "edda",
+          "to": "noel",
+          "label": "Strangers"
+        }
+      ]
+    },
+    {
+      "id": "envelope-trust",
+      "time": 2,
+      "label": "Trust grows around a clue",
+      "personaIds": [
+        "edda",
+        "noel"
+      ],
+      "nodes": {
+        "edda": [
+          25,
+          42
+        ],
+        "noel": [
+          72,
+          42
+        ]
+      },
+      "relations": [
+        {
+          "id": "envelope-g2-link",
+          "from": "edda",
+          "to": "noel",
+          "label": "Trusts"
+        }
+      ]
+    },
+    {
+      "id": "envelope-secret",
+      "time": 4,
+      "label": "The secret is revealed",
+      "personaIds": [
+        "edda",
+        "noel"
+      ],
+      "nodes": {
+        "edda": [
+          25,
+          42
+        ],
+        "noel": [
+          72,
+          42
+        ]
+      },
+      "relations": [
+        {
+          "id": "envelope-g3-link",
+          "from": "edda",
+          "to": "noel",
+          "label": "Allies"
+        }
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "envelope-arrival",
+      "title": "An envelope with no letter",
+      "start": 0,
+      "duration": 2,
+      "track": 0,
+      "cast": [
+        "edda",
+        "noel"
+      ],
+      "background": "station",
+      "action": "Edda shows a puzzling empty envelope to Noel, a stranger at the closed station.",
+      "dialogue": "Edda: There is no letter.\nNoel: Try holding it to the light.",
+      "notes": "Wide two-shot of Edda and Noel beneath the station lamp, then a two-shot of Edda and Noel looking at the envelope.",
+      "draft": "Edda arrives at the closed station carrying an empty envelope addressed to her; Noel, the caretaker, waits beneath the platform lamp.\n\nEdda opens the envelope to show Noel its empty interior, and Noel points toward the light.",
+      "placements": [
+        {
+          "id": "edda",
+          "x": 30,
+          "y": 46,
+          "scale": 1
+        },
+        {
+          "id": "noel",
+          "x": 68,
+          "y": 46,
+          "scale": 1
+        }
+      ],
+      "strokes": [],
+      "cards": {
+        "cast": [
+          5,
+          6
+        ],
+        "background": [
+          54,
+          5
+        ],
+        "action": [
+          55,
+          40
+        ],
+        "dialogue": [
+          6,
+          62
+        ],
+        "notes": [
+          55,
+          72
+        ]
+      },
+      "panels": [
+        {
+          "id": "envelope-arrival-panel-1",
+          "shot": "two-shot",
+          "focus": "edda",
+          "cast": [
+            "edda",
+            "noel"
+          ],
+          "caption": "Edda arrives at the closed station carrying an empty envelope addressed to her; Noel, the caretaker, waits beneath the platform lamp.",
+          "dialogue": "",
+          "duration": 3,
+          "motion": "push-in"
+        },
+        {
+          "id": "envelope-arrival-panel-2",
+          "shot": "two-shot",
+          "focus": "edda",
+          "cast": [
+            "edda",
+            "noel"
+          ],
+          "caption": "Edda opens the envelope to show Noel its empty interior, and Noel points toward the light.",
+          "dialogue": "",
+          "duration": 3,
+          "motion": "still"
+        }
+      ],
+      "settingLocked": true,
+      "settingDescription": "A quiet, closed railway station at dusk; one warm platform lamp, an old bench and a narrow staircase beside the station clock. No crowd.",
+      "sync": {
+        "netId": "envelope-strangers",
+        "background": "station",
+        "draft": "Edda arrives at the closed station carrying an empty envelope addressed to her; Noel, the caretaker, waits beneath the platform lamp.\n\nEdda opens the envelope to show Noel its empty interior, and Noel points toward the light.",
+        "dialogue": "Edda: There is no letter.\nNoel: Try holding it to the light.",
+        "action": "Edda shows a puzzling empty envelope to Noel, a stranger at the closed station.",
+        "graphSource": "2c25a8d7b25b5c71",
+        "relations": [
+          {
+            "id": "envelope-g1-link",
+            "from": "edda",
+            "to": "noel",
+            "label": "Strangers"
+          }
+        ],
+        "personaIds": [
+          "edda",
+          "noel"
+        ],
+        "names": [
+          {
+            "id": "edda",
+            "name": "Edda"
+          },
+          {
+            "id": "noel",
+            "name": "Noel"
+          }
+        ],
+        "ready": false,
+        "version": 2,
+        "ignored": []
+      },
+      "mangaSource": "{\"duration\":2,\"draft\":\"Edda arrives at the closed station carrying an empty envelope addressed to her; Noel, the caretaker, waits beneath the platform lamp.\\n\\nEdda opens the envelope to show Noel its empty interior, and Noel points toward the light.\",\"action\":\"Edda shows a puzzling empty envelope to Noel, a stranger at the closed station.\",\"dialogue\":\"Edda: There is no letter.\\nNoel: Try holding it to the light.\",\"notes\":\"Wide two-shot of Edda and Noel beneath the station lamp, then a two-shot of Edda and Noel looking at the envelope.\",\"background\":\"station\",\"cast\":[\"edda\",\"noel\"],\"personas\":[{\"id\":\"edda\",\"name\":\"Edda\",\"role\":\"Postal worker\",\"description\":\"An adult woman of 34 with a neat dark bob, a knee-length raincoat, a pale scarf and a worn leather mail satchel. Observant and practical.\",\"color\":\"#526f86\",\"hair\":\"bob\"},{\"id\":\"noel\",\"name\":\"Noel\",\"role\":\"Station caretaker\",\"description\":\"An adult man of 46 with short dark hair, a plain work jacket, rolled sleeves and a small ring of brass keys. Quiet, patient and kind.\",\"color\":\"#8a7554\",\"hair\":\"short\"}],\"relations\":[{\"id\":\"envelope-g1-link\",\"from\":\"edda\",\"to\":\"noel\",\"label\":\"Strangers\"}]}"
+    },
+    {
+      "id": "envelope-clue",
+      "title": "The hidden lining",
+      "start": 2,
+      "duration": 2,
+      "track": 0,
+      "cast": [
+        "edda",
+        "noel"
+      ],
+      "background": "station",
+      "action": "Edda trusts Noel and discovers a small key hidden inside the envelope lining.",
+      "dialogue": "Edda: A key, hidden in the lining.\nNoel: It opens the door upstairs.",
+      "notes": "Two-shot of Edda and Noel examining the envelope, then a two-shot of Edda and Noel with the small key visible in Edda’s open palm.",
+      "draft": "Trusting Noel, Edda holds the envelope beneath the lamp; a small key casts a clear shadow through its double paper lining.\n\nEdda opens the seam and catches a brass key in her palm while Noel points toward the narrow staircase.",
+      "placements": [
+        {
+          "id": "edda",
+          "x": 30,
+          "y": 46,
+          "scale": 1
+        },
+        {
+          "id": "noel",
+          "x": 68,
+          "y": 46,
+          "scale": 1
+        }
+      ],
+      "strokes": [],
+      "cards": {
+        "cast": [
+          5,
+          6
+        ],
+        "background": [
+          54,
+          5
+        ],
+        "action": [
+          55,
+          40
+        ],
+        "dialogue": [
+          6,
+          62
+        ],
+        "notes": [
+          55,
+          72
+        ]
+      },
+      "panels": [
+        {
+          "id": "envelope-clue-panel-1",
+          "shot": "two-shot",
+          "focus": "edda",
+          "cast": [
+            "edda",
+            "noel"
+          ],
+          "caption": "Trusting Noel, Edda holds the envelope beneath the lamp; a small key casts a clear shadow through its double paper lining.",
+          "dialogue": "",
+          "duration": 3,
+          "motion": "push-in"
+        },
+        {
+          "id": "envelope-clue-panel-2",
+          "shot": "two-shot",
+          "focus": "edda",
+          "cast": [
+            "edda",
+            "noel"
+          ],
+          "caption": "Edda opens the seam and catches a brass key in her palm while Noel points toward the narrow staircase.",
+          "dialogue": "",
+          "duration": 3,
+          "motion": "still"
+        }
+      ],
+      "settingLocked": true,
+      "settingDescription": "The same closed railway station platform and warm lamp at dusk; the narrow staircase beside the station clock is nearby. No crowd.",
+      "sync": {
+        "netId": "envelope-trust",
+        "background": "station",
+        "draft": "Trusting Noel, Edda holds the envelope beneath the lamp; a small key casts a clear shadow through its double paper lining.\n\nEdda opens the seam and catches a brass key in her palm while Noel points toward the narrow staircase.",
+        "dialogue": "Edda: A key, hidden in the lining.\nNoel: It opens the door upstairs.",
+        "action": "Edda trusts Noel and discovers a small key hidden inside the envelope lining.",
+        "graphSource": "77a4efb23c476d2c",
+        "relations": [
+          {
+            "id": "envelope-g2-link",
+            "from": "edda",
+            "to": "noel",
+            "label": "Trusts"
+          }
+        ],
+        "personaIds": [
+          "edda",
+          "noel"
+        ],
+        "names": [
+          {
+            "id": "edda",
+            "name": "Edda"
+          },
+          {
+            "id": "noel",
+            "name": "Noel"
+          }
+        ],
+        "ready": false,
+        "version": 2,
+        "ignored": []
+      },
+      "mangaSource": "{\"duration\":2,\"draft\":\"Trusting Noel, Edda holds the envelope beneath the lamp; a small key casts a clear shadow through its double paper lining.\\n\\nEdda opens the seam and catches a brass key in her palm while Noel points toward the narrow staircase.\",\"action\":\"Edda trusts Noel and discovers a small key hidden inside the envelope lining.\",\"dialogue\":\"Edda: A key, hidden in the lining.\\nNoel: It opens the door upstairs.\",\"notes\":\"Two-shot of Edda and Noel examining the envelope, then a two-shot of Edda and Noel with the small key visible in Edda’s open palm.\",\"background\":\"station\",\"cast\":[\"edda\",\"noel\"],\"personas\":[{\"id\":\"edda\",\"name\":\"Edda\",\"role\":\"Postal worker\",\"description\":\"An adult woman of 34 with a neat dark bob, a knee-length raincoat, a pale scarf and a worn leather mail satchel. Observant and practical.\",\"color\":\"#526f86\",\"hair\":\"bob\"},{\"id\":\"noel\",\"name\":\"Noel\",\"role\":\"Station caretaker\",\"description\":\"An adult man of 46 with short dark hair, a plain work jacket, rolled sleeves and a small ring of brass keys. Quiet, patient and kind.\",\"color\":\"#8a7554\",\"hair\":\"short\"}],\"relations\":[{\"id\":\"envelope-g2-link\",\"from\":\"edda\",\"to\":\"noel\",\"label\":\"Trusts\"}]}"
+    },
+    {
+      "id": "envelope-garden",
+      "title": "The letter was an invitation",
+      "start": 4,
+      "duration": 2,
+      "track": 0,
+      "cast": [
+        "edda",
+        "noel"
+      ],
+      "background": "rooftop",
+      "action": "Noel reveals a secret rooftop garden and invites Edda to help care for it; they become allies.",
+      "dialogue": "Noel: I planted it when the station closed. I cannot keep it alive alone.\nEdda: Then consider this my reply.",
+      "notes": "Wide two-shot of Edda and Noel in the rooftop garden, then a two-shot of Edda and Noel beside the planters; show both faces clearly.",
+      "draft": "Edda unlocks the rooftop door and steps beside Noel into a small, thriving garden above the dark station.\n\nNoel reveals that he planted the garden after the station closed; Edda accepts a watering can, and the two new allies begin tending it together.",
+      "placements": [
+        {
+          "id": "edda",
+          "x": 30,
+          "y": 46,
+          "scale": 1
+        },
+        {
+          "id": "noel",
+          "x": 68,
+          "y": 46,
+          "scale": 1
+        }
+      ],
+      "strokes": [],
+      "cards": {
+        "cast": [
+          5,
+          6
+        ],
+        "background": [
+          54,
+          5
+        ],
+        "action": [
+          55,
+          40
+        ],
+        "dialogue": [
+          6,
+          62
+        ],
+        "notes": [
+          55,
+          72
+        ]
+      },
+      "panels": [
+        {
+          "id": "envelope-garden-panel-1",
+          "shot": "two-shot",
+          "focus": "edda",
+          "cast": [
+            "edda",
+            "noel"
+          ],
+          "caption": "Edda unlocks the rooftop door and steps beside Noel into a small, thriving garden above the dark station.",
+          "dialogue": "",
+          "duration": 3,
+          "motion": "push-in"
+        },
+        {
+          "id": "envelope-garden-panel-2",
+          "shot": "two-shot",
+          "focus": "edda",
+          "cast": [
+            "edda",
+            "noel"
+          ],
+          "caption": "Noel reveals that he planted the garden after the station closed; Edda accepts a watering can, and the two new allies begin tending it together.",
+          "dialogue": "",
+          "duration": 3,
+          "motion": "still"
+        }
+      ],
+      "settingLocked": true,
+      "settingDescription": "A modest secret garden on the flat roof of the same railway station, with wooden planters, herbs, climbing flowers, a small watering can and the station clock below; evening sky, no crowd.",
+      "expressions": {
+        "edda": "smile",
+        "noel": "smile"
+      },
+      "sync": {
+        "netId": "envelope-secret",
+        "background": "rooftop",
+        "draft": "Edda unlocks the rooftop door and steps beside Noel into a small, thriving garden above the dark station.\n\nNoel reveals that he planted the garden after the station closed; Edda accepts a watering can, and the two new allies begin tending it together.",
+        "dialogue": "Noel: I planted it when the station closed. I cannot keep it alive alone.\nEdda: Then consider this my reply.",
+        "action": "Noel reveals a secret rooftop garden and invites Edda to help care for it; they become allies.",
+        "graphSource": "4afcc668547a03a2",
+        "relations": [
+          {
+            "id": "envelope-g3-link",
+            "from": "edda",
+            "to": "noel",
+            "label": "Allies"
+          }
+        ],
+        "personaIds": [
+          "edda",
+          "noel"
+        ],
+        "names": [
+          {
+            "id": "edda",
+            "name": "Edda"
+          },
+          {
+            "id": "noel",
+            "name": "Noel"
+          }
+        ],
+        "ready": false,
+        "version": 2,
+        "ignored": []
+      },
+      "mangaSource": "{\"duration\":2,\"draft\":\"Edda unlocks the rooftop door and steps beside Noel into a small, thriving garden above the dark station.\\n\\nNoel reveals that he planted the garden after the station closed; Edda accepts a watering can, and the two new allies begin tending it together.\",\"action\":\"Noel reveals a secret rooftop garden and invites Edda to help care for it; they become allies.\",\"dialogue\":\"Noel: I planted it when the station closed. I cannot keep it alive alone.\\nEdda: Then consider this my reply.\",\"notes\":\"Wide two-shot of Edda and Noel in the rooftop garden, then a two-shot of Edda and Noel beside the planters; show both faces clearly.\",\"background\":\"rooftop\",\"cast\":[\"edda\",\"noel\"],\"personas\":[{\"id\":\"edda\",\"name\":\"Edda\",\"role\":\"Postal worker\",\"description\":\"An adult woman of 34 with a neat dark bob, a knee-length raincoat, a pale scarf and a worn leather mail satchel. Observant and practical.\",\"color\":\"#526f86\",\"hair\":\"bob\"},{\"id\":\"noel\",\"name\":\"Noel\",\"role\":\"Station caretaker\",\"description\":\"An adult man of 46 with short dark hair, a plain work jacket, rolled sleeves and a small ring of brass keys. Quiet, patient and kind.\",\"color\":\"#8a7554\",\"hair\":\"short\"}],\"relations\":[{\"id\":\"envelope-g3-link\",\"from\":\"edda\",\"to\":\"noel\",\"label\":\"Allies\"}]}"
+    }
+  ],
+  "assets": {},
+  "suggestions": [],
+  "writing": {
+    "suggestions": [],
+    "linkedText": [],
+    "proposal": null,
+    "netBase": {}
+  }
+}

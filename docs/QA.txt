@@ -1,3 +1,403 @@
+INCOMPLETE BUILD STORAGE RECOVERY — 2026-12-06
+
+- Confirmed the live failure in The Empty Envelope: three current images,
+  eight missing panels and an outdated cover. Build stopped on the 30 MB
+  artwork allowance; no three-image queue limit exists.
+- Generated-image saves now recover space on capacity pressure. They first
+  release the target's replaced image when no other use retains it, then
+  retire obsolete panel-version mappings if needed. Cleanup is staged on a
+  candidate and committed with the new image as one undoable operation.
+- Current panels, hidden panels, legacy aliases, board references, settings,
+  cover and thought-cloud images remain protected. The 400-version retention
+  pass also protects hidden panels. Failed saves leave the project unchanged.
+- Tests reproduce storage pressure through a five-panel-plus-cover build,
+  replacement without double-counting, reference preservation and exact Undo.
+  Independent saved-story simulation kept all request fingerprints unchanged.
+- npm test: 498 passing. npm run check and npm run build pass.
+- Refreshed localhost:4180; the saved story and three existing current images
+  remain intact. Build manga offers the correct eight panels plus cover.
+  No new live images were requested after refresh: the in-memory OpenAI key
+  must be reconnected before the remaining generation can be verified live.
+
+IMAGE-FILLED THOUGHT CLOUDS — 2026-12-06
+
+- Thought editors now select a Library picture, upload a picture, or restore
+  Text only. Picture assignment leaves the full draft, Sync state and main-art
+  generation plan unchanged. Uploads check for a changed project, target or
+  selection before saving, and commit the asset and assignment together.
+- Images fill a bounded scalloped cloud beside the main illustration. Neither
+  the cloud nor its connecting dots overlap the illustration. Captions retain
+  their top/bottom lanes. Drawings places a single cloud at the measured figure
+  head height; Generated retains the supplied image without cropping it.
+- Thought cloud examples opens a separate editable story with Memory, Clue and
+  Imagination scenes. Its supplied illustrations have no invented generation
+  provenance; the existing status correctly treats them as unverified images.
+  Cloud pictures are selected/uploaded, not automatically generated from text.
+- Live localhost:4180 verification: all three clouds contain their distinct
+  pictures; faces stay clear; short captions remain above. Replaced Memory's
+  picture with Clue, saved, and verified Undo restored Memory. Text only restores
+  the thought's wording; Undo restores its image. The original writing remained
+  intact. Reload retained the example and assignments. Checked Generated,
+  Drawings, and full screen. Original The Empty Envelope remains in Projects.
+- The live Drawings check caught a cloud sitting too high in the tall first
+  panel. Corrected it using actual drawing geometry, then rebuilt and visually
+  verified again. Native file selection was not exercised in this browser;
+  automated editor/upload tests cover the save, cancel and stale-result paths.
+- 494/494 tests, syntax, standalone build, and diff checks pass. Independent
+  integration review found no blocking data, source-preservation or layout issue.
+- Saved standalone example HTML and editable project JSON under
+  mangamation-demo/Thought Cloud Examples.{html,json} in the workspace parent.
+  The export contains a cover, two story pages, and three image-filled clouds.
+
+CHARACTER-SIDE MANGA BUBBLES — 2026-12-06
+
+- Generated speech and thought bubbles follow the character's relative staged
+  side. Crossed-side replies wrap downward in source order; captions remain
+  above or below the illustration. Drawings use actual figure geometry.
+- Generated bubble editors offer Automatic / Left / Center / Right for that
+  character in that picture. These corrections preserve writing, graph-change
+  indicators and artwork. Regeneration resets only that picture's correction;
+  Undo restores it. Page reflow alone no longer invalidates unchanged pictures.
+- The live rebuilt key image swapped the two characters. Corrected Edda to Left
+  and Noel to Right through the editor. Verified both small and full-screen
+  editors, Undo/Redo, all page navigation, and actual DOM bounds on all six
+  panels: no lettering overlaps illustration regions. All seven images current.
+- Fixed a prefix-attributed thought being echoed as residual narration. Full
+  sources, intentional repeats, negation and meaningful following facts remain.
+- 475/475 tests, syntax, standalone build and diff checks pass. Review also
+  checked 336 geometry combinations across shots, sizes and drawing modes.
+- Browser download handoff stalled. Created the standalone four-page HTML and
+  editable JSON from the completed app export (4), applying the same two side
+  selections verified in the UI. Source writing and all seven images unchanged.
+  Files: mangamation-demo/The Empty Envelope - Rebuilt Manga.html and
+  mangamation-demo/The Empty Envelope - Final Project.json (workspace parent).
+
+REBUILD STORAGE RECOVERY — 2026-12-06
+
+- After reconnecting, the complete six-panel/cover build saved successfully.
+  Visual review confirmed the railway background but found unwanted split views
+  inside some generated panels. Reauthored all three visual notes through the UI
+  to request one uninterrupted illustration per current moment, retaining the
+  background, props and identity guidance. Six-panel/three-story-page plan holds.
+- The subsequent build saved one panel, then failed on storage. Exported the
+  actual project through the app to Downloads/mangamation-project (2).json:
+  48 assets, 29,967,276 data-URL characters. Eleven unreferenced assets consumed
+  7,505,369 characters. A local recovery copy preserved every other property
+  exactly; no live references or narrative data were removed.
+- Fixed addArtwork to check capacity against a cleaned candidate map, then
+  remove only unreferenced assets as part of a successful undoable save. All
+  board images, assigned portraits, settings, panel versions and cover remain.
+  Failed additions leave the project unchanged. Storage errors now retain the
+  actual capacity message instead of being hidden by a generic save failure.
+- 458/458 tests pass, including six storage regressions. Syntax, standalone build
+  and diff checks pass. The actual exported near-limit project now accepts and
+  validates an image that previously exceeded its remaining allowance.
+- Browser filechooser automation stalled, so recovery import was not applied.
+  The original saved browser project and its backup remained intact. After the
+  storage fix loaded and the user reconnected, all remaining images saved.
+- The completed live book has six generated panels and a generated cover, with
+  no missing or outdated images. Opening identities, the key silhouette and
+  rooftop garden were reviewed visually. Each generated image contains one
+  uninterrupted view. Rebuilding the two key-scene panels respected the user's
+  later Edda placement edit; the other five images remained intact.
+- The final brief lettering contains 42 words: three captions and six spoken
+  lines, each once. Six panels still follow the three two-unit scene durations.
+
+STORY REBUILD, REPEATED COPYING AND COMPLETE VISUAL NOTES — 2026-12-06
+
+- Reauthored The Empty Envelope through the live app: three scenes with brief
+  dialogue, rainy railway-platform details, the envelope/key clue and a rooftop
+  garden reveal. Dialogue is explicitly placed after its corresponding action.
+  Final plan: six panels (two per two-unit scene), three story pages and a cover.
+- The initial paid build saved seven panels and a cover. Visual review caught
+  missing background detail: complete visual notes were never in image requests.
+  Fixed panel and cover requests to carry those notes without truncation, with
+  setting precedence, current-moment guidance and drawn manga reinterpretation
+  of photo references. The live request inspector confirms the full station
+  notes, both character references and staging guide are present.
+- Shared action merging now recognizes complete sentences within longer draft
+  paragraphs. Three live Write into draft clicks left the draft byte-for-byte
+  unchanged and created no Undo entry. Existing intentional repetitions remain.
+  AI revisions reject newly introduced exact long-passage repetition and replace
+  scenes in place; a failed revision changes nothing. Near-paraphrases are
+  discouraged in instructions, not automatically deleted by fuzzy matching.
+- Actual browser geometry on all six final planned panels found no lettering
+  overlapping illustration regions. The two final replies follow the garden
+  reveal. Full-screen navigation covers all three story pages.
+- 452/452 tests pass; syntax, standalone build and diff checks pass. Reloaded
+  preview contains the fixes and saved story. Final corrected generation is
+  pending the user reconnecting their in-memory key after that required reload;
+  existing art remains visible with accurate outdated/missing status.
+
+CONCISE MANGA TEXT AND PROTECTED ILLUSTRATIONS — 2026-12-06
+
+- 440/440 automated tests pass; syntax, standalone build and diff checks pass.
+- Shared pacing enforces at most 20 displayed words, three sentences and two
+  text blocks per panel. Captions split at 12 words; bubbles at 14. Timeline
+  duration supplies baseline panels; crowded passages add distinct panels.
+- Recognizable visible action is omitted from lettering only. Hidden facts,
+  ownership, numerical clues, negation, motives and quoted inscriptions are
+  protected. Thought, speech and written clues retain distinct types.
+- Measured top/bottom lanes stay outside actual illustration clipping regions.
+  Tests inspect SVG bodies, text and tails, including thought dots; at least
+  70% of the safe frame height remains available for uncropped illustration.
+  Crowded pages reflow instead of covering art or reducing normal 14px type.
+- Full source and edit addresses survive pacing. Dialogue hosts retain row
+  order. Long-source edits preserve endings and later lines; over-limit edits
+  are rejected without changing the original. Scenes beyond saved-art capacity
+  are blocked before paid requests, with no panel/source truncation.
+- Live browser check of the user's current saved mystery: all ten visible
+  panels across four story pages have no text/art overlap by actual DOM bounds.
+  Three saved story images remain visible. The cover, page navigation and
+  Download menu work. Clicking NO LETTER. opens There is no letter. for Edda.
+- The final saved story currently reports seven panels without artwork and
+  three needing updates. No paid requests were made. Build manga is needed for
+  these new/changed panels. Existing deleted panels were not restored.
+- The original browser tab had an unapplied Sync review. It was left intact;
+  the rebuilt version is open in a separate preview tab at origin 4180.
+
+COMPACT MANGA LETTERING AND STAGER DRAG — 2026-12-06
+
+- 418/418 automated tests pass; syntax, standalone build and diff checks pass.
+- Rounded speech balloons use measured padding, bounded visible tails and
+  source reading order. Automatic scene-title boxes are omitted. Captions keep
+  their normal font size. Conservative display-only wording preserves the full
+  draft, quoted literals, negation, speaker identity and source edit addresses.
+- The prepared mystery fixture decreases from 172 to 157 displayed words and
+  15 to 12 lettering boxes. All six panels retain full-size lettering. This is
+  local phrase shortening, not a semantic summary or automatic face detection.
+- Live generated mystery at origin 4180 has a fuller draft: all 18 lettering
+  boxes across six panels were checked from actual browser bounds. No boxes
+  overlap; text stays inside its own box and whole lettering stays in its panel.
+  Clicking NO LETTER. opens the original There is no letter. for Edda.
+- Character drags at fitted 52% and 100% zoom preserve an off-center grab exactly.
+  Each completed move creates one Undo; Undo restores placement and current art.
+- Fixed whole-Stage drift when growing bounds after Fit caused negative scroll
+  compensation to clamp. Live 70-by-45-pixel drag measured 69.999 by 44.997 pixels;
+  world movement matched the zoom, dimensions and relative cast were unchanged,
+  and one Undo restored the exact original rectangle. An 80-by-20-pixel empty-
+  canvas drag only panned the viewport and created no history.
+- Handler tests cover Escape, cancellation, lost capture, blur, competing
+  pointers and scene changes. Escape during a live held gesture was not manually
+  exercised. No new artwork requests; all seven saved images remain current.
+
+BOUNDED COMIC TEXT AND DOWNLOADS — 2026-12-05
+
+- 393/393 automated tests pass. Syntax checks, standalone build verification
+  and git diff --check pass.
+- The movable-text controls and separate lettering band were reverted. The
+  shared renderer bounds captions, dialogue and scene titles inside their
+  panels while preserving the full panel artwork. Text remains click-to-edit.
+- On the main preview at origin 4180, all six generated panels across two pages
+  were checked using actual DOM text bounding rectangles: all 57 text lines
+  stayed inside their panel bounds. No data-lettering drag controls remained.
+  The cover title and complete cover illustration were visible.
+- Live browser checks passed for Next/Previous navigation, opening the scene
+  title editor and cancelling, and the Download menu's HTML, SVG and PNG options.
+- The 17 focused download/export/navigation tests pass. Downloads preserve the
+  selected picture mode, cover and every book page, current-page selection,
+  bounded text and chapter content. PNG preparation and encoding failure paths
+  also cover temporary-link and object-URL cleanup. HTML supports printing or
+  saving as PDF through its Print / Save as PDF button.
+- Browser download capture stalled, so newly saved native download files were
+  not reverified in this pass. The automated download checks above passed;
+  the visible menu check alone does not verify a saved file's contents.
+- No new artwork was generated. All seven existing images remained current.
+
+CANVAS NAVIGATION AND TIMELINE RETIMING — 2026-12-05
+
+- 380/380 automated tests pass. Syntax checks, standalone build verification
+  and git diff --check pass.
+- Canvas pan extends the approached edges while retaining the full gesture
+  movement and the saved content coordinates. Fit and zoom keep their anchors;
+  resizing content remains one undoable edit.
+- Browser checks verified canvas pan, Fit, zoom buttons, resize and Undo.
+  A physical trackpad pinch was not performed in this pass.
+- Automated timeline tests cover moves across graph boundaries, returning to
+  the original position, stable drag scaling as the horizon grows, duration
+  resizing and panel counts, cancellation, lost pointer capture and Undo.
+  Cast availability follows the destination graph without inventing selected
+  characters; writing stays pending until the chosen Sync is applied.
+- Live browser timeline check: dragging the final scene from time 4 to time 1
+  changed its graph context from G3 to G1 while keeping its two-unit duration
+  and two panels. Cast showed Edda and Noel as Strangers. Undo restored Allies
+  on G3 and the original interval 4-6. Stager pan, zoom and Fit also worked.
+
+COVER, CHARACTER REFERENCES, AND BUILD RECOVERY — 2026-12-05
+
+- Generated images fit inside panel boundaries without cropping. Cover lettering
+  has a capped title band above the full illustration. Generated mode shows a
+  labelled placeholder for missing images instead of quietly substituting the
+  built-in figures; Drawings remains an explicit preview option.
+- Uploaded character drawings take priority over inferred stock appearance.
+  Unambiguous explicit assignments can be reused across scenes; local choices
+  win, and ambiguous or Board-only drawings are not silently inherited. Stager
+  portraits and generation use the same assignment lookup.
+- Each visible character can supply an identity reference. Generated hands,
+  rear views and silhouettes are excluded as face references; references point
+  only to earlier panels, avoiding regeneration cycles. Panel guides include
+  only the panel's cast, while retaining the author's sketch.
+- Whole-build preflight anticipates identity references added by earlier images
+  and rejects reference/prompt overflow before any paid request. A failed build
+  keeps its error and completed images; Continue building retries the remaining
+  targets. Current artwork mappings survive the 400-version import limit.
+- The full-screen reader refreshes as images arrive, defers repaint while text
+  is edited, and catches up after Save or Cancel. Its panel menus and dialogs
+  appear above the book; Tab stays in the dialog and Escape returns to the
+  reader without closing it.
+- A private exported snapshot reproduced the reported missing image, outdated
+  cover, and mistaken Departure portrait assignment. The user confirmed the
+  correction to Kali, which was applied through the live Stager with Undo.
+  The corrected request inspection includes Kali and Bushan in Departure and
+  all three uploaded portraits on the cover. No user media is in these tests.
+- Browser export inspection confirmed the complete saved cover sits below the
+  title and missing panels show Not generated / Build manga. No console errors.
+  Existing saved images were not regenerated during this inspection.
+- Browser app check on separate origin4181: Generated placeholders and explicit
+  Drawings mode, full-screen cover menu, cover-only Build dialog, request
+  inspector, Shift+Tab wrap, Escape and focus return all worked. After final
+  reload, whole-book Build listed1cover+3panels and Cancel restored focus to
+  Build manga. No console errors. The user's open tab was not reloaded.
+- 364/364 automated tests pass. Syntax, whitespace and standalone build checks
+  pass (944KiB). Regressions cover framing, cast/name/shot selection, identity
+  inheritance, future reference limits, partial failure/retry, retention,
+  overlays and source invalidation. Independent simulated complete builds
+  remained current after save/reopen with no remaining retry queue.
+- No live paid image request was made. Existing illustrations need rebuilding
+  to use the corrected assignments and requests; model output quality itself
+  was not evaluated in this run.
+
+EXPANDABLE CANVAS, RESIZING, AND GENERATED COVER — 2026-12-05
+
+- Canvas panning grows the available area without stretching saved content.
+  Signed card/sketch positions and a fixed coordinate reference survive import.
+  Notes, images, characters and the stage have resize handles; the stage moves.
+  One completed pointer gesture is one Undo operation. Optional malformed sizes
+  are discarded independently rather than losing valid notes or image pins.
+- Materials offers Choose characters, Sticky note and Add image alongside props
+  and other materials. Direct connections hide the target banner for pointer
+  use; keyboard connections still expose the target chooser.
+- Whole-book builds include a separate generated cover after the scene panels.
+  Missing/outdated and cover-only scopes include it; scene-only builds leave it
+  intact. The cover renders in preview, full screen and export with editable
+  title/chapter lettering and its own current/outdated status.
+- Cover requests reuse character identity references and the opening setting.
+  A late response cannot overwrite a changed story, another project or an
+  explicit switch to built-in art. Completed images survive failures/retries.
+- 342/342 automated tests pass. Syntax, whitespace and standalone build checks
+  pass (937 KiB). Tests include cover queues/counts, import/asset retention,
+  request context, export/cache, cancellation/retry, stale responses, layout-only
+  edits, signed sketches and delayed uploads preserving their coordinate space.
+- Browser storyboard at separate origin4181: created The Shared Umbrella with
+  Mira and Leo from the graph; added action, dialogue and visual direction;
+  three timeline units produced three panels. Materials note connected directly
+  to Mira, resized from178px to380px, and one Undo restored178px.
+- Panned beyond the old top/left bounds, drew and labelled an Umbrella handle,
+  then Fit showed both distant ink and the stage at14%. Saved content survived
+  reload. Stage keyboard resize593->613px and move-20px each undid separately.
+  Fixed toolbar overflow found by this test; the header now stays in place.
+- Build dialog showed4images (1cover+3panels), scene3, cover1, all4. Cover menu
+  and inspector carried both custom character identities and the story premise.
+  Editing the cover title updated the project header. Browser error log empty.
+- No live paid image request or physical pinch/cancel-during-drag was performed.
+  Image generation and cancellation contracts were checked with controlled
+  provider responses. The user's story on4180 was not edited during QA.
+
+STAGER EXPRESSIONS INTO WRITING — 2026-12-05
+
+- Explicit on-stage character expressions now trigger graph-to-writing Sync and
+  travel as validated persona/expression pairs. Auto carries no override; Calm
+  is explicit neutral. Existing expression-free baselines stay compatible.
+- Prose instructions weave expressions and authored events into the right scene,
+  preserve the selected direction, and keep camera instructions out of literal
+  narration. Scene board edits still wait for Sync; they make no automatic calls.
+- Custom setting captions replace stale location presets in the text request;
+  automatically assigned image captions retain the correct character name.
+- 315/315 automated tests pass; syntax, whitespace and standalone build checks
+  pass (922 KiB). Mocked provider tests cover exact assignments, scoped complete
+  prose/dialogue rewrites, Auto, invalid requests, reopening, stale results and
+  cancellation. No live paid request was made; actual wording depends on the model.
+- Browser test at separate origin 4181: new relationship example starts Up to date;
+  choosing B -> Sad changes it to Sync (1) and adds only the first scene's badge.
+  The picker explains Sync -> writing. Undo clears the face and returns Up to
+  date. Console error log empty. User story at 4180 was not edited or reloaded.
+
+DIRECT CONNECTIONS, LEFT-TO-RIGHT BOOK, AND WRITING SYNC — 2026-12-05
+
+Validation: 301/301 tests pass; syntax, diff whitespace, and standalone build
+checks pass. Final build: 920 KiB, no external scripts or styles.
+
+- Added visible handles on notes, images, and stage characters. Dragging either
+  direction and click-then-target share the same stored assignment and Undo.
+- Fixed preview, full-screen reader, and HTML export to left-to-right Book mode.
+  Narrow panes show one page; wider readers show facing pages. Layout/order
+  switches are removed. Book options retain Full screen and Restore panels.
+- Book coverage checks walk all pages forward/backward, retain bookmarks across
+  resizing, handle odd final spreads, and account for 114 panels across four
+  duration-driven scenes; deleting the last panel leaves exactly 113.
+- Separate browser test origin 4181: note-to-character drag, character-to-note
+  drag, click-to-reassign an already linked note, disconnect, and Undo all worked
+  at 41% zoom. The visible note description changed from A to B correctly.
+- Traversed all four preview pages: 2 + 3 + 4 + 5 panels = 14, with no duplicate
+  panel identities. Full screen kept the selected page, showed page 1 left of
+  page 2, and returned to the matching single-page preview. Book options showed
+  only the fixed reading mode and Full screen. Browser error log was empty.
+- Added persisted semantic comparison for character facts and authored scene
+  guidance, including assigned notes. These can trigger an AI scene rewrite
+  without a relationship-label edit. Layout changes do not trigger prose Sync.
+- Final browser check: a note-only edit in Departure changed Sync (2) to Sync
+  (3), added only that scene’s graph badge, and survived a reload. The working
+  preview at 4180 was refreshed to the new build without story edits. Its older
+  artwork now needs a rebuild for the duration-based four-panel layout; the UI
+  correctly shows one outdated image and three built-in panels. Reload clears
+  the tab-only OpenAI connection, so generation requires reconnecting the key.
+- Live paid generation is not part of this check; automated provider responses
+  exercise the rewriting contract and failure/stale-result protection.
+
+COMBINED AUTHORING — 2026-12-05
+
+Based on GitHub a04d40e, on feature/combined-authoring. Original local checkout
+is preserved separately; this work does not push or merge into GitHub main.
+
+Validation:
+- 281 automated tests pass; npm run check and git diff --check pass.
+- npm run build passes and verifies the self-contained HTML (about 913 KiB).
+- Mocked AI requests cover both Sync directions, whole-scene/dialogue rewrites,
+  action-only changes after reload, chosen-direction conflicts, cancellation,
+  stale input/project rejection, source signatures, scoped rebuild dependencies,
+  reference assignments/limits, and oversized-prompt rejection before paid work.
+- Duration controls saved panels, built-in rendering, image plans and exports:
+  one timeline unit per panel, fractions rounded up, 1–100 per scene. Explicit
+  panel deletion is the count exception. Grouping keeps authored words and edit
+  addresses; extra panels are silent. Empty casts do not invent characters.
+- Import tests preserve both prior local setting assets and latest board-image
+  assignments, review baselines, generation sources and deleted-panel choices.
+
+Visible browser checks:
+- Header More contains Projects/Export; Build manga opens generation settings.
+- Help is a 720px dialog with 15px body text, visible Close and scrolling body.
+- Stager shows Cast/Dialogue/Details/Library; character and setting upload
+  controls are visible. Existing named drawing resolves to its character.
+- Zoom button changes to 120%; Fit works. Scene menus include Change duration.
+- Separate test origin 127.0.0.1:4181: set a scene to 10 units; timeline shows
+  10 panels and Build manga's selected-scene scope requests exactly 10.
+- Preview renders all 14 panels from that test's 2+2+10 timeline into four pages.
+- Context-menu Delete removes the test scene; its Undo toast restores all data
+  and the ten-unit duration. The existing user story at 4180 was not edited.
+- Browser error log was empty during the final checks. Temporary QA tab closed.
+
+Limits of this verification:
+- No paid live OpenAI text/image request was made during this integration.
+- File decoding/upload races and reference mapping are covered by automated
+  checks; the native file chooser was not exercised in this browser pass.
+- Cursor-anchored zoom/pan coordinate math is tested; a physical trackpad pinch
+  still needs a hardware check.
+- Very dense writing in a short scene scales lettering smaller. Lengthen the
+  scene to give it more panels. Prompts beyond 8,000 characters and required
+  references beyond four images block generation with an explanation.
+
+The older entries below document earlier versions and are retained as history.
+
 WRITING-ONLY WORKSPACE — 6.7 (2026-11-21)
 
 Validation:

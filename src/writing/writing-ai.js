@@ -52,6 +52,7 @@ export const forgetKey = () => browserAI.disconnect();
 export const onAIChange = (listener) => browserAI.subscribe(listener);
 export const aiSuggest = (body, signal) => browserAI.suggest(body, signal);
 export const aiInfer = (body, signal) => browserAI.infer(body, signal);
+export const aiRevise = (body, signal) => browserAI.revise(body, signal);
 export const imageStatus = () => browserAI.status();
 export const generateImage = (body, signal) => browserAI.generate(body, signal);
 // Generate a story with AI: the outline, one scene, or the empty scenes of a story.

@@ -1,5 +1,7 @@
 import { uid } from "./model.js";
 
+export class ArtworkCapacityError extends Error {}
+
 /** Decode and re-encode images using the browser so projects contain only raster pixels. */
 export async function readArtwork(file) {
   if (!["image/png", "image/jpeg", "image/webp"].includes(file.type))
@@ -24,37 +26,50 @@ export async function readArtwork(file) {
   }
 }
 export function addArtwork(project, asset) {
-  project.assets ??= {};
-  const existing = Object.entries(project.assets).find(
+  const assets = project.assets || {};
+  const existing = Object.entries(assets).find(
     ([, v]) => v.data === asset.data,
   );
   if (existing) return existing[0];
-  if (Object.keys(project.assets).length >= 120)
-    throw new Error(
+  // Replacing artwork leaves its old pixels unreferenced. Reclaim only those
+  // pixels, and do the capacity checks on a copy so a rejected add is atomic.
+  const retained = { ...assets };
+  removeUnusedArtwork({ ...project, assets: retained });
+  if (Object.keys(retained).length >= 120)
+    throw new ArtworkCapacityError(
       "This project supports 120 artwork files. Remove unused artwork first.",
     );
   if (
-    Object.values(project.assets).reduce((n, a) => n + a.data.length, 0) +
+    Object.values(retained).reduce((n, a) => n + a.data.length, 0) +
       asset.data.length >
     30_000_000
   )
-    throw new Error(
+    throw new ArtworkCapacityError(
       "Artwork exceeds the 30 MB project limit. Remove unused artwork or start another chapter.",
     );
   const id = uid("asset");
+  project.assets ??= {};
+  for (const oldId of Object.keys(project.assets))
+    if (!Object.hasOwn(retained, oldId)) delete project.assets[oldId];
   project.assets[id] = asset;
   return id;
 }
 export function removeUnusedArtwork(project) {
   const used = new Set(
     project.scenes.flatMap((s) => [
-      ...s.panels.map((p) => p.artwork),
+      ...(s.panels || []).map((p) => p.artwork),
       // reference images pinned on the Writing view's stager board
       ...(s.board?.images || []).map((i) => i.asset),
+      s.settingImage,
       // AI artwork drawn for panels in the Writing view's manga
       ...Object.values(s.mangaArt || {}),
+      // A thought-cloud image can be used only here, without a board pin or a
+      // generated-panel reference. Replacing other artwork must keep it alive.
+      ...Object.values(s.mangaThoughtImages || {}).flatMap(images =>
+        images && typeof images === "object" && !Array.isArray(images) ? Object.values(images) : []),
     ]),
   );
+  used.add(project.mangaCover);
   for (const id of Object.keys(project.assets || {}))
     if (!used.has(id)) delete project.assets[id];
 }

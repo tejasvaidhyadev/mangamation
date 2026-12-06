@@ -154,22 +154,23 @@ test("connection cannot change mid-request and all views receive key changes", a
 test("manga export contains the same current pages, escapes author text and needs no external assets", () => {
   const project = figureOneProject();
   project.title = '<script>alert("title")</script>';
-  project.scenes[0].draft += "\n\nA looks up at the moon.";
+  project.scenes[0].draft += "\n\nA remembers the promise.";
   const before = structuredClone(project);
   const html = mangaHTML(project);
-  for (const page of renderPages(project)) assert.ok(html.includes(page));
+  for (const page of renderPages(project, { rtl: false })) assert.ok(html.includes(page));
+  assert.equal(mangaHTML(project, { rtl: true }), html, "legacy options cannot reverse the fixed left-to-right book export");
   assert.ok(
     html
       .replace(/<[^>]*>/g, " ")
       .replace(/\s+/g, " ")
-      .includes("A looks up at the moon"),
-    "Export includes the new draft sentence",
+      .includes("A remembers the promise"),
+    "Export includes the new unseen story fact",
   );
   assert.ok(html.includes("&lt;script&gt;"));
   assert.doesNotMatch(html, /<script|(?:src|href)="https?:/);
   assert.match(html, /window.print\(\)/);
   assert.deepEqual(project, before);
-  assert.throws(() => mangaHTML(newProject()), /Write a scene/);
+  assert.throws(() => mangaHTML(newProject()), /Add a scene/);
 });
 
 test("writing authentication failures are safe to show and do not automatically retry", async () => {

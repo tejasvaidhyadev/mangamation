@@ -3,10 +3,14 @@
 // Nothing in this module changes the project or calls a model: each plan works
 // on a light copy that leaves out images, boards and manga panels.
 
+import { activeNet } from "../model.js";
+import { syncTimelineChanges } from "./sync-timeline.js";
+import { preferredSyncDirection, sceneActionChanged } from "./sync-direction.js";
+import { syncContextChanges } from "./sync-context.js";
 import { initializeSync } from "../sync.js";
 import {
   ensureWriting, graphChanges, unsyncedParagraphs, describeChange, nameOf,
-  paragraphs, sentences, scenesByTime,
+  paragraphs, sentences, scenesByTime, paragraphKey,
 } from "./writing-model.js";
 import { sentenceForChange } from "./writing-rules.js";
 import { writeGraphChange } from "./writing-sync.js";
@@ -17,16 +21,20 @@ const clone = (v) => (v === undefined ? undefined : structuredClone(v));
 function probe(p) {
   return {
     personas: p.personas,
+    assets: p.assets, // Read only, for image-caption assignment; never sent to the writing model.
     nets: clone(p.nets),
     scenes: p.scenes.map((s) => ({
       id: s.id, title: s.title, start: s.start, duration: s.duration, track: s.track,
-      background: s.background, draft: s.draft, sync: clone(s.sync),
+      background: s.background, action: s.action || "", draft: s.draft, dialogue: s.dialogue, sync: clone(s.sync),
+      cast: s.cast, expressions: s.expressions, notes: s.notes, settingDescription: s.settingDescription,
+      board: s.board, sketchLabels: s.sketchLabels, backgroundImage: s.backgroundImage, settingImage: s.settingImage,
     })),
     writing: clone({
       suggestions: p.writing?.suggestions || [],
       linkedText: p.writing?.linkedText || [],
       netBase: p.writing?.netBase || {},
       proposal: p.writing?.proposal ?? null,
+      syncTimeline: p.writing?.syncTimeline, syncDirection: p.writing?.syncDirection,
     }),
   };
 }
@@ -70,7 +78,11 @@ export function planWritingUpdate(project) {
  */
 export function planGraphUpdate(project) {
   const src = prepared(project);
-  const passages = unsyncedParagraphs(src).sort((a, b) => a.time - b.time);
+  const passages = [
+    ...unsyncedParagraphs(src),
+    ...src.scenes.filter(s => s.sync?.dialogue !== undefined && s.dialogue !== s.sync.dialogue && s.dialogue.trim())
+      .map(s => ({ sceneId: s.id, index: -1, time: s.start, text: s.dialogue, field: "dialogue" })),
+  ].sort((a, b) => a.time - b.time);
   const scenes = [];
   for (const s of scenesByTime(src)) {
     const own = passages.filter((x) => x.sceneId === s.id);
@@ -84,11 +96,11 @@ export function planGraphUpdate(project) {
           from = start + t.length;
           return [start, from];
         });
-        return { index: x.index, text: x.text, time: x.time, sentences: ranges };
+        return { index: x.index, text: x.text, time: x.time, field: x.field, sentences: ranges };
       }),
     });
   }
-  const editedOnly = src.scenes.filter((s) => s.draft !== s.sync?.draft && !passages.some((x) => x.sceneId === s.id)).map((s) => s.id);
+  const editedOnly = src.scenes.filter((s) => (s.draft !== s.sync?.draft || s.dialogue !== s.sync?.dialogue) && !passages.some((x) => x.sceneId === s.id)).map((s) => s.id);
   return { passages, scenes, editedOnly, sentences: scenes.reduce((n, s) => n + s.paragraphs.reduce((m, x) => m + x.sentences.length, 0), 0) };
 }
 
@@ -107,6 +119,23 @@ export function divergence(project, plans = {}) {
     d.unsynced = s.paragraphs.length;
     d.unsyncedItems = s.paragraphs.map((x) => ({ index: x.index }));
   }
+  for (const id of graph.editedOnly) {
+    const scene = project.scenes.find(s => s.id === id), d = out.get(id);
+    if (d && (paragraphKey(scene.draft) !== paragraphKey(scene.sync?.draft || "") ||
+      (scene.sync?.dialogue !== undefined && scene.dialogue !== scene.sync.dialogue))) {
+      d.unsynced++;
+      d.unsyncedItems.push({ index: null, label: "Writing was removed or edited" });
+    }
+  }
+  for (const id of syncTimelineChanges(project).sceneIds) {
+    const d = out.get(id);
+    if (d) { d.pending++; d.pendingItems.push({ index: null, label: "Relationship timing changed" }); }
+  }
+  for (const scene of project.scenes.filter(sceneActionChanged)) {
+    const d = out.get(scene.id);
+    d.pending++;
+    d.pendingItems.push({ index: null, label: "What happens changed" });
+  }
   for (const item of writing) {
     const writes = item.targets.filter((t) => t.kind !== "keep");
     // A change that writes nothing (already stated, or only settles a baseline) still belongs to its scene.
@@ -119,34 +148,51 @@ export function divergence(project, plans = {}) {
       d.pendingItems.push({ index: t.index ?? t.before ?? null, label: item.label });
     }
   }
+  for (const id of syncContextChanges(project)) {
+    const d = out.get(id);
+    if (!d.pending) {
+      d.pending++;
+      d.pendingItems.push({ index: null, label: "Character or scene guidance changed" });
+    }
+  }
   const draftLength = (id) => paragraphs(project.scenes.find((s) => s.id === id)?.draft).length;
   for (const [id, d] of out) d.pendingItems.sort((a, b) => (a.index ?? draftLength(id)) - (b.index ?? draftLength(id)));
   return out;
 }
 
-/** The Sync button's summary lines. `ai` is whether OpenAI will read the text. */
-export function previewSummary(project, plans, { ai = false } = {}) {
-  const { writing, graph } = plans;
-  const title = (id) => project.scenes.find((s) => s.id === id)?.title || "?";
-  const lines = [];
-  const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
-  if (writing.length) {
-    const n = (k) => writing.filter((x) => x.kind === k).length;
-    const parts = [
-      n("rewrite") && plural(n("rewrite"), "rewrite"),
-      n("insert") && plural(n("insert"), "new sentence"),
-      n("remove") && plural(n("remove"), "removed sentence"),
-      n("keep") + n("none") && `${n("keep") + n("none")} already written`,
-    ].filter(Boolean);
-    const where = [...new Set(writing.flatMap((x) => x.targets.filter((t) => t.kind !== "keep").map((t) => t.sceneId)))].map(title);
-    lines.push(`Graph → text: ${parts.join(", ")}${where.length ? ` (${where.join(", ")})` : ""}`);
-  }
-  if (graph.passages.length)
-    lines.push(`Text → graph: ${plural(graph.passages.length, "paragraph")} in ${plural(graph.scenes.length, "scene")}`);
-  else if (graph.editedOnly.length)
-    lines.push(`Text → graph: nothing new to read; Sync records the edits in ${graph.editedOnly.map(title).join(", ")}`);
-  const extra = [];
-  if (graph.passages.length && !ai) extra.push("Offline rules: detects names and a few relationship verbs");
-  if (writing.length && graph.passages.length) extra.push("Both sides changed: text is read first, and the review shows the combined result");
-  return { lines, extra, inSync: !lines.length };
+/** Scene targets shared by the hover preview and directional execution. */
+export function planDirectionalUpdate(project, plans = {}) {
+  const writing = plans.writing || planWritingUpdate(project);
+  const graph = plans.graph || planGraphUpdate(project);
+  const timeline = syncTimelineChanges(project);
+  const changedNets = new Set(writing.map(item => item.netId));
+  const graphScenes = new Set([
+    ...timeline.sceneIds,
+    ...syncContextChanges(project),
+    ...project.scenes.filter(sceneActionChanged).map(scene => scene.id),
+    ...project.scenes.filter(scene => changedNets.has(activeNet(project, scene.start).id) ||
+      project.nets.some(net => changedNets.has(net.id) && net.time > scene.start && net.time < scene.start + scene.duration))
+      .map(s => s.id),
+  ]);
+  const writingScenes = new Set(graph.scenes.map(s => s.sceneId));
+  for (const s of project.scenes) if (paragraphKey(s.draft) !== paragraphKey(s.sync?.draft || "") ||
+    (s.sync?.dialogue !== undefined && s.dialogue !== s.sync.dialogue)) writingScenes.add(s.id);
+  const direction = plans.direction || preferredSyncDirection(project, { graph: graphScenes.size || writing.length + timeline.count, writing: writingScenes.size });
+  const sceneIds = scenesByTime(project).filter(s => graphScenes.has(s.id) || writingScenes.has(s.id)).map(s => s.id);
+  return { direction, sceneIds, graphSceneIds: [...graphScenes], writingSceneIds: [...writingScenes], timeline };
+}
+
+/** Predict scope, never promise exact AI wording or individual sentence edits. */
+export function previewSummary(project, plans, { ai = false, direction } = {}) {
+  const scope = planDirectionalUpdate(project, { ...plans, direction });
+  const names = scope.sceneIds.map(id => project.scenes.find(s => s.id === id).title);
+  const n = names.length;
+  const lines = n ? [
+    scope.direction === "graph" ? "Graph → writing: the graph guides this update" : "Writing → graph: your writing guides this update",
+    `AI revises prose and dialogue in ${n} scene${n === 1 ? "" : "s"}: ${names.join(", ")}`,
+  ] : [];
+  const extra = n ? ["Neighboring scenes provide context; only highlighted scenes are rewritten.",
+    "Conflicts follow this direction. Review the result before applying Sync."] : [];
+  if (n && !ai) extra.unshift("Connect OpenAI to sync. No offline rewrite will be substituted.");
+  return { lines, extra, inSync: !n, ...scope };
 }

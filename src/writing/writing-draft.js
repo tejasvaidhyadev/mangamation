@@ -7,7 +7,10 @@
 import { el, icon, ICONS, caretOffset, setCaret, popover, closePopover } from "./writing-dom.js";
 import { activeNet } from "../model.js";
 import { renderPages, renderCover } from "./manga-render.js";
-import { createBook, attachEditor } from "./manga-book.js";
+import { createBook } from "./manga-book.js";
+import { openMangaDownload } from "./manga-download.js";
+import { mangaArtworkStatus, mangaRenderKey } from "./manga-status.js";
+import { restoreMangaPanels } from "./manga-panels.js";
 import { dialogueLines, sentences } from "./writing-model.js";
 import { mangaStatus } from "./writing-sync.js";
 import { paragraphs, joinParagraphs, paragraphStatus, paragraphKey, scenesByTime, sceneEnd, netName, round1 } from "./writing-model.js";
@@ -67,6 +70,7 @@ export function createDraft(w) {
     const s = api.project.scenes.find((x) => x.id === sceneId);
     if (!s) return;
     s.draft = joinParagraphs(sceneTexts(sceneId));
+    api.changed?.();
     const base = new Set(paragraphs(s.sync?.draft || "").map(paragraphKey));
     for (const node of list.querySelectorAll(`[data-w-scene-para="${sceneId}"]`)) {
       const t = node.querySelector(".w-para-text").textContent.trim();
@@ -223,7 +227,11 @@ export function createDraft(w) {
       node.replaceChildren(el("span", {}, s.title), el("small", {}, ` · t ${s.start}–${round1(sceneEnd(s))} · ${netName(p, it.net)}`));
       return;
     }
-    if (it.type === "new") { node.dataset.wNew = it.scene.id; return; }
+    if (it.type === "new") {
+      node.dataset.wNew = it.scene.id;
+      node.setAttribute("aria-label", `New paragraph in ${it.scene.title}`);
+      return;
+    }
     if (it.type === "mark") { node.textContent = it.label; return; }
     const textEl = node.querySelector(".w-para-text");
     const focused = textEl === document.activeElement;
@@ -236,6 +244,7 @@ export function createDraft(w) {
     node.dataset.wScenePara = it.scene.id;
     node.dataset.index = it.index;
     node.dataset.key = it.key;
+    textEl.setAttribute("aria-label", `Paragraph ${it.index + 1} of ${it.scene.title}`);
     // Sync preview: outline the sentences Sync will rewrite and the paragraphs it will read.
     const pk = `${it.scene.id}:${it.index}`;
     const rewrites = (!focused && st.preview?.rewrites.get(pk)) || [];
@@ -300,24 +309,23 @@ export function createDraft(w) {
   }
 
   // ---------------------------------------------------------------- manga preview
-  let mangaCache = { key: "", cover: "", pages: [], strip: [] };
+  let mangaCache = { key: "", cover: "", pages: [] };
   st.book ??= { page: 0, index: 0 };
   let paneBook = null;
-  let renderedLayout;
   let reader = null;
-  const mangaKey = (p) => JSON.stringify([st.mangaRtl ?? false, st.showArt ?? true, p.title, p.subtitle, p.personas, p.scenes.map((s) => [s.id, s.title, s.start, s.duration, s.track, s.cast, s.placements, s.draft, s.notes, s.dialogue, s.background, s.mangaArt || null, s.panels.map((x) => [x.caption, x.artwork])]), p.nets.map((n) => [n.time, n.personaIds, n.relations])]);
+  let readerTrigger = null;
+  const mangaKey = p => mangaRenderKey(p, { rtl: false, art: st.showArt ?? true });
   function mangaData() {
     const p = api.project;
     const key = mangaKey(p);
     if (key !== mangaCache.key) {
-      const rtl = st.mangaRtl ?? false;
-      const any = p.scenes.some((s) => s.draft.trim());
+      const any = p.scenes.length > 0;
       try {
         const art = st.showArt ?? true;
-        mangaCache = { key, cover: renderCover(p), pages: any ? renderPages(p, { rtl, art }) : [], strip: any ? renderPages(p, { layout: "strip", art }) : [] };
+        mangaCache = { key, cover: renderCover(p, { art }), pages: any ? renderPages(p, { rtl: false, art }) : [] };
       } catch (err) {
         console.error(err);
-        mangaCache = { key, cover: "", pages: [], strip: [], error: String(err.message) };
+        mangaCache = { key, cover: "", pages: [], error: String(err.message) };
       }
     }
     return mangaCache;
@@ -325,9 +333,18 @@ export function createDraft(w) {
   /** What an editable piece of lettering currently says, for the in-place editor. */
   function editInfo(data) {
     const p = api.project;
+    if (data.edit === "storytitle") return { kind: "title", label: "Book title", text: p.title || "", removable: false, note: "Shown on the cover and in the project header" };
     if (data.edit === "booktitle") return { kind: "booktitle", label: "Chapter", text: (p.subtitle || "").split("·")[0].trim(), removable: false, note: "Shown on the cover and page 1" };
     const scene = p.scenes.find((s) => s.id === data.scene);
     if (!scene) return null;
+    const bubble = (st.showArt ?? true) && data.bubble === "true" && data.panel && p.personas.some(person => person.id === data.speaker)
+      ? { bubbleSide: scene.mangaBubbleSides?.[data.panel]?.[data.speaker] || "auto" } : {};
+    const isThought = data.thought === "true" && data.panel && p.personas.some(person => person.id === data.speaker);
+    if (isThought) {
+      bubble.thoughtImage = scene.mangaThoughtImages?.[data.panel]?.[data.speaker] || null;
+      bubble.thoughtImages = Object.entries(p.assets || {}).filter(([, image]) => /^data:image\/(?:png|jpeg|webp);base64,/.test(image.data || ""))
+        .map(([id, image], index) => ({ id, data: image.data, label: image.name?.trim() || `Image ${index + 1}` }));
+    }
     if (data.edit === "title") return { kind: "title", label: "Scene title", text: scene.title, removable: false, note: "Also renames the scene on the timeline" };
     if (data.edit === "para") {
       const para = paragraphs(scene.draft)[Number(data.index)];
@@ -336,9 +353,11 @@ export function createDraft(w) {
       const one = data.sentence !== undefined && data.sentence !== "";
       const t = one ? sentences(para)[Number(data.sentence)] : para;
       if (t === undefined) return null;
-      return data.from === "speech"
-        ? { kind: "para", label: `Speech in the draft · ${scene.title}`, text: t, removable: true, note: `Edits this ${one ? "sentence" : "paragraph"} of the draft; the words in quotes are the balloon` }
-        : { kind: "para", label: `Narration · ${scene.title}`, text: t, removable: true, note: `Edits this ${one ? "sentence" : "paragraph"} of the draft` };
+      return isThought
+        ? { kind: "para", label: `Thought in the draft · ${scene.title}`, text: t, removable: true, note: "The complete thought stays in the draft when a picture fills its cloud.", ...bubble }
+        : data.from === "speech"
+        ? { kind: "para", label: `Speech in the draft · ${scene.title}`, text: t, removable: true, note: `Edits this ${one ? "sentence" : "paragraph"} of the draft; the words in quotes are the balloon`, ...bubble }
+        : { kind: "para", label: `Narration · ${scene.title}`, text: t, removable: true, note: `Edits this ${one ? "sentence" : "paragraph"} of the draft`, ...bubble };
     }
     if (data.edit === "line") {
       const line = dialogueLines(scene)[Number(data.index)];
@@ -346,12 +365,13 @@ export function createDraft(w) {
       const m = line.match(/^([^:]{1,40}):\s*(.*)$/);
       const speakerId = data.speaker || p.personas.find((x) => x.name === m?.[1]?.trim())?.id || "";
       const ids = [...new Set([...scene.cast, speakerId].filter(Boolean))];
-      return { kind: "line", label: `Speech balloon · ${scene.title}`, text: m ? m[2] : line, removable: true, speakerId, speakers: ids.map((id) => ({ id, name: p.personas.find((x) => x.id === id)?.name || "?" })) };
+      return { kind: "line", label: `${isThought ? "Thought cloud" : "Speech balloon"} · ${scene.title}`, text: m ? m[2] : line, removable: true, speakerId, speakers: ids.map((id) => ({ id, name: p.personas.find((x) => x.id === id)?.name || "?" })), ...bubble };
     }
     return null;
   }
   const onSave = (data, value) => act.editMangaText(data, value);
-  const onPanel = (key, x, y) => w.panelMenu?.(key, x, y);
+  const onDownload = event => openMangaDownload({ project: api.project, art: st.showArt ?? true, page: st.book.page, trigger: event.currentTarget, notify: api.notify });
+  const onPanel = (key, x, y, sceneId) => w.panelMenu?.(key, x, y, sceneId);
   // turning to a page selects its first scene on the right
   const onTurn = (page) => {
     const scenes = page > 0 ? mangaData().pages.scenes?.[page - 1] : null;
@@ -361,13 +381,14 @@ export function createDraft(w) {
 
   function openReader() {
     closeReader();
+    readerTrigger = document.activeElement;
     const box = el("div", { class: "w-reader", role: "dialog", "aria-modal": "true", "aria-label": "Manga reader" });
-    reader = createBook({ getPages, rtl: () => st.mangaRtl ?? false, state: st.book, mode: "reader", editInfo, onSave, onClose: closeReader, onTurn, onPanel });
+    reader = createBook({ getPages, getStatus: () => mangaArtworkStatus(api.project, { rtl: false }), state: st.book, mode: "reader", editInfo, onSave, onDownload, onClose: closeReader, onTurn, onPanel });
     box.appendChild(reader.el);
     document.body.appendChild(box);
     reader.render();
     reader.el.focus({ preventScroll: true });
-    reader.onResize = () => { if (reader && !reader.isEditing()) reader.render(); };
+    reader.onResize = () => { if (reader && !reader.isEditing()) reader.resize(); };
     window.addEventListener("resize", reader.onResize);
   }
   function closeReader() {
@@ -377,29 +398,24 @@ export function createDraft(w) {
     reader.el.closest(".w-reader")?.remove();
     reader = null;
     if (st.tab === "manga") renderManga();
+    (readerTrigger?.isConnected ? readerTrigger : paneBook?.el)?.focus({ preventScroll: true });
+    readerTrigger = null;
   }
-  w.refreshReader = () => reader?.render();
+  w.refreshReader = () => reader?.refresh();
 
   function renderManga() {
     const p = api.project;
-    const narrow = (root.clientWidth || 800) < 520;
-    const layout = st.mangaLayout || (narrow ? "strip" : "book");
-    renderedLayout = layout;
     const seg = (label, on, onclick, title) => el("button", { type: "button", class: "w-seg" + (on ? " on" : ""), "aria-pressed": String(on), title, onclick }, label);
-    // one compact toolbar so the pages get the room: [Drawings | AI art] · ✦ Draw with AI · ⋯
-    // (⤢ Full screen stays in the book's own bar). Layout and reading order are
-    // set-once choices, so they wait in the ⋯ menu; Book or Scroll follows the
-    // width until one is picked there.
-    const anyArt = !!w.artHasAny?.();
+    // One compact toolbar; all widths use the same left-to-right book pages.
     const showArt = st.showArt ?? true;
     const picture = (on) => { st.showArt = on; renderManga(); w.refreshReader(); };
-    const head = el("div", { class: "w-manga-head", title: "Drawn from the draft: each sentence is a panel, words in quotes become speech balloons, the scene’s visual note picks shots. Tap any caption, balloon or title to change it; the draft changes with it." },
-      anyArt ? el("div", { class: "w-segs", role: "group", "aria-label": "Pictures" },
+    const head = el("div", { class: "w-manga-head", title: "Scene duration sets the starting panel count. Extra panels keep text short and artwork clear. Tap a caption or bubble to edit its original writing." },
+      el("div", { class: "w-segs", role: "group", "aria-label": "Pictures" },
         seg("Drawings", !showArt, () => picture(false), "Show the built-in drawings"),
-        seg("AI art", showArt, () => picture(true), "Show the panels drawn with AI (the others keep their drawings)")) : null,
+        seg("Generated", showArt, () => picture(true), "Show generated panels and placeholders for unfinished images")),
       el("span", { class: "w-tab-spacer" }),
       w.artButton ? w.artButton() : null,
-      el("button", { type: "button", class: "w-btn w-small w-manga-more", "aria-haspopup": "menu", "aria-label": "Layout and reading order", title: "Layout and reading order",
+      el("button", { type: "button", class: "w-btn w-small w-manga-more", "aria-haspopup": "menu", "aria-label": "Book options", title: "Book options",
         onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); mangaMenu(r.left + r.width / 2, r.bottom); } }, "⋯"));
     // what the pages may not show yet: a line, never a dialog; Sync opens the review
     const status = mangaStatus(p, w.plans); // the plans the badges and Sync (n) use
@@ -410,33 +426,15 @@ export function createDraft(w) {
     if (data.error || !data.pages.length) {
       paneBook?.destroy();
       paneBook = null;
-      mangaPane.replaceChildren(statusLine, head, el("p", { class: "w-hint" }, data.error ? `The manga could not be drawn (${data.error}).` : "Write a scene first: the manga is drawn from the draft."));
+      mangaPane.replaceChildren(statusLine, head, el("p", { class: "w-hint" }, data.error ? `The manga could not be drawn (${data.error}).` : p.scenes.length ? "All panels are hidden. Open Book options to restore them." : "Add a scene on the timeline to start your manga."));
       return;
     }
-    if (layout === "book") {
-      if (!paneBook) paneBook = createBook({ getPages, rtl: () => st.mangaRtl ?? false, state: st.book, mode: "pane", editInfo, onSave, onExpand: openReader, onTurn, onPanel });
-      mangaPane.replaceChildren(statusLine, head, paneBook.el);
-      paneBook.render();
-    } else {
-      paneBook?.destroy();
-      paneBook = null;
-      const strip = el("div", { class: "w-mpages", html: data.strip.map((svg, i) => `<div class="w-mpage strip" data-scene="${(data.strip.scenes?.[i] || [])[0] || ""}">${svg}</div>`).join("") });
-      const ed = attachEditor(strip, { editInfo, onSave });
-      strip.addEventListener("click", (e) => {
-        const sec = e.target.closest?.(".w-mpage.strip");
-        if (sec?.dataset.scene) st.rightSceneId = sec.dataset.scene;
-        const t = e.target.closest?.(".m-edit");
-        if (t && !e.target.closest(".w-medit")) { ed.open(t); return; }
-        const panel = e.target.closest?.("[data-beat]");
-        if (panel && !e.target.closest(".w-medit")) onPanel(panel.dataset.beat, e.clientX, e.clientY);
-      });
-      mangaPane.replaceChildren(statusLine, head, strip);
-    }
+    if (!paneBook) paneBook = createBook({ getPages, state: st.book, mode: "pane", editInfo, onSave, onDownload, onExpand: openReader, onTurn, onPanel });
+    mangaPane.replaceChildren(statusLine, head, paneBook.el);
+    paneBook.refresh();
   }
-  /** The ⋯ menu: Book or Scroll (or by width), and reading order. Arrow keys move, Esc closes. */
+  /** Book actions only; reading direction and page layout are consistent. */
   function mangaMenu(x, y) {
-    const narrow = (root.clientWidth || 800) < 520;
-    const rtl = st.mangaRtl ?? false;
     const choose = (fn) => () => {
       fn();
       closePopover();
@@ -444,31 +442,27 @@ export function createDraft(w) {
       w.refreshReader();
       mangaPane.querySelector(".w-manga-more")?.focus();
     };
-    const item = (label, on, fn, note) => el("button", { type: "button", role: "menuitemradio", "aria-checked": String(on), class: "w-menu-item" + (on ? " on" : ""), onclick: choose(fn) },
-      el("span", { class: "w-menu-check", "aria-hidden": "true" }, on ? "✓" : ""), label, note ? el("small", {}, note) : null);
-    const menu = el("div", { class: "w-manga-menu", role: "menu", "aria-label": "Layout and reading order" },
-      el("div", { class: "w-pop-title", role: "presentation" }, "Layout"),
-      item("By width", !st.mangaLayout, () => { st.mangaLayout = null; }, narrow ? "Scroll here" : "Book here"),
-      item("Book", st.mangaLayout === "book", () => { st.mangaLayout = "book"; }, "Facing pages, turned like a volume"),
-      item("Scroll", st.mangaLayout === "strip", () => { st.mangaLayout = "strip"; }, "One panel per row, for phones"),
-      el("div", { class: "w-pop-title", role: "presentation" }, "Reading order"),
-      item("Right to left", rtl, () => { st.mangaRtl = true; }, "Manga order"),
-      item("Left to right", !rtl, () => { st.mangaRtl = false; }, "Western order"));
+    const menu = el("div", { class: "w-manga-menu", role: "menu", "aria-label": "Book options" },
+      el("div", { class: "w-pop-title", role: "presentation" }, "Book · left to right"),
+      el("button", { type: "button", role: "menuitem", class: "w-menu-item", disabled: !mangaData().pages.length,
+        onclick: () => { closePopover(); openReader(); } }, "Full screen"),
+      api.project.scenes.some(scene => scene.deletedPanelKeys?.length) ? el("button", { type: "button", role: "menuitem", class: "w-menu-item", onclick: choose(() => {
+        api.commit(() => restoreMangaPanels(api.project), null, "Restore deleted panels");
+      }) }, "Restore panels") : null);
     menu.addEventListener("keydown", (e) => {
-      const items = [...menu.querySelectorAll("[role=menuitemradio]")];
+      const items = [...menu.querySelectorAll("[role=menuitem]:not(:disabled)")];
       const i = items.indexOf(document.activeElement);
       const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
-      if (to === undefined) return;
+      if (to === undefined || !items.length) return;
       e.preventDefault();
       items[(to + items.length) % items.length].focus();
     });
     popover(x, y, menu, { onClose: () => { if (!mangaPane.contains(document.activeElement)) mangaPane.querySelector(".w-manga-more")?.focus(); } });
-    (menu.querySelector("[aria-checked=true]") || menu.querySelector("button"))?.focus();
+    menu.querySelector("button:not(:disabled)")?.focus();
   }
   const resize = new ResizeObserver(() => {
     if (st.tab !== "manga" || !root.clientWidth || paneBook?.isEditing() || mangaPane.querySelector("[contenteditable=true]:focus, textarea:focus, input:focus")) return;
-    if (!st.mangaLayout && renderedLayout !== (root.clientWidth < 520 ? "strip" : "book")) renderManga();
-    else paneBook?.render();
+    paneBook?.resize();
   });
   resize.observe(mangaPane);
 
@@ -478,6 +472,7 @@ export function createDraft(w) {
     mangaPane.hidden = st.tab !== "manga";
     if (st.tab === "writing") renderWriting();
     else renderManga();
+    w.refreshReader();
   }
   /** Show a scene on the right: its heading in the draft, or its first manga page. Returns where. */
   function reveal(id, { refresh = true } = {}) {
@@ -501,12 +496,7 @@ export function createDraft(w) {
       flash([...paneBook.el.querySelectorAll(".w-leaf")].filter((leaf) => (leaf.querySelector("svg")?.dataset.scenes || "").split(" ").includes(id)));
       return `on manga page ${i + 1}`;
     }
-    const index = d.strip.scenes?.findIndex((sceneIds) => sceneIds.includes(id)) ?? -1;
-    const sec = index >= 0 ? mangaPane.querySelectorAll(".w-mpage.strip")[index] : null;
-    if (!sec) return null;
-    sec.scrollIntoView({ block: "start", behavior });
-    flash([sec]);
-    return "in the manga";
+    return null;
   }
   /** Scroll to a paragraph of a scene (index null: the scene's "Write here…" line) and flash it. */
   function showParagraph(sceneId, index) {

@@ -7,6 +7,7 @@ import {
   relationSentence,
   setRelation,
 } from "./model.js";
+import { initializeSyncContext, sceneGraphSource } from "./writing/sync-context.js";
 
 const keyFor = (r) => [r.from, r.to].sort().join(":");
 const labelOf = (r) => r?.label?.toLowerCase() || "";
@@ -83,6 +84,9 @@ function snapshot(project, scene, ready = false, ignored = []) {
     netId: net.id,
     background: scene.background,
     draft: scene.draft,
+    dialogue: scene.dialogue,
+    action: scene.action,
+    graphSource: sceneGraphSource(project, scene),
     relations: copy(net.relations),
     personaIds: [...net.personaIds],
     names: project.personas.map(({ id, name }) => ({ id, name })),
@@ -92,11 +96,17 @@ function snapshot(project, scene, ready = false, ignored = []) {
   };
 }
 export function initializeSync(project) {
-  for (const scene of project.scenes) scene.sync ??= snapshot(project, scene);
+  for (const scene of project.scenes) {
+    scene.sync ??= snapshot(project, scene);
+    scene.sync.dialogue ??= scene.dialogue;
+    scene.sync.action ??= scene.action;
+  }
+  initializeSyncContext(project);
 }
 export function mangaSource(project, scene) {
   const net = activeNet(project, scene.start);
   return JSON.stringify({
+    duration: scene.duration,
     draft: scene.draft,
     action: scene.action,
     dialogue: scene.dialogue,

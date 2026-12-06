@@ -5,6 +5,8 @@
 import { el, svg } from "./writing-dom.js";
 import { reconcileScenes, activeNet } from "../model.js";
 import { netName, netsByTime, scenesByTime, sceneEnd, round1, pruneWriting } from "./writing-model.js";
+import { chapterBeats, scenePacingSummary } from "./manga-render.js";
+import { sceneTimingAt, applySceneTiming, restoreTimelineEdit } from "./scene-timing.js";
 
 const PAD_R = 22, RULER_Y = 30, NET_Y = 62, SCENE_Y = 88, TRACK_H = 30;
 let LABEL_W = 116;
@@ -75,8 +77,9 @@ export function createTimeline(w) {
     root.classList.toggle("narrow", W < 520);
     const H = SCENE_Y + tracksOf(p) * TRACK_H + 6;
     const T = horizon(p);
-    const x = (t) => LABEL_W + ((W - LABEL_W - PAD_R) * t) / T;
-    geo = { W, H, T, x, t: (px) => ((px - LABEL_W) * T) / (W - LABEL_W - PAD_R) };
+    const labelWidth = LABEL_W;
+    const x = (t) => labelWidth + ((W - labelWidth - PAD_R) * t) / T;
+    geo = { W, H, T, x, t: (px) => ((px - labelWidth) * T) / (W - labelWidth - PAD_R) };
     svgEl.setAttribute("viewBox", `0 0 ${W} ${H}`);
     svgEl.setAttribute("height", H);
     const out = [];
@@ -119,6 +122,7 @@ export function createTimeline(w) {
     for (let tr = 0; tr < tracks; tr++) out.push(svg("line", { class: "w-tl-lane faint", x1: x(0), y1: SCENE_Y + tr * TRACK_H + 13, x2: x(T), y2: SCENE_Y + tr * TRACK_H + 13 }));
     const current = w.currentScene();
     const badgesOut = [];
+    const plannedBeats = chapterBeats(p, { includeDeleted: true });
     for (const s of scenesByTime(p)) {
       const x1 = x(s.start), x2 = x(sceneEnd(s)), y = SCENE_Y + s.track * TRACK_H;
       const on = s.id === current?.id;
@@ -133,10 +137,12 @@ export function createTimeline(w) {
       const room = x2 - x1 - 24;
       const badgeW = sizes.reduce((a, b) => a + b + 3, 0);
       const fits = want.length && badgeW <= room;
-      const words = [d?.unsynced && `${d.unsynced} paragraph${d.unsynced > 1 ? "s" : ""} not yet in the graph`, d?.pending && `${d.pending} graph change${d.pending > 1 ? "s" : ""} not yet written here`].filter(Boolean).join(", ");
+      const words = [d?.unsynced && `${d.unsynced} writing change${d.unsynced > 1 ? "s" : ""} awaiting Sync`, d?.pending && `${d.pending} graph change${d.pending > 1 ? "s" : ""} awaiting Sync`].filter(Boolean).join(", ");
       const titleRoom = Math.max(0, room - (fits ? badgeW : 0));
-      out.push(svg("g", { class: `w-bar${on ? " on" : ""}${on && st.leftMode === "stager" ? " staged" : ""}${missing ? " warn" : ""}${pv?.writeScenes.has(s.id) ? " preview-write" : ""}${pv?.readScenes.has(s.id) ? " preview-read" : ""}`, "data-w-scene": s.id, tabindex: "0", role: "button", "aria-label": `Scene ${s.title}, story time ${s.start} to ${round1(sceneEnd(s))}, reads ${netName(p, activeNet(p, s.start))}${words ? `; ${words}` : ""}` },
-        svg("title", {}, `${s.title} · t ${s.start}–${round1(sceneEnd(s))} · reads ${netName(p, activeNet(p, s.start))}${words ? ` · ${words}` : ""}`),
+      const pacing = scenePacingSummary(p, s.id, { beats: plannedBeats });
+      const panels = `${pacing.panels} panel${pacing.panels === 1 ? "" : "s"}${pacing.extra ? `, ${pacing.extra} added for readable text` : ""}${pacing.deleted ? `, ${pacing.deleted} deleted` : ""}`;
+      out.push(svg("g", { class: `w-bar${on ? " on" : ""}${on && st.leftMode === "stager" ? " staged" : ""}${missing ? " warn" : ""}${pv?.writeScenes.has(s.id) ? " preview-write" : ""}${pv?.readScenes.has(s.id) ? " preview-read" : ""}`, "data-w-scene": s.id, tabindex: "0", role: "button", "aria-label": `Scene ${s.title}, story time ${s.start} to ${round1(sceneEnd(s))}, ${panels}, reads ${netName(p, activeNet(p, s.start))}${words ? `; ${words}` : ""}` },
+        svg("title", {}, `${s.title} · t ${s.start}–${round1(sceneEnd(s))} · ${panels} · reads ${netName(p, activeNet(p, s.start))}${words ? ` · ${words}` : ""}`),
         svg("clipPath", { id: clip }, svg("rect", { x: x1 + 12, y, width: titleRoom, height: 26 })),
         svg("rect", { class: "w-bar-body", x: x1, y, width: Math.max(4, x2 - x1), height: 26 }),
         svg("text", { x: x1 + 12 + titleRoom / 2, y: y + 17, "text-anchor": "middle", "clip-path": `url(#${clip})` }, s.title),
@@ -175,12 +181,13 @@ export function createTimeline(w) {
 
   // ---------------------------------------------------------------- pointer
   let drag = null;
-  const tAt = (e) => {
+  const tAt = (e, mapping = geo) => {
     const r = svgEl.getBoundingClientRect();
-    return snap(geo.t(((e.clientX - r.left) * geo.W) / r.width));
+    return snap(mapping.t(((e.clientX - r.left) * mapping.W) / r.width));
   };
   svgEl.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || !geo) return;
+    w.flushEdits?.();
     const t = tAt(e);
     const p = api.project;
     const badge = e.target.closest("[data-w-badge]");
@@ -197,11 +204,11 @@ export function createTimeline(w) {
       drag = { kind: "proposal", t0: t, moved: false };
     } else if (netEl) {
       const n = p.nets.find((x) => x.id === netEl.dataset.wNet);
-      drag = { kind: "net", id: n.id, t0: t, start: n.time, before: api.snapshot(), moved: false, fixed: n.time === 0 };
+      drag = { kind: "net", id: n.id, t0: t, start: n.time, before: api.snapshot(), moved: false, fixed: n.time === 0, geo, view: { playhead: st.playhead, sceneId: st.sceneId } };
     } else if (bar) {
       const s = p.scenes.find((x) => x.id === bar.dataset.wScene);
       const handle = e.target.closest("[data-w-handle]")?.dataset.wHandle;
-      drag = { kind: handle ? "resize-" + handle : "move", id: s.id, t0: t, start: s.start, duration: s.duration, before: api.snapshot(), moved: false };
+      drag = { kind: handle ? "resize-" + handle : "move", id: s.id, t0: t, start: s.start, duration: s.duration, before: api.snapshot(), moved: false, geo, view: { playhead: st.playhead, sceneId: st.sceneId } };
       w.selectScene(s.id, { keepPlayhead: true });
     } else if (zone === "nets") {
       drag = { kind: "net-new", t0: t };
@@ -211,7 +218,7 @@ export function createTimeline(w) {
   });
   svgEl.addEventListener("pointermove", (e) => {
     if (!drag || !geo) return;
-    const t = tAt(e);
+    const t = tAt(e, drag.geo || geo);
     const p = api.project;
     if (drag.kind === "playhead") { act.setPlayhead(t); return; }
     if (drag.kind === "range") { drag.t1 = t; render(); return; }
@@ -223,7 +230,7 @@ export function createTimeline(w) {
     if (drag.kind === "net") {
       if (drag.fixed) return;
       const n = p.nets.find((x) => x.id === drag.id);
-      const next = Math.max(0.1, snap(drag.start + t - drag.t0));
+      const next = Math.min(1000, Math.max(0.1, snap(drag.start + t - drag.t0)));
       if (n && next !== n.time && !p.nets.some((o) => o !== n && Math.abs(o.time - next) < 0.001)) {
         n.time = next; drag.moved = true; st.playhead = next; w.refresh();
       }
@@ -232,14 +239,10 @@ export function createTimeline(w) {
     const s = p.scenes.find((x) => x.id === drag?.id);
     if (!s) return;
     const dt = t - drag.t0;
-    if (drag.kind === "move") s.start = Math.max(0, snap(drag.start + dt));
-    if (drag.kind === "resize-end") s.duration = Math.max(0.25, round1(drag.duration + dt));
-    if (drag.kind === "resize-start") {
-      const end = drag.start + drag.duration;
-      s.start = Math.min(end - 0.25, Math.max(0, snap(drag.start + dt)));
-      s.duration = round1(end - s.start);
-    }
-    if (dt) drag.moved = true;
+    const original = drag.before.scenes.find(item => item.id === s.id);
+    applySceneTiming(p, s.id, sceneTimingAt(original, drag.kind, dt), original);
+    drag.moved = s.start !== original.start || s.duration !== original.duration;
+    st.playhead = s.start;
     w.refresh();
   });
   const finish = (e) => {
@@ -267,7 +270,15 @@ export function createTimeline(w) {
     }
   };
   svgEl.addEventListener("pointerup", finish);
-  svgEl.addEventListener("pointercancel", () => { drag = null; render(); });
+  const cancel = () => {
+    if (!drag) return;
+    const pending = drag; drag = null;
+    restoreTimelineEdit(api.project, pending);
+    if (pending.view) Object.assign(st, pending.view);
+    w.refresh();
+  };
+  svgEl.addEventListener("pointercancel", cancel);
+  svgEl.addEventListener("lostpointercapture", cancel);
   svgEl.addEventListener("contextmenu", (e) => {
     const bar = e.target.closest("[data-w-scene]");
     if (!bar || e.shiftKey) return;
@@ -279,6 +290,7 @@ export function createTimeline(w) {
     if (bar) act.openStager({ sceneId: bar.dataset.wScene });
   });
   svgEl.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && drag) { e.preventDefault(); e.stopPropagation(); cancel(); return; }
     const bar = e.target.closest("[data-w-scene]");
     if (bar && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) {
       e.preventDefault();

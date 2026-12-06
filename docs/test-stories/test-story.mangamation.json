@@ -296,12 +296,13 @@
       "panels": [
         {
           "id": "village-dawn-panel-1",
-          "shot": "close",
+          "shot": "two-shot",
           "focus": "hina",
           "cast": [
-            "hina"
+            "hina",
+            "mei"
           ],
-          "caption": "Hina arrives in the village at dawn with a sealed letter in her satchel.",
+          "caption": "Hina arrives in the village at dawn with a sealed letter in her satchel.\n\nMei waves from the well. “You made it before the rain!”",
           "dialogue": "",
           "duration": 3,
           "motion": "push-in"
@@ -309,36 +310,11 @@
         {
           "id": "village-dawn-panel-2",
           "shot": "close",
-          "focus": "mei",
-          "cast": [
-            "mei"
-          ],
-          "caption": "Mei waves from the well. “You made it before the rain!”",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "village-dawn-panel-3",
-          "shot": "close",
           "focus": "hina",
           "cast": [
             "hina"
           ],
-          "caption": "Hina smiles. “Only just. I need a guide to the mountain station.”",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "village-dawn-panel-4",
-          "shot": "two-shot",
-          "focus": "hina",
-          "cast": [
-            "hina",
-            "mei"
-          ],
-          "caption": "The two set off toward the forest road.",
+          "caption": "Hina smiles. “Only just. I need a guide to the mountain station.”\n\nThe two set off toward the forest road.",
           "dialogue": "",
           "duration": 3,
           "motion": "still"
@@ -348,6 +324,9 @@
         "netId": "net-g1",
         "background": "village",
         "draft": "Hina arrives in the village at dawn with a sealed letter in her satchel.\n\nMei waves from the well. “You made it before the rain!”\n\nHina smiles. “Only just. I need a guide to the mountain station.”\n\nThe two set off toward the forest road.",
+        "dialogue": "Mei: You made it before the rain!\nHina: Only just. I need a guide to the mountain station.",
+        "action": "",
+        "graphSource": "62f710ed5fcca617",
         "relations": [
           {
             "id": "g1-ht",
@@ -396,7 +375,7 @@
         "version": 2,
         "ignored": []
       },
-      "mangaSource": "{\"draft\":\"Hina arrives in the village at dawn with a sealed letter in her satchel.\\n\\nMei waves from the well. “You made it before the rain!”\\n\\nHina smiles. “Only just. I need a guide to the mountain station.”\\n\\nThe two set off toward the forest road.\",\"action\":\"\",\"dialogue\":\"Mei: You made it before the rain!\\nHina: Only just. I need a guide to the mountain station.\",\"notes\":\"Wide shot of the village gate at dawn, then two-shot of Hina and Mei.\",\"background\":\"village\",\"cast\":[\"hina\",\"mei\"],\"personas\":[{\"id\":\"hina\",\"name\":\"Hina\",\"role\":\"Courier\",\"description\":\"A young courier with a short bob, a yellow rain cape and a satchel holding a sealed letter.\",\"color\":\"#e0a030\",\"hair\":\"bob\"},{\"id\":\"toma\",\"name\":\"Toma\",\"role\":\"Forest guard\",\"description\":\"A tall forest guard with short spiky hair, a long green coat and a sheathed sword.\",\"color\":\"#2f8f6f\",\"hair\":\"short\"},{\"id\":\"mei\",\"name\":\"Mei\",\"role\":\"Stationmaster's daughter\",\"description\":\"The stationmaster's daughter, long dark hair tied with a red ribbon, a conductor's cap.\",\"color\":\"#c0392b\",\"hair\":\"long\"},{\"id\":\"sora\",\"name\":\"Sora\",\"role\":\"Rival courier\",\"description\":\"A rival courier in a black hooded cloak, long silver hair and a curved blade.\",\"color\":\"#5b4b8a\",\"hair\":\"long\"}],\"relations\":[{\"id\":\"g1-ht\",\"from\":\"hina\",\"to\":\"toma\",\"label\":\"Strangers\"},{\"id\":\"g1-hm\",\"from\":\"hina\",\"to\":\"mei\",\"label\":\"Friends\"},{\"id\":\"g1-ts\",\"from\":\"toma\",\"to\":\"sora\",\"label\":\"Rivals\"}]}"
+      "mangaSource": "{\"duration\":2,\"draft\":\"Hina arrives in the village at dawn with a sealed letter in her satchel.\\n\\nMei waves from the well. “You made it before the rain!”\\n\\nHina smiles. “Only just. I need a guide to the mountain station.”\\n\\nThe two set off toward the forest road.\",\"action\":\"\",\"dialogue\":\"Mei: You made it before the rain!\\nHina: Only just. I need a guide to the mountain station.\",\"notes\":\"Wide shot of the village gate at dawn, then two-shot of Hina and Mei.\",\"background\":\"village\",\"cast\":[\"hina\",\"mei\"],\"personas\":[{\"id\":\"hina\",\"name\":\"Hina\",\"role\":\"Courier\",\"description\":\"A young courier with a short bob, a yellow rain cape and a satchel holding a sealed letter.\",\"color\":\"#e0a030\",\"hair\":\"bob\"},{\"id\":\"toma\",\"name\":\"Toma\",\"role\":\"Forest guard\",\"description\":\"A tall forest guard with short spiky hair, a long green coat and a sheathed sword.\",\"color\":\"#2f8f6f\",\"hair\":\"short\"},{\"id\":\"mei\",\"name\":\"Mei\",\"role\":\"Stationmaster's daughter\",\"description\":\"The stationmaster's daughter, long dark hair tied with a red ribbon, a conductor's cap.\",\"color\":\"#c0392b\",\"hair\":\"long\"},{\"id\":\"sora\",\"name\":\"Sora\",\"role\":\"Rival courier\",\"description\":\"A rival courier in a black hooded cloak, long silver hair and a curved blade.\",\"color\":\"#5b4b8a\",\"hair\":\"long\"}],\"relations\":[{\"id\":\"g1-ht\",\"from\":\"hina\",\"to\":\"toma\",\"label\":\"Strangers\"},{\"id\":\"g1-hm\",\"from\":\"hina\",\"to\":\"mei\",\"label\":\"Friends\"},{\"id\":\"g1-ts\",\"from\":\"toma\",\"to\":\"sora\",\"label\":\"Rivals\"}]}"
     },
     {
       "id": "forest-road",
@@ -458,43 +437,20 @@
           "cast": [
             "toma"
           ],
-          "caption": "Toma blocks the forest path with his arm across it.",
+          "caption": "Toma blocks the forest path with his arm across it.\n\nToma frowns. “This road is closed to couriers.”",
           "dialogue": "",
           "duration": 3,
           "motion": "push-in"
         },
         {
           "id": "forest-road-panel-2",
-          "shot": "close",
-          "focus": "toma",
-          "cast": [
-            "toma"
-          ],
-          "caption": "Toma frowns. “This road is closed to couriers.”",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "forest-road-panel-3",
-          "shot": "close",
+          "shot": "two-shot",
           "focus": "hina",
           "cast": [
-            "hina"
-          ],
-          "caption": "Hina does not step back. “Then I will walk it alone.”",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "forest-road-panel-4",
-          "shot": "close",
-          "focus": "toma",
-          "cast": [
+            "hina",
             "toma"
           ],
-          "caption": "Toma sighs and offers her a hand over the mossy log.",
+          "caption": "Hina does not step back. “Then I will walk it alone.”\n\nToma sighs and offers her a hand over the mossy log.",
           "dialogue": "",
           "duration": 3,
           "motion": "still"
@@ -504,6 +460,9 @@
         "netId": "net-g1",
         "background": "forest",
         "draft": "Toma blocks the forest path with his arm across it.\n\nToma frowns. “This road is closed to couriers.”\n\nHina does not step back. “Then I will walk it alone.”\n\nToma sighs and offers her a hand over the mossy log.",
+        "dialogue": "Toma: This road is closed to couriers.\nHina: Then I will walk it alone.",
+        "action": "",
+        "graphSource": "b183a5a62243c258",
         "relations": [
           {
             "id": "g1-ht",
@@ -552,7 +511,7 @@
         "version": 2,
         "ignored": []
       },
-      "mangaSource": "{\"draft\":\"Toma blocks the forest path with his arm across it.\\n\\nToma frowns. “This road is closed to couriers.”\\n\\nHina does not step back. “Then I will walk it alone.”\\n\\nToma sighs and offers her a hand over the mossy log.\",\"action\":\"\",\"dialogue\":\"Toma: This road is closed to couriers.\\nHina: Then I will walk it alone.\",\"notes\":\"Over-the-shoulder from behind Hina, then close-up of Toma.\",\"background\":\"forest\",\"cast\":[\"hina\",\"toma\"],\"personas\":[{\"id\":\"hina\",\"name\":\"Hina\",\"role\":\"Courier\",\"description\":\"A young courier with a short bob, a yellow rain cape and a satchel holding a sealed letter.\",\"color\":\"#e0a030\",\"hair\":\"bob\"},{\"id\":\"toma\",\"name\":\"Toma\",\"role\":\"Forest guard\",\"description\":\"A tall forest guard with short spiky hair, a long green coat and a sheathed sword.\",\"color\":\"#2f8f6f\",\"hair\":\"short\"},{\"id\":\"mei\",\"name\":\"Mei\",\"role\":\"Stationmaster's daughter\",\"description\":\"The stationmaster's daughter, long dark hair tied with a red ribbon, a conductor's cap.\",\"color\":\"#c0392b\",\"hair\":\"long\"},{\"id\":\"sora\",\"name\":\"Sora\",\"role\":\"Rival courier\",\"description\":\"A rival courier in a black hooded cloak, long silver hair and a curved blade.\",\"color\":\"#5b4b8a\",\"hair\":\"long\"}],\"relations\":[{\"id\":\"g1-ht\",\"from\":\"hina\",\"to\":\"toma\",\"label\":\"Strangers\"},{\"id\":\"g1-hm\",\"from\":\"hina\",\"to\":\"mei\",\"label\":\"Friends\"},{\"id\":\"g1-ts\",\"from\":\"toma\",\"to\":\"sora\",\"label\":\"Rivals\"}]}"
+      "mangaSource": "{\"duration\":2,\"draft\":\"Toma blocks the forest path with his arm across it.\\n\\nToma frowns. “This road is closed to couriers.”\\n\\nHina does not step back. “Then I will walk it alone.”\\n\\nToma sighs and offers her a hand over the mossy log.\",\"action\":\"\",\"dialogue\":\"Toma: This road is closed to couriers.\\nHina: Then I will walk it alone.\",\"notes\":\"Over-the-shoulder from behind Hina, then close-up of Toma.\",\"background\":\"forest\",\"cast\":[\"hina\",\"toma\"],\"personas\":[{\"id\":\"hina\",\"name\":\"Hina\",\"role\":\"Courier\",\"description\":\"A young courier with a short bob, a yellow rain cape and a satchel holding a sealed letter.\",\"color\":\"#e0a030\",\"hair\":\"bob\"},{\"id\":\"toma\",\"name\":\"Toma\",\"role\":\"Forest guard\",\"description\":\"A tall forest guard with short spiky hair, a long green coat and a sheathed sword.\",\"color\":\"#2f8f6f\",\"hair\":\"short\"},{\"id\":\"mei\",\"name\":\"Mei\",\"role\":\"Stationmaster's daughter\",\"description\":\"The stationmaster's daughter, long dark hair tied with a red ribbon, a conductor's cap.\",\"color\":\"#c0392b\",\"hair\":\"long\"},{\"id\":\"sora\",\"name\":\"Sora\",\"role\":\"Rival courier\",\"description\":\"A rival courier in a black hooded cloak, long silver hair and a curved blade.\",\"color\":\"#5b4b8a\",\"hair\":\"long\"}],\"relations\":[{\"id\":\"g1-ht\",\"from\":\"hina\",\"to\":\"toma\",\"label\":\"Strangers\"},{\"id\":\"g1-hm\",\"from\":\"hina\",\"to\":\"mei\",\"label\":\"Friends\"},{\"id\":\"g1-ts\",\"from\":\"toma\",\"to\":\"sora\",\"label\":\"Rivals\"}]}"
     },
     {
       "id": "forest-ambush",
@@ -609,62 +568,25 @@
       "panels": [
         {
           "id": "forest-ambush-panel-1",
-          "shot": "two-shot",
-          "focus": "hina",
+          "shot": "close",
+          "focus": "toma",
           "cast": [
-            "hina",
             "toma"
           ],
-          "caption": "Sora steps out of the shadows and ambushes them!",
+          "caption": "Sora steps out of the shadows and ambushes them!\n\nSora draws her blade and strikes at Toma.",
           "dialogue": "",
           "duration": 3,
           "motion": "push-in"
         },
         {
           "id": "forest-ambush-panel-2",
-          "shot": "close",
-          "focus": "toma",
-          "cast": [
-            "toma"
-          ],
-          "caption": "Sora draws her blade and strikes at Toma.",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "forest-ambush-panel-3",
-          "shot": "close",
-          "focus": "toma",
-          "cast": [
-            "toma"
-          ],
-          "caption": "Toma draws his sword. “Get behind me!”",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "forest-ambush-panel-4",
-          "shot": "close",
-          "focus": "hina",
-          "cast": [
-            "hina"
-          ],
-          "caption": "Hina falls into the ferns, the satchel clutched to her chest.",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "forest-ambush-panel-5",
           "shot": "two-shot",
           "focus": "hina",
           "cast": [
             "hina",
             "toma"
           ],
-          "caption": "Toma helps Hina to her feet as Sora vanishes between the trees.",
+          "caption": "Toma draws his sword. “Get behind me!”\n\nHina falls into the ferns, the satchel clutched to her chest.\n\nToma helps Hina to her feet as Sora vanishes between the trees.",
           "dialogue": "",
           "duration": 3,
           "motion": "still"
@@ -674,6 +596,9 @@
         "netId": "net-g2",
         "background": "forest",
         "draft": "Sora steps out of the shadows and ambushes them!\n\nSora draws her blade and strikes at Toma.\n\nToma draws his sword. “Get behind me!”\n\nHina falls into the ferns, the satchel clutched to her chest.\n\nToma helps Hina to her feet as Sora vanishes between the trees.",
+        "dialogue": "Toma: Get behind me!",
+        "action": "",
+        "graphSource": "99e2332cbf19a3aa",
         "relations": [
           {
             "id": "g2-ht",
@@ -722,7 +647,7 @@
         "version": 2,
         "ignored": []
       },
-      "mangaSource": "{\"draft\":\"Sora steps out of the shadows and ambushes them!\\n\\nSora draws her blade and strikes at Toma.\\n\\nToma draws his sword. “Get behind me!”\\n\\nHina falls into the ferns, the satchel clutched to her chest.\\n\\nToma helps Hina to her feet as Sora vanishes between the trees.\",\"action\":\"\",\"dialogue\":\"Toma: Get behind me!\",\"notes\":\"Silhouette in the shadows, then close-up of hands.\",\"background\":\"forest\",\"cast\":[\"hina\",\"toma\"],\"personas\":[{\"id\":\"hina\",\"name\":\"Hina\",\"role\":\"Courier\",\"description\":\"A young courier with a short bob, a yellow rain cape and a satchel holding a sealed letter.\",\"color\":\"#e0a030\",\"hair\":\"bob\"},{\"id\":\"toma\",\"name\":\"Toma\",\"role\":\"Forest guard\",\"description\":\"A tall forest guard with short spiky hair, a long green coat and a sheathed sword.\",\"color\":\"#2f8f6f\",\"hair\":\"short\"},{\"id\":\"mei\",\"name\":\"Mei\",\"role\":\"Stationmaster's daughter\",\"description\":\"The stationmaster's daughter, long dark hair tied with a red ribbon, a conductor's cap.\",\"color\":\"#c0392b\",\"hair\":\"long\"},{\"id\":\"sora\",\"name\":\"Sora\",\"role\":\"Rival courier\",\"description\":\"A rival courier in a black hooded cloak, long silver hair and a curved blade.\",\"color\":\"#5b4b8a\",\"hair\":\"long\"}],\"relations\":[{\"id\":\"g2-ht\",\"from\":\"hina\",\"to\":\"toma\",\"label\":\"Allies\"},{\"id\":\"g2-hm\",\"from\":\"hina\",\"to\":\"mei\",\"label\":\"Friends\"},{\"id\":\"g2-ts\",\"from\":\"toma\",\"to\":\"sora\",\"label\":\"Rivals\"}]}"
+      "mangaSource": "{\"duration\":2,\"draft\":\"Sora steps out of the shadows and ambushes them!\\n\\nSora draws her blade and strikes at Toma.\\n\\nToma draws his sword. “Get behind me!”\\n\\nHina falls into the ferns, the satchel clutched to her chest.\\n\\nToma helps Hina to her feet as Sora vanishes between the trees.\",\"action\":\"\",\"dialogue\":\"Toma: Get behind me!\",\"notes\":\"Silhouette in the shadows, then close-up of hands.\",\"background\":\"forest\",\"cast\":[\"hina\",\"toma\"],\"personas\":[{\"id\":\"hina\",\"name\":\"Hina\",\"role\":\"Courier\",\"description\":\"A young courier with a short bob, a yellow rain cape and a satchel holding a sealed letter.\",\"color\":\"#e0a030\",\"hair\":\"bob\"},{\"id\":\"toma\",\"name\":\"Toma\",\"role\":\"Forest guard\",\"description\":\"A tall forest guard with short spiky hair, a long green coat and a sheathed sword.\",\"color\":\"#2f8f6f\",\"hair\":\"short\"},{\"id\":\"mei\",\"name\":\"Mei\",\"role\":\"Stationmaster's daughter\",\"description\":\"The stationmaster's daughter, long dark hair tied with a red ribbon, a conductor's cap.\",\"color\":\"#c0392b\",\"hair\":\"long\"},{\"id\":\"sora\",\"name\":\"Sora\",\"role\":\"Rival courier\",\"description\":\"A rival courier in a black hooded cloak, long silver hair and a curved blade.\",\"color\":\"#5b4b8a\",\"hair\":\"long\"}],\"relations\":[{\"id\":\"g2-ht\",\"from\":\"hina\",\"to\":\"toma\",\"label\":\"Allies\"},{\"id\":\"g2-hm\",\"from\":\"hina\",\"to\":\"mei\",\"label\":\"Friends\"},{\"id\":\"g2-ts\",\"from\":\"toma\",\"to\":\"sora\",\"label\":\"Rivals\"}]}"
     },
     {
       "id": "mountain-station",
@@ -786,50 +711,25 @@
       "panels": [
         {
           "id": "mountain-station-panel-1",
-          "shot": "wide",
-          "focus": "hina",
+          "shot": "close",
+          "focus": "mei",
           "cast": [
-            "hina",
-            "toma",
             "mei"
           ],
-          "caption": "The night train waits at the mountain station, steam rising under the lamps.",
+          "caption": "The night train waits at the mountain station, steam rising under the lamps.\n\nMei meets them on the platform with two tickets.",
           "dialogue": "",
           "duration": 3,
           "motion": "push-in"
         },
         {
           "id": "mountain-station-panel-2",
-          "shot": "close",
-          "focus": "mei",
-          "cast": [
-            "mei"
-          ],
-          "caption": "Mei meets them on the platform with two tickets.",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "mountain-station-panel-3",
-          "shot": "close",
-          "focus": "mei",
-          "cast": [
-            "mei"
-          ],
-          "caption": "Mei grins. “The night train leaves at nine. I kept you two seats.”",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "mountain-station-panel-4",
-          "shot": "close",
+          "shot": "two-shot",
           "focus": "hina",
           "cast": [
-            "hina"
+            "hina",
+            "mei"
           ],
-          "caption": "Hina laughs. “You are a true friend.”",
+          "caption": "Mei grins. “The night train leaves at nine. I kept you two seats.”\n\nHina laughs. “You are a true friend.”",
           "dialogue": "",
           "duration": 3,
           "motion": "still"
@@ -861,6 +761,9 @@
         "netId": "net-g2",
         "background": "station",
         "draft": "The night train waits at the mountain station, steam rising under the lamps.\n\nMei meets them on the platform with two tickets.\n\nMei grins. “The night train leaves at nine. I kept you two seats.”\n\nHina laughs. “You are a true friend.”",
+        "dialogue": "Mei: The night train leaves at nine. I kept you two seats.\nHina: You are a true friend.",
+        "action": "",
+        "graphSource": "b2c7c75643d8e5ac",
         "relations": [
           {
             "id": "g2-ht",
@@ -909,7 +812,7 @@
         "version": 2,
         "ignored": []
       },
-      "mangaSource": "{\"draft\":\"The night train waits at the mountain station, steam rising under the lamps.\\n\\nMei meets them on the platform with two tickets.\\n\\nMei grins. “The night train leaves at nine. I kept you two seats.”\\n\\nHina laughs. “You are a true friend.”\",\"action\":\"\",\"dialogue\":\"Mei: The night train leaves at nine. I kept you two seats.\\nHina: You are a true friend.\",\"notes\":\"Establishing shot of the station platform, then two-shot of Mei and Hina.\",\"background\":\"station\",\"cast\":[\"hina\",\"toma\",\"mei\"],\"personas\":[{\"id\":\"hina\",\"name\":\"Hina\",\"role\":\"Courier\",\"description\":\"A young courier with a short bob, a yellow rain cape and a satchel holding a sealed letter.\",\"color\":\"#e0a030\",\"hair\":\"bob\"},{\"id\":\"toma\",\"name\":\"Toma\",\"role\":\"Forest guard\",\"description\":\"A tall forest guard with short spiky hair, a long green coat and a sheathed sword.\",\"color\":\"#2f8f6f\",\"hair\":\"short\"},{\"id\":\"mei\",\"name\":\"Mei\",\"role\":\"Stationmaster's daughter\",\"description\":\"The stationmaster's daughter, long dark hair tied with a red ribbon, a conductor's cap.\",\"color\":\"#c0392b\",\"hair\":\"long\"},{\"id\":\"sora\",\"name\":\"Sora\",\"role\":\"Rival courier\",\"description\":\"A rival courier in a black hooded cloak, long silver hair and a curved blade.\",\"color\":\"#5b4b8a\",\"hair\":\"long\"}],\"relations\":[{\"id\":\"g2-ht\",\"from\":\"hina\",\"to\":\"toma\",\"label\":\"Allies\"},{\"id\":\"g2-hm\",\"from\":\"hina\",\"to\":\"mei\",\"label\":\"Friends\"},{\"id\":\"g2-ts\",\"from\":\"toma\",\"to\":\"sora\",\"label\":\"Rivals\"}]}"
+      "mangaSource": "{\"duration\":2,\"draft\":\"The night train waits at the mountain station, steam rising under the lamps.\\n\\nMei meets them on the platform with two tickets.\\n\\nMei grins. “The night train leaves at nine. I kept you two seats.”\\n\\nHina laughs. “You are a true friend.”\",\"action\":\"\",\"dialogue\":\"Mei: The night train leaves at nine. I kept you two seats.\\nHina: You are a true friend.\",\"notes\":\"Establishing shot of the station platform, then two-shot of Mei and Hina.\",\"background\":\"station\",\"cast\":[\"hina\",\"toma\",\"mei\"],\"personas\":[{\"id\":\"hina\",\"name\":\"Hina\",\"role\":\"Courier\",\"description\":\"A young courier with a short bob, a yellow rain cape and a satchel holding a sealed letter.\",\"color\":\"#e0a030\",\"hair\":\"bob\"},{\"id\":\"toma\",\"name\":\"Toma\",\"role\":\"Forest guard\",\"description\":\"A tall forest guard with short spiky hair, a long green coat and a sheathed sword.\",\"color\":\"#2f8f6f\",\"hair\":\"short\"},{\"id\":\"mei\",\"name\":\"Mei\",\"role\":\"Stationmaster's daughter\",\"description\":\"The stationmaster's daughter, long dark hair tied with a red ribbon, a conductor's cap.\",\"color\":\"#c0392b\",\"hair\":\"long\"},{\"id\":\"sora\",\"name\":\"Sora\",\"role\":\"Rival courier\",\"description\":\"A rival courier in a black hooded cloak, long silver hair and a curved blade.\",\"color\":\"#5b4b8a\",\"hair\":\"long\"}],\"relations\":[{\"id\":\"g2-ht\",\"from\":\"hina\",\"to\":\"toma\",\"label\":\"Allies\"},{\"id\":\"g2-hm\",\"from\":\"hina\",\"to\":\"mei\",\"label\":\"Friends\"},{\"id\":\"g2-ts\",\"from\":\"toma\",\"to\":\"sora\",\"label\":\"Rivals\"}]}"
     },
     {
       "id": "city-teahouse",
@@ -973,14 +876,13 @@
       "panels": [
         {
           "id": "city-teahouse-panel-1",
-          "shot": "wide",
-          "focus": "hina",
+          "shot": "two-shot",
+          "focus": "mei",
           "cast": [
-            "hina",
             "mei",
             "sora"
           ],
-          "caption": "The streets of the city are loud with the festival.",
+          "caption": "The streets of the city are loud with the festival.\n\nInside the teahouse room, Mei hands the sealed letter to Sora.",
           "dialogue": "",
           "duration": 3,
           "motion": "push-in"
@@ -988,37 +890,12 @@
         {
           "id": "city-teahouse-panel-2",
           "shot": "two-shot",
-          "focus": "mei",
-          "cast": [
-            "mei",
-            "sora"
-          ],
-          "caption": "Inside the teahouse room, Mei hands the sealed letter to Sora.",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "city-teahouse-panel-3",
-          "shot": "two-shot",
           "focus": "hina",
           "cast": [
             "hina",
             "mei"
           ],
-          "caption": "Hina gasps at the door. “Mei... why?”",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "city-teahouse-panel-4",
-          "shot": "close",
-          "focus": "mei",
-          "cast": [
-            "mei"
-          ],
-          "caption": "Mei lowers her eyes, crying. “I am sorry. They promised to save my father.”",
+          "caption": "Hina gasps at the door. “Mei... why?”\n\nMei lowers her eyes, crying. “I am sorry. They promised to save my father.”",
           "dialogue": "",
           "duration": 3,
           "motion": "still"
@@ -1031,6 +908,9 @@
         "netId": "net-g3",
         "background": "city",
         "draft": "The streets of the city are loud with the festival.\n\nInside the teahouse room, Mei hands the sealed letter to Sora.\n\nHina gasps at the door. “Mei... why?”\n\nMei lowers her eyes, crying. “I am sorry. They promised to save my father.”",
+        "dialogue": "Hina: Mei... why?\nMei: I am sorry. They promised to save my father.",
+        "action": "",
+        "graphSource": "8ba4191c5561cada",
         "relations": [
           {
             "id": "g3-ht",
@@ -1085,7 +965,7 @@
         "version": 2,
         "ignored": []
       },
-      "mangaSource": "{\"draft\":\"The streets of the city are loud with the festival.\\n\\nInside the teahouse room, Mei hands the sealed letter to Sora.\\n\\nHina gasps at the door. “Mei... why?”\\n\\nMei lowers her eyes, crying. “I am sorry. They promised to save my father.”\",\"action\":\"\",\"dialogue\":\"Hina: Mei... why?\\nMei: I am sorry. They promised to save my father.\",\"notes\":\"Close-up of Hina in shadow, then over-the-shoulder.\",\"background\":\"city\",\"cast\":[\"hina\",\"mei\",\"sora\"],\"personas\":[{\"id\":\"hina\",\"name\":\"Hina\",\"role\":\"Courier\",\"description\":\"A young courier with a short bob, a yellow rain cape and a satchel holding a sealed letter.\",\"color\":\"#e0a030\",\"hair\":\"bob\"},{\"id\":\"toma\",\"name\":\"Toma\",\"role\":\"Forest guard\",\"description\":\"A tall forest guard with short spiky hair, a long green coat and a sheathed sword.\",\"color\":\"#2f8f6f\",\"hair\":\"short\"},{\"id\":\"mei\",\"name\":\"Mei\",\"role\":\"Stationmaster's daughter\",\"description\":\"The stationmaster's daughter, long dark hair tied with a red ribbon, a conductor's cap.\",\"color\":\"#c0392b\",\"hair\":\"long\"},{\"id\":\"sora\",\"name\":\"Sora\",\"role\":\"Rival courier\",\"description\":\"A rival courier in a black hooded cloak, long silver hair and a curved blade.\",\"color\":\"#5b4b8a\",\"hair\":\"long\"}],\"relations\":[{\"id\":\"g3-ht\",\"from\":\"hina\",\"to\":\"toma\",\"label\":\"Allies\"},{\"id\":\"g3-mh\",\"from\":\"mei\",\"to\":\"hina\",\"label\":\"Betrays\"},{\"id\":\"g3-ms\",\"from\":\"mei\",\"to\":\"sora\",\"label\":\"Allies\"},{\"id\":\"g3-ts\",\"from\":\"toma\",\"to\":\"sora\",\"label\":\"Rivals\"}]}"
+      "mangaSource": "{\"duration\":2,\"draft\":\"The streets of the city are loud with the festival.\\n\\nInside the teahouse room, Mei hands the sealed letter to Sora.\\n\\nHina gasps at the door. “Mei... why?”\\n\\nMei lowers her eyes, crying. “I am sorry. They promised to save my father.”\",\"action\":\"\",\"dialogue\":\"Hina: Mei... why?\\nMei: I am sorry. They promised to save my father.\",\"notes\":\"Close-up of Hina in shadow, then over-the-shoulder.\",\"background\":\"city\",\"cast\":[\"hina\",\"mei\",\"sora\"],\"personas\":[{\"id\":\"hina\",\"name\":\"Hina\",\"role\":\"Courier\",\"description\":\"A young courier with a short bob, a yellow rain cape and a satchel holding a sealed letter.\",\"color\":\"#e0a030\",\"hair\":\"bob\"},{\"id\":\"toma\",\"name\":\"Toma\",\"role\":\"Forest guard\",\"description\":\"A tall forest guard with short spiky hair, a long green coat and a sheathed sword.\",\"color\":\"#2f8f6f\",\"hair\":\"short\"},{\"id\":\"mei\",\"name\":\"Mei\",\"role\":\"Stationmaster's daughter\",\"description\":\"The stationmaster's daughter, long dark hair tied with a red ribbon, a conductor's cap.\",\"color\":\"#c0392b\",\"hair\":\"long\"},{\"id\":\"sora\",\"name\":\"Sora\",\"role\":\"Rival courier\",\"description\":\"A rival courier in a black hooded cloak, long silver hair and a curved blade.\",\"color\":\"#5b4b8a\",\"hair\":\"long\"}],\"relations\":[{\"id\":\"g3-ht\",\"from\":\"hina\",\"to\":\"toma\",\"label\":\"Allies\"},{\"id\":\"g3-mh\",\"from\":\"mei\",\"to\":\"hina\",\"label\":\"Betrays\"},{\"id\":\"g3-ms\",\"from\":\"mei\",\"to\":\"sora\",\"label\":\"Allies\"},{\"id\":\"g3-ts\",\"from\":\"toma\",\"to\":\"sora\",\"label\":\"Rivals\"}]}"
     },
     {
       "id": "rooftop-dusk",
@@ -1155,43 +1035,20 @@
             "hina",
             "mei"
           ],
-          "caption": "On the rooftop above the city, Mei returns the sealed letter to Hina.",
+          "caption": "On the rooftop above the city, Mei returns the sealed letter to Hina.\n\nMei bows her head. “I was wrong. Let me make it right.”",
           "dialogue": "",
           "duration": 3,
           "motion": "push-in"
         },
         {
           "id": "rooftop-dusk-panel-2",
-          "shot": "close",
-          "focus": "mei",
-          "cast": [
-            "mei"
-          ],
-          "caption": "Mei bows her head. “I was wrong. Let me make it right.”",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "rooftop-dusk-panel-3",
-          "shot": "close",
+          "shot": "two-shot",
           "focus": "hina",
           "cast": [
-            "hina"
-          ],
-          "caption": "Hina takes her hand. “Together, then.”",
-          "dialogue": "",
-          "duration": 3,
-          "motion": "still"
-        },
-        {
-          "id": "rooftop-dusk-panel-4",
-          "shot": "close",
-          "focus": "toma",
-          "cast": [
+            "hina",
             "toma"
           ],
-          "caption": "Toma watches them from the chimney, smiling for the first time.",
+          "caption": "Hina takes her hand. “Together, then.”\n\nToma watches them from the chimney, smiling for the first time.",
           "dialogue": "",
           "duration": 3,
           "motion": "still"
@@ -1201,6 +1058,9 @@
         "netId": "net-g4",
         "background": "rooftop",
         "draft": "On the rooftop above the city, Mei returns the sealed letter to Hina.\n\nMei bows her head. “I was wrong. Let me make it right.”\n\nHina takes her hand. “Together, then.”\n\nToma watches them from the chimney, smiling for the first time.",
+        "dialogue": "Mei: I was wrong. Let me make it right.\nHina: Together, then.",
+        "action": "",
+        "graphSource": "e17777a361f13c0d",
         "relations": [
           {
             "id": "g4-ht",
@@ -1249,13 +1109,13 @@
         "version": 2,
         "ignored": []
       },
-      "mangaSource": "{\"draft\":\"On the rooftop above the city, Mei returns the sealed letter to Hina.\\n\\nMei bows her head. “I was wrong. Let me make it right.”\\n\\nHina takes her hand. “Together, then.”\\n\\nToma watches them from the chimney, smiling for the first time.\",\"action\":\"\",\"dialogue\":\"Mei: I was wrong. Let me make it right.\\nHina: Together, then.\",\"notes\":\"Over-the-shoulder from behind Hina as Mei apologizes.\",\"background\":\"rooftop\",\"cast\":[\"hina\",\"mei\",\"toma\"],\"personas\":[{\"id\":\"hina\",\"name\":\"Hina\",\"role\":\"Courier\",\"description\":\"A young courier with a short bob, a yellow rain cape and a satchel holding a sealed letter.\",\"color\":\"#e0a030\",\"hair\":\"bob\"},{\"id\":\"toma\",\"name\":\"Toma\",\"role\":\"Forest guard\",\"description\":\"A tall forest guard with short spiky hair, a long green coat and a sheathed sword.\",\"color\":\"#2f8f6f\",\"hair\":\"short\"},{\"id\":\"mei\",\"name\":\"Mei\",\"role\":\"Stationmaster's daughter\",\"description\":\"The stationmaster's daughter, long dark hair tied with a red ribbon, a conductor's cap.\",\"color\":\"#c0392b\",\"hair\":\"long\"},{\"id\":\"sora\",\"name\":\"Sora\",\"role\":\"Rival courier\",\"description\":\"A rival courier in a black hooded cloak, long silver hair and a curved blade.\",\"color\":\"#5b4b8a\",\"hair\":\"long\"}],\"relations\":[{\"id\":\"g4-ht\",\"from\":\"hina\",\"to\":\"toma\",\"label\":\"Allies\"},{\"id\":\"g4-hm\",\"from\":\"hina\",\"to\":\"mei\",\"label\":\"Friends\"},{\"id\":\"g4-ts\",\"from\":\"toma\",\"to\":\"sora\",\"label\":\"Rivals\"}]}"
+      "mangaSource": "{\"duration\":2,\"draft\":\"On the rooftop above the city, Mei returns the sealed letter to Hina.\\n\\nMei bows her head. “I was wrong. Let me make it right.”\\n\\nHina takes her hand. “Together, then.”\\n\\nToma watches them from the chimney, smiling for the first time.\",\"action\":\"\",\"dialogue\":\"Mei: I was wrong. Let me make it right.\\nHina: Together, then.\",\"notes\":\"Over-the-shoulder from behind Hina as Mei apologizes.\",\"background\":\"rooftop\",\"cast\":[\"hina\",\"mei\",\"toma\"],\"personas\":[{\"id\":\"hina\",\"name\":\"Hina\",\"role\":\"Courier\",\"description\":\"A young courier with a short bob, a yellow rain cape and a satchel holding a sealed letter.\",\"color\":\"#e0a030\",\"hair\":\"bob\"},{\"id\":\"toma\",\"name\":\"Toma\",\"role\":\"Forest guard\",\"description\":\"A tall forest guard with short spiky hair, a long green coat and a sheathed sword.\",\"color\":\"#2f8f6f\",\"hair\":\"short\"},{\"id\":\"mei\",\"name\":\"Mei\",\"role\":\"Stationmaster's daughter\",\"description\":\"The stationmaster's daughter, long dark hair tied with a red ribbon, a conductor's cap.\",\"color\":\"#c0392b\",\"hair\":\"long\"},{\"id\":\"sora\",\"name\":\"Sora\",\"role\":\"Rival courier\",\"description\":\"A rival courier in a black hooded cloak, long silver hair and a curved blade.\",\"color\":\"#5b4b8a\",\"hair\":\"long\"}],\"relations\":[{\"id\":\"g4-ht\",\"from\":\"hina\",\"to\":\"toma\",\"label\":\"Allies\"},{\"id\":\"g4-hm\",\"from\":\"hina\",\"to\":\"mei\",\"label\":\"Friends\"},{\"id\":\"g4-ts\",\"from\":\"toma\",\"to\":\"sora\",\"label\":\"Rivals\"}]}"
     }
   ],
   "assets": {
     "asset-station-photo": {
       "name": "station-placeholder.png",
-      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABACAIAAABqVuVZAAAB8klEQVR42u2Uy0qCYRRF94M1aCThUBqJg+gBGjXoEaLMzMrMvGVmampmd7sQERERERE9T4MzP+dMgtgcWMPFgrP5/w8/46JOIpniRj8f36c7OvQD6efja1TSoR9IPx+fJ7s69APp5+NjWNahH0g/H++DPR36gfTz8dav6NAPpJ+P1+OqDv1A+vl46dV06AfSz8dzt65DP5B+Pp46DZNEMuXRKDt4PNo3SSRTHo2yg4d20ySdmU9n5j0mXwd3hwcmEvKYfB1MWi0TCXlMvg6uDw5NJOQx+Tq4bLZNJOQx+To43z8ykZDH5Otg3OiYSMhj8nUwqndNJOQx+ToY1nomEvKYfB30q8cmEvKYfB30Kn0TCXlMvg46ewMTCXlMvg7a5aGJhDwmXwet3RMTCXlMvg6apZGJhDwmXweNnVMTCXlMvg5qxbGJhDwmXweV7TMTCXlMvg7KW+cmEvKYfB2UNi9MJOQx+TooFi5NJOQx+TrY2rgykZDH5OugkL82kZDH5Osgv35jIiGPyddBLjcxkZDH5Osgu3ZrIiGPydfBSvbOREIek6+D5dV7Ewl5TL4ORr1GoBADxUAxUAwUA/3ngZYWFwKFGCgGioFioBjoPw80NzsTKMRAMVAM9LcDTU1NBwrxBcUvFgPFGxRvUPxiMRAtv6lS7dtEq6gMAAAAAElFTkSuQmCC"
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABACAIAAABqVuVZAAAB7UlEQVR42u2UuUqDYRBF74NZWIlYipVYiA9gZeEjiGvUGLObzWzGJMY9RhEREREREZ/HwPQz0whyGTjl4cBc/v/DzyClMzUzy41+Pr7PDnXoB9LPx1c/rUM/kH4+PnsZHfqB9PPx0c3q0A+kn4/305wO/UD6+Xjr5HXoB9LPx+tJQYd+IP18vLSLOvQD6efjuXWkQz+Qfj6emiWTccWjUXbw2CibjEMejbKDh3rFZH5haYzH5OtgdFw1kZDH5OtgWKuZSMhj8nVwUz02kZDH5OvgqlI3kZDH5OvgotwwkZDH5OtgUGqaSMhj8nXQP2qZSMhj8nXQLbZNJOQx+TroFE5MJOQx+Tpo5zsmEvKYfB00c6cmEvKYfB3Us10TCXlMvg5qmZ6JhDwmXweVdN9EQh6Tr4PS4ZmJhDwmXwfF1MBEQh6Tr4P8wbmJhDwmXwfZ5IWJhDwmXwfp/UsTCXlMvg5Se1cmEvKYfB0kd69NJOQx+TrYS9yYSMhj8nWQ2Lk1kZDH5Otge3toIiGPydfB5tadiYQ8Jl8H65sjEwl5TL4O1jbuTSTkMfk66LdLgUIMFAPFQDFQDPSfB1pdWQ4UYqAYKAaKgWKg/zzQ4tx0oBADxUAx0N8ONDExGSjEFxS/WAwUb1C8QfGLxUC0/AKpUu3bQdNrGgAAAABJRU5ErkJggg=="
     }
   },
   "suggestions": [],

@@ -45,6 +45,18 @@ export const ICONS = {
   more: "M5 12h.01M12 12h.01M19 12h.01",
 };
 
+const focusable = "button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),summary,[tabindex='0']";
+// A reader creates its own stacking context. Keep its menus/dialogs inside it,
+// above the book, so they remain visible and own keyboard focus.
+const overlayHost = () => document.body.querySelector(".w-reader") || document.body;
+const restoreOverlayFocus = (previous, host) => {
+  const target = previous?.isConnected && !previous.disabled ? previous : host !== document.body ? host.querySelector(".w-book") : null;
+  target?.focus({ preventScroll: true });
+};
+const focusOverlay = (box) => {
+  if (!box.isConnected || box.contains(document.activeElement)) return;
+  (box.querySelector(focusable) || box).focus({ preventScroll: true });
+};
 let openPop = null;
 export function positionPopover(pop, x, y) {
   const r = pop.getBoundingClientRect();
@@ -54,12 +66,14 @@ export function positionPopover(pop, x, y) {
 }
 export function popover(x, y, content, { className = "", onClose, trigger } = {}) {
   closePopover();
-  const pop = el("div", { class: "w-popover " + className, role: "dialog" }, content);
-  document.body.appendChild(pop);
+  const host = overlayHost(), previousFocus = document.activeElement;
+  const pop = el("div", { class: "w-popover " + className, role: "dialog", tabindex: -1 }, content);
+  host.appendChild(pop);
+  queueMicrotask(() => focusOverlay(pop));
   positionPopover(pop, x, y);
   const outside = (e) => { if (!pop.contains(e.target) && !trigger?.contains(e.target)) closePopover(); };
-  const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); closePopover(); } };
-  const pending = openPop = { pop, onClose, outside, key };
+  const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePopover(); } };
+  const pending = openPop = { pop, onClose, outside, key, host, previousFocus };
   setTimeout(() => {
     if (openPop !== pending) return;
     document.addEventListener("pointerdown", outside, true);
@@ -69,26 +83,38 @@ export function popover(x, y, content, { className = "", onClose, trigger } = {}
 }
 export function closePopover() {
   if (!openPop) return;
-  const { pop, onClose, outside, key } = openPop;
+  const { pop, onClose, outside, key, host, previousFocus } = openPop;
+  const restore = pop.contains(document.activeElement) || document.activeElement === document.body;
   openPop = null;
   document.removeEventListener("pointerdown", outside, true);
   document.removeEventListener("keydown", key, true);
   pop.remove();
+  if (restore) restoreOverlayFocus(previousFocus, host);
   onClose?.();
 }
 
 // canClose: while it returns false, Escape and a tap outside do not close (a run in progress).
 export function modal(content, { className = "", onClose, label = "Dialog", canClose = () => true } = {}) {
-  const box = el("div", { class: "w-modal " + className, role: "dialog", "aria-modal": "true", "aria-label": label }, content);
+  const host = overlayHost(), previousFocus = document.activeElement;
+  const box = el("div", { class: "w-modal " + className, role: "dialog", "aria-modal": "true", "aria-label": label, tabindex: -1 }, content);
   const backdrop = el("div", { class: "w-modal-backdrop" }, box);
-  document.body.appendChild(backdrop);
-  const close = () => { backdrop.remove(); document.removeEventListener("keydown", onKey, true); onClose?.(); };
+  host.appendChild(backdrop);
+  queueMicrotask(() => focusOverlay(box));
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    backdrop.remove(); document.removeEventListener("keydown", onKey, true);
+    restoreOverlayFocus(previousFocus, host);
+    onClose?.();
+  };
   const onKey = (e) => {
     if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); if (canClose()) close(); }
     if (e.key === "Tab") {
-      const f = [...box.querySelectorAll("button:not([disabled]),input,textarea,select,summary,[tabindex='0']")];
-      if (!f.length) return;
-      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
+      const f = [...box.querySelectorAll(focusable)];
+      if (!f.length) { e.preventDefault(); box.focus(); return; }
+      if (!box.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? f.at(-1) : f[0]).focus(); }
+      else if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
       else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
     }
   };

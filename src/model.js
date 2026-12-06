@@ -1,10 +1,14 @@
 import { scopeSchema, matchesSchema } from "./story-schema.js";
 import { MAX_SKETCH_LABELS, MAX_SKETCH_LABEL, MAX_SKETCH_PROMPT } from "./writing/sketch-labels.js";
+import { normalizeSyncTimeline } from "./writing/sync-timeline.js";
+import { panelGroups } from "./writing/panel-count.js";
 // Version-two story model. All views refer to the same personas and time-anchored nets.
 /** Faces a persona can be given on the stage (scene.expressions); the manga art draws each. */
 export const EXPRESSIONS = ["neutral", "smile", "grin", "determined", "sad", "shock", "angry", "menace"];
 /** Kinds of sticky card on a stager board (note.kind; a note without one is a plain "note"). */
 export const NOTE_KINDS = ["note", "prop", "place", "outfit", "sfx", "mood", "quote", "link"];
+export const MAX_DELETED_PANELS = 2000;
+export const MAX_MANGA_ART_PER_SCENE = 400;
 /** A link card's address: http(s) only, at most 2000 characters. */
 export const okUrl = (v) => typeof v === "string" && v.length <= 2000 && /^https?:\/\/[^\s]+$/i.test(v);
 const LIBRARY_MAX = 200;
@@ -561,12 +565,8 @@ export function buildPanels(project, scene) {
     (scene.sync?.ready || scene.sync?.draft?.trim()
       ? ""
       : [scene.action, scene.dialogue].filter(Boolean).join("\n\n"));
-  if (!content) return [];
   const paragraphs = content.split(/\n\s*\n/).filter((s) => s.trim());
-  const chunks = [];
-  const size = Math.max(1, Math.ceil(paragraphs.length / 30));
-  for (let i = 0; i < paragraphs.length; i += size)
-    chunks.push(paragraphs.slice(i, i + size).join("\n\n"));
+  const chunks = panelGroups(paragraphs, scene).map(group => group.join("\n\n"));
   return chunks.map((chunk, i) => {
     const named = available.filter((p) => mentions(chunk, p.name));
     const cast = named.length ? named : sceneCast(project, scene);
@@ -671,6 +671,12 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
     artworkSize += asset.data.length;
   }
   check(artworkSize <= 30_000_000, "artwork exceeds the 30 MB project limit");
+  // The generated cover is project artwork, independent of scene panel counts.
+  // Invalid optional cover data must not prevent older projects from opening.
+  if (p.mangaCover !== undefined && p.mangaCover !== null &&
+      (typeof p.mangaCover !== "string" || !Object.hasOwn(p.assets, p.mangaCover))) delete p.mangaCover;
+  if (p.mangaCoverSource !== undefined && (!p.mangaCover ||
+      typeof p.mangaCoverSource !== "string" || !/^art-v[12]-[a-f0-9]{16}:[a-f0-9]{16}$/.test(p.mangaCoverSource))) delete p.mangaCoverSource;
   if (p.readingOrder !== undefined)
     check(
       array(p.readingOrder, 200) &&
@@ -795,7 +801,7 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
               (point) =>
                 Array.isArray(point) &&
                 point.length === 2 &&
-                point.every((v) => number(v, 0, 100)),
+                point.every((v) => number(v, -100000, 100000)),
             ),
         ),
       "invalid sketch",
@@ -826,6 +832,10 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
       check(
         record(s.sync) &&
           text(s.sync.draft) &&
+          (s.sync.dialogue === undefined || text(s.sync.dialogue)) &&
+          (s.sync.action === undefined || text(s.sync.action)) &&
+          (s.sync.graphSource === undefined ||
+            (typeof s.sync.graphSource === "string" && /^[a-f0-9]{16}$/.test(s.sync.graphSource))) &&
           text(s.sync.netId, 80) &&
           typeof s.sync.ready === "boolean" &&
           (s.sync.version === undefined || s.sync.version === 2) &&
@@ -863,9 +873,23 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
       const pos = (v) => Array.isArray(v) && v.length === 2 && v.every((n) => number(n, 0, 95));
       const okId = (v) => typeof v === "string" && /^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(v);
       const link = (l) => l === null || l === undefined || (record(l) && ["persona", "card", "note"].includes(l.kind) && text(l.id, 80));
+      // Persist a fixed coordinate reference so extending the canvas never
+      // stretches existing content. Optional sizes are sanitized separately.
+      if (record(b)) {
+        if (b.space !== undefined && !(record(b.space) && number(b.space.width, 64, 20000) && number(b.space.height, 64, 20000))) delete b.space;
+        if (b.stage !== undefined && !(record(b.stage) && number(b.stage.x, -1000000, 1000000) && number(b.stage.y, -1000000, 1000000) && number(b.stage.width, 200, 10000) && number(b.stage.height, 200, 10000))) delete b.stage;
+        for (const [items, minHeight] of [[b.notes, 100], [b.images, 140]])
+          if (Array.isArray(items)) for (const item of items) if (record(item)) {
+            if (item.width !== undefined && !number(item.width, 160, 4000)) delete item.width;
+            if (item.height !== undefined && !number(item.height, minHeight, 4000)) delete item.height;
+          }
+      }
       // an image's pin (optional) is dropped on its own when malformed
       if (record(b) && Array.isArray(b.images))
-        for (const i of b.images) if (record(i) && i.link !== undefined && i.link !== null && !link(i.link)) delete i.link;
+        for (const i of b.images) if (record(i)) {
+          if (i.link !== undefined && i.link !== null && !link(i.link)) delete i.link;
+          if (i.referenceOnly !== undefined && i.referenceOnly !== true) delete i.referenceOnly;
+        }
       // a sticky card's kind, link address and library mark (all optional) are dropped on their own when malformed
       if (record(b) && Array.isArray(b.notes))
         for (const n of b.notes) {
@@ -878,9 +902,9 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
         record(b) &&
         (b.pos === undefined || (record(b.pos) && Object.entries(b.pos).every(([k, v]) => ["cast", "stage", "background", "action", "dialogue", "notes"].includes(k) && pos(v)))) &&
         array(b.notes ?? [], 60) &&
-        (b.notes ?? []).every((n) => record(n) && okId(n.id) && text(n.text, 2000) && number(n.x, 0, 95) && number(n.y, 0, 95) && ["yellow", "pink", "blue", "green"].includes(n.color) && link(n.link)) &&
+        (b.notes ?? []).every((n) => record(n) && okId(n.id) && text(n.text, 2000) && number(n.x, -100000, 100000) && number(n.y, -100000, 100000) && ["yellow", "pink", "blue", "green"].includes(n.color) && link(n.link)) &&
         array(b.images ?? [], 20) &&
-        (b.images ?? []).every((i) => record(i) && okId(i.id) && typeof i.asset === "string" && Object.hasOwn(p.assets, i.asset) && text(i.caption ?? "", 300) && number(i.x, 0, 95) && number(i.y, 0, 95));
+        (b.images ?? []).every((i) => record(i) && okId(i.id) && typeof i.asset === "string" && Object.hasOwn(p.assets, i.asset) && text(i.caption ?? "", 300) && number(i.x, -100000, 100000) && number(i.y, -100000, 100000));
       if (!ok) delete s.board;
     }
     // The scene's background photo: the id of one of its board images, chosen with
@@ -890,17 +914,58 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
       delete s.backgroundImage;
     // Stager choices (all optional; a malformed value is dropped, the project still opens).
     if (s.settingLocked !== undefined && typeof s.settingLocked !== "boolean") delete s.settingLocked;
+    // Earlier local projects stored their setting as an asset rather than a board image.
+    if (s.settingImage !== undefined && (typeof s.settingImage !== "string" || !Object.hasOwn(p.assets, s.settingImage))) delete s.settingImage;
+    if (s.settingDescription !== undefined && !text(s.settingDescription, 2000)) delete s.settingDescription;
     if (s.expressions !== undefined) {
       if (!record(s.expressions)) delete s.expressions;
       else for (const [k, v] of Object.entries(s.expressions)) if (!people.has(k) || !EXPRESSIONS.includes(v)) delete s.expressions[k];
     }
-    // AI artwork drawn for panels in the Writing view: panel key → asset. Bad entries are dropped.
+    if (s.deletedPanelKeys !== undefined) {
+      if (!array(s.deletedPanelKeys, MAX_DELETED_PANELS)) delete s.deletedPanelKeys;
+      else s.deletedPanelKeys = [...new Set(s.deletedPanelKeys.filter(k => typeof k === "string" && /^[a-z0-9]{1,16}$/.test(k)))];
+    }
+    // Discard positions from the reverted free-drag lettering experiment.
+    delete s.mangaLettering;
+    // Bounded character-side corrections for generated pictures; no free offsets.
+    if (s.mangaBubbleSides !== undefined) {
+      if (!record(s.mangaBubbleSides) || Object.keys(s.mangaBubbleSides).length > MAX_MANGA_ART_PER_SCENE) delete s.mangaBubbleSides;
+      else {
+        for (const [key, sides] of Object.entries(s.mangaBubbleSides)) {
+          if (!/^[a-z0-9]{1,16}$/.test(key) || !record(sides) || Object.keys(sides).length > 60) { delete s.mangaBubbleSides[key]; continue; }
+          for (const [id, side] of Object.entries(sides))
+            if (!people.has(id) || !["left", "center", "right"].includes(side)) delete sides[id];
+          if (!Object.keys(sides).length) delete s.mangaBubbleSides[key];
+        }
+        if (!Object.keys(s.mangaBubbleSides).length) delete s.mangaBubbleSides;
+      }
+    }
+    // Thought images are display assignments, independent of generated panel
+    // art. Keep only bounded references to known characters and raster assets.
+    if (s.mangaThoughtImages !== undefined) {
+      if (!record(s.mangaThoughtImages) || Object.keys(s.mangaThoughtImages).length > MAX_MANGA_ART_PER_SCENE) delete s.mangaThoughtImages;
+      else {
+        for (const [key, images] of Object.entries(s.mangaThoughtImages)) {
+          if (!/^[a-z0-9]{1,16}$/.test(key) || !record(images) || Object.keys(images).length > 60) { delete s.mangaThoughtImages[key]; continue; }
+          for (const [id, asset] of Object.entries(images))
+            if (!people.has(id) || typeof asset !== "string" || !Object.hasOwn(p.assets, asset)) delete images[id];
+          if (!Object.keys(images).length) delete s.mangaThoughtImages[key];
+        }
+        if (!Object.keys(s.mangaThoughtImages).length) delete s.mangaThoughtImages;
+      }
+    }
+    // null preserves an explicit choice to use the built-in drawing.
     if (s.mangaArt !== undefined) {
       if (!record(s.mangaArt)) delete s.mangaArt;
       else
         for (const [k, v] of Object.entries(s.mangaArt))
-          if (!/^[a-z0-9]{1,16}$/.test(k) || typeof v !== "string" || !Object.hasOwn(p.assets || {}, v)) delete s.mangaArt[k];
-      if (s.mangaArt && Object.keys(s.mangaArt).length > 400) delete s.mangaArt;
+          if (!/^[a-z0-9]{1,16}$/.test(k) || (v !== null && (typeof v !== "string" || !Object.hasOwn(p.assets || {}, v)))) delete s.mangaArt[k];
+      if (s.mangaArt && Object.keys(s.mangaArt).length > MAX_MANGA_ART_PER_SCENE) delete s.mangaArt;
+    }
+    if (s.mangaArtSources !== undefined) {
+      if (!record(s.mangaArtSources) || Object.keys(s.mangaArtSources).length > MAX_MANGA_ART_PER_SCENE) delete s.mangaArtSources;
+      else for (const [key, value] of Object.entries(s.mangaArtSources))
+        if (!s.mangaArt?.[key] || typeof value !== "string" || !/^art-v[12]-[a-f0-9]{16}:[a-f0-9]{16}$/.test(value)) delete s.mangaArtSources[key];
     }
     if (s.storyScope !== undefined) {
       const { questions, source, ...scope } = s.storyScope || {};
@@ -912,7 +977,7 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
         "invalid scene scope",
       );
     }
-    check(array(s.panels, 30), "too many panels");
+    check(array(s.panels, 100), "too many panels");
     ids(s.panels, "panels");
     for (const panel of s.panels)
       check(
@@ -1009,6 +1074,7 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
       b.relations.every((r) => record(r) && text(r.from, 80) && text(r.to, 80) && text(r.label, 120) && (r.id === undefined || text(r.id, 80)));
     return (
       record(w) &&
+      (w.syncDirection === undefined || ["graph", "writing"].includes(w.syncDirection)) &&
       (w.linkedText === undefined || (array(w.linkedText, 500) && w.linkedText.every(link =>
         record(link) && scenes.has(link.sceneId) && nets.has(link.netId) && text(link.text, 4000) &&
         ["from", "to", "personaId", "label"].every(k => link[k] === undefined || link[k] === null || text(link[k], 120))))) &&
@@ -1037,8 +1103,13 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
           w.proposal.items.every(item)))
     );
   };
+  const syncTimeline = normalizeSyncTimeline(p.writing?.syncTimeline);
+  const syncDirection = ["graph", "writing"].includes(p.writing?.syncDirection) ? p.writing.syncDirection : null;
   if (p.writing !== undefined && (!restoreSuggestions || !writingOk(p.writing)))
     p.writing = { suggestions: [], proposal: null };
+  if (syncTimeline) p.writing.syncTimeline = syncTimeline;
+  else if (record(p.writing)) delete p.writing.syncTimeline;
+  if (syncDirection) p.writing.syncDirection = syncDirection;
   // The stager's library of saved cards (optional): malformed items are dropped.
   if (p.library !== undefined) {
     if (!Array.isArray(p.library)) delete p.library;

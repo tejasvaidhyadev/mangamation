@@ -1,0 +1,52 @@
+THE EMPTY ENVELOPE
+A quiet mystery for a short Mangamation walkthrough
+
+Import the-empty-envelope.mangamation.json through Projects -> Import project.
+This portable project contains original fictional characters and no photographs,
+generated artwork, keys or external media. It can be opened without a connection.
+
+CHARACTERS
+Edda, 34: a practical postal worker with a dark bob, raincoat and mail satchel.
+Noel, 46: a quiet station caretaker in a work jacket with a ring of brass keys.
+
+STORY
+Edda arrives at a closed station with an envelope addressed to her, but no letter
+inside. A stranger, Noel, tells her to hold it to the platform lamp. She decides
+to trust him. Light reveals a small key hidden inside the envelope's double
+lining. Upstairs, the key opens a secret rooftop garden. Noel planted it after
+the station closed and needs help keeping it alive. The empty envelope was an
+invitation. Edda takes a watering can: "Then consider this my reply."
+
+SCENES AND GRAPH
+Time 0-2: An envelope with no letter. G1: Edda and Noel are Strangers.
+Time 2-4: The hidden lining. G2: Edda Trusts Noel.
+Time 4-6: The letter was an invitation. G3: Edda and Noel are Allies;
+the graph snapshot is titled "The secret is revealed".
+
+Each scene lasts two timeline units and has exactly two manga panels. The
+renderer currently produces two story pages plus the separate cover: three book
+pages in all. Build manga -> All includes seven images: six panels and one cover.
+The two adults stay visible throughout; there is no extra or unnamed cast.
+
+SUGGESTED WALKTHROUGH
+1. Import the project and show its title, two character cards and three scenes.
+2. Open the first scene in Stager. Show the selected people, scene writing,
+   dialogue, visual note and setting description; the graph reads Strangers.
+3. Select the second scene and show G2 at time 2: Trusts. Select the third scene
+   and show G3 at time 4: Allies. Read the rooftop reveal.
+4. Demonstrate one small visual-note edit in Stager, inspect the resulting panel
+   plan, then Undo so the prepared story and page count remain unchanged.
+5. For an immediate local preview, choose Drawings. For actual generated manga,
+   use Build manga only after connecting and choosing the desired paid scope;
+   What was sent previews the complete request without sending it.
+6. Show the cover and both story pages in Book mode, left to right. Open full
+   screen, turn through the entire book, then return to the editor.
+7. Export the project to demonstrate that the story, graph and scene settings
+   travel together. Generated artwork, if later created, travels with it too.
+
+VERIFIED
+Validated through the same model validator used for project import. Scene
+boundaries match graph times 0, 2 and 4. Duration and render counts agree (2+2+2).
+All six panels appear once in reading order; every rendered SVG parses as XML
+without nonfinite geometry. The saved draft reports Up to date.
+No image-generation request was made to prepare or verify this example.
