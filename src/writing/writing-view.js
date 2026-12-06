@@ -60,8 +60,17 @@ export function mountWriting(root, api) {
       const next = { ArrowLeft: (index + n - 1) % n, ArrowRight: (index + 1) % n, Home: 0, End: n - 1 }[e.key];
       if (next === undefined) return;
       e.preventDefault();
-      pick(views[next][0]);
-      tabs.querySelector(`[data-view="${views[next][0]}"]`)?.focus();
+      const view = views[next][0];
+      pick(view);
+      // The graph and the Stager each carry their own copy of these tabs, and the
+      // view may swap after a transition: keep focus on the copy that is showing.
+      const focusVisible = () => {
+        const target = [...root.querySelectorAll(`.${extraClass} [data-view="${view}"]`)].find((b) => b.getClientRects().length);
+        if (target && document.activeElement !== target) target.focus();
+      };
+      focusVisible();
+      requestAnimationFrame(focusVisible);
+      setTimeout(focusVisible, 260);
     });
     select(active);
     return { tabs, select };
@@ -170,7 +179,10 @@ export function mountWriting(root, api) {
       else act.visitWorkspace(view);
     } }, label));
   }
-  root.replaceChildren(syncBar, paneNav, main, timelineDock, netView.datalist);
+  // Sync sits in the header row, beside the story title, to give the panes more height.
+  const headerSlot = root.parentElement?.querySelector(".w-header-slot");
+  if (headerSlot) headerSlot.replaceChildren(syncBar);
+  root.replaceChildren(...(headerSlot ? [] : [syncBar]), paneNav, main, timelineDock, netView.datalist);
   // point at a character, relationship, scene or paragraph: the other panes show the same thing
   const linker = createLinker(w, root);
   showPane("writing");
@@ -388,6 +400,7 @@ export function mountWriting(root, api) {
     if (st.focus && !staging) st.focus = false;
     main.classList.toggle("w-focus", !!st.focus);
     root.classList.toggle("w-focusing", !!st.focus);
+    syncBar.classList.toggle("w-off", !!st.focus);
     root.classList.toggle("w-staging", staging);
     applyLayout();
     netView.el.hidden = staging;
@@ -1146,7 +1159,7 @@ export function mountWriting(root, api) {
     mangaOptions: () => ({ rtl: false, art: st.showArt ?? true }),
     flushEdits,
     focusScene: (id) => w.selectScene(id),
-    destroy() { destroyed = true; st.syncAbort?.abort(); linker.destroy(); narrow.removeEventListener("change", onNarrow); clearTimeout(planTimer); clearTimeout(pressTimer); document.removeEventListener("pointerdown", onOutside, true); unsubscribeAI(); syncDialog?.close(); helpDialog?.close(); document.removeEventListener("keydown", onKey); document.removeEventListener("keydown", onFocusEsc, true); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },
+    destroy() { destroyed = true; syncBar.remove(); st.syncAbort?.abort(); linker.destroy(); narrow.removeEventListener("change", onNarrow); clearTimeout(planTimer); clearTimeout(pressTimer); document.removeEventListener("pointerdown", onOutside, true); unsubscribeAI(); syncDialog?.close(); helpDialog?.close(); document.removeEventListener("keydown", onKey); document.removeEventListener("keydown", onFocusEsc, true); netView.destroy(); board.destroy(); timeline.destroy(); draft.destroy(); art.destroy(); closePopover(); },
   };
   function pruneQuietly() {
     const p = api.project;

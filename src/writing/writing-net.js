@@ -33,15 +33,16 @@ export function createNetView(w) {
   const discardBtn = el("button", { class: "w-btn", type: "button", onclick: () => act.discardProposal() }, "Discard");
   const propBox = el("div", { class: "w-prop-actions" }, propCaption, el("div", { class: "w-prop-buttons" }, confirmBtn, discardBtn));
   const root = el("section", { class: "w-net", "aria-label": "Relation net" },
-    el("div", { class: "w-pane-head" },
+    el("div", { class: "w-pane-head w-net-head" },
       w.leftTabs("net").tabs,
+      toolbar,
       badge),
-    el("div", { class: "w-net-body" }, toolbar, canvasWrap),
+    el("div", { class: "w-net-body" }, canvasWrap),
     propBox,
   );
 
   for (const [id, label, d, key] of TOOLS)
-    toolbar.appendChild(el("button", { type: "button", class: "w-tool", "data-tool": id, title: `${label} (${key})`, "aria-label": `${label} (${key})`, "aria-pressed": "false", onclick: () => setTool(id) }, icon(d, 20), el("span", {}, label)));
+    toolbar.appendChild(el("button", { type: "button", class: "w-tool", "data-tool": id, title: `${label} (${key})`, "aria-label": `${label} (${key})`, "aria-pressed": "false", onclick: () => setTool(id) }, icon(d, 18), el("span", { class: "w-tool-label" }, label)));
   function setTool(t) { st.tool = t; st.connectFrom = null; render(); }
   w.setTool = setTool;
 

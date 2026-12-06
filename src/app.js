@@ -161,7 +161,10 @@ function render() {
       writingApi,
     );
   } else {
-    morphdom(app.querySelector("header"), header);
+    morphdom(app.querySelector("header"), header, {
+      // the Sync bar lives in this slot; it belongs to the writing view, not the header
+      onBeforeElUpdated: (from) => !from.classList?.contains("w-header-slot"),
+    });
     writingView.update();
   }
   updateSaveState();

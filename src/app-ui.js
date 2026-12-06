@@ -40,6 +40,7 @@ export function renderHeader(p, u) {
     <a class="brand" href="" aria-label="Mangamation home">${icon("graph")}</a>
     <span class="w-brand-name">Mangamation</span>
     <div class="project-name">${button("project", esc(p.title), "", "project-button", 'title="Story title, chapter and examples"')}</div>
+    <div class="w-header-slot"></div>
     <span class="save-state ${u.saveError ? "error" : ""}" role="status">${u.saveError ? "Save failed" : u.saving ? "Saving…" : "Saved locally"}</span>
     <div class="top-actions">
       <div class="w-action-group w-history" role="group" aria-label="Edit history">${button("undo", "", "undo", "icon-button", (!u.canUndo ? "disabled " : "") + 'aria-label="Undo" title="Undo (⌘/Ctrl Z)"')}${button("redo", "", "redo", "icon-button", 'aria-label="Redo" title="Redo (⌘/Ctrl Shift Z)" ' + (!u.canRedo ? "disabled" : ""))}</div>

@@ -3498,3 +3498,112 @@ body.w-resizing-y * {
   .w-tool { min-height: 44px; }
   .w-stager-step { width: 32px; height: 32px; }
 }
+
+/* ------------------------------------------------------------ compact chrome (2026-12-06)
+   Sync joins the header row, and the graph tools share the tab row, so the
+   panes start about 115 px higher. Tool labels stay on wide panes (names are
+   recognised faster than icons) and fold into tooltips when the pane is narrow. */
+.w-header-slot { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
+header.w-topbar.w-compact-header .project-name { flex: 0 1 auto; }
+.w-header-slot { flex: 1 1 0; }
+.w-header-slot .w-workspace-bar {
+  flex: 1; min-width: 0; padding: 0 0 0 10px; border: 0; background: none;
+  border-left: 1px solid var(--w-soft-line);
+}
+.w-header-slot .w-workspace-bar.w-off { visibility: hidden; }
+.w-header-slot .w-sync-btn { min-height: 30px; padding: 3px 10px; }
+.w-header-slot .w-workspace-options { margin-left: auto; }
+.w-tabs { margin: 6px 10px 4px; }
+.w-tab { min-height: 28px; padding: 3px 11px; }
+.w-pane-head { padding: 6px 10px 4px; }
+.w-left-tabs { margin: 0; }
+.w-net { container-type: inline-size; }
+.w-net-head { flex-wrap: nowrap; gap: 8px; border-bottom: 1px solid var(--w-soft-line); padding-bottom: 6px; }
+.w-net-head .w-toolbar { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; gap: 2px; }
+.w-net-head .w-tool {
+  flex: none; flex-direction: row; gap: 5px; min-height: 30px; min-width: 32px;
+  padding: 3px 8px; font-size: 12px;
+}
+.w-net-head .w-tool[data-tool="add"] { margin-left: 0; }
+.w-net-head .w-net-badge { margin-left: 0; flex: 0 1 auto; white-space: nowrap; text-overflow: ellipsis; }
+.w-net-body { padding-top: 4px; }
+@container (max-width: 700px) {
+  .w-net-head .w-tool-label { display: none; }
+  .w-net-head .w-tool { padding: 3px 6px; }
+}
+@container (max-width: 420px) {
+  .w-net-head { flex-wrap: wrap; }
+}
+@media (max-width: 700px) {
+  .w-header-slot { order: 2; flex-basis: 100%; }
+  .w-header-slot .w-workspace-bar { padding: 0; border: 0; }
+}
+
+/* ------------------------------------------------------------ folder tabs (2026-12-06)
+   The view tabs sit on the pane's top edge; the active tab joins the pane, so
+   the tab and the box it controls read as one object. Wide layouts only: the
+   phone layout switches panes from its own bar. */
+@media (min-width: 701px) {
+  .w-main { padding-top: 34px; }
+  .w-left, .w-right {
+    position: relative;
+    overflow: visible;
+    min-height: 0;
+    min-width: 0;
+    clip-path: inset(-34px -2px 0 -2px);
+  }
+  .w-left .w-net, .w-left .w-stager, .w-left .w-pane-head, .w-left .w-stager-head,
+  .w-right .w-doc, .w-right .w-doc-header { position: static; }
+  .w-left-tabs, .w-workspace-tabs {
+    position: absolute;
+    left: 10px;
+    bottom: calc(100% - 1px);
+    z-index: 3;
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .w-left-tabs .w-tab, .w-workspace-tabs .w-tab {
+    min-height: 26px;
+    padding: 3px 14px;
+    border: 1px solid var(--w-soft-line);
+    border-bottom: 0;
+    border-radius: 6px 6px 0 0;
+    background: #eceeee;
+    color: var(--w-muted);
+  }
+  .w-left-tabs .w-tab:hover, .w-workspace-tabs .w-tab:hover { background: #f6f7f7; color: var(--w-ink); }
+  .w-left-tabs .w-tab.active, .w-workspace-tabs .w-tab.active {
+    min-height: 30px;
+    padding-bottom: 5px;
+    border-color: var(--w-line) !important;
+    background: var(--w-paper);
+    color: var(--w-ink);
+    box-shadow: inset 0 3px 0 var(--w-accent-mid);
+  }
+  /* the Stager's paper colour carries into its tab */
+  .w-left:has(.w-stager:not([hidden])) .w-left-tabs .w-tab.active { background: var(--stage-paper, #fcf9f1); }
+  .w-net-head { padding-top: 5px; padding-bottom: 5px; }
+}
+@media (min-width: 701px) {
+  /* the draft header held only the tabs and Focus: both now ride the tab row */
+  .w-right .w-doc-header { height: 0; padding: 0; overflow: visible; }
+  .w-right .w-doc-focus { position: absolute; right: 8px; bottom: calc(100% + 3px); z-index: 3; min-height: 24px; padding: 2px 10px; }
+}
+
+/* touch screens keep the larger targets inside the compact header and folder tabs */
+@media (pointer: coarse) {
+  .w-net-head .w-tool { min-height: 44px; }
+  .w-header-slot .w-sync-btn { min-height: 36px; }
+}
+@media (pointer: coarse) and (min-width: 701px) {
+  .w-main { padding-top: 42px; }
+  .w-left, .w-right { clip-path: inset(-42px -2px 0 -2px); }
+  .w-left-tabs .w-tab, .w-workspace-tabs .w-tab { min-height: 34px; }
+  .w-left-tabs .w-tab.active, .w-workspace-tabs .w-tab.active { min-height: 38px; }
+}
