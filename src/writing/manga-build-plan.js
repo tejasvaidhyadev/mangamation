@@ -16,7 +16,7 @@ function projectedBuild(project, items, { targets, scope = "missing" } = {}, ins
   const known = new Set(items.map(targetKey));
   if (targets?.some(target => !known.has(targetKey(target))))
     throw new ArtworkJobError("A selected panel changed. Open Build manga again to use its current version.");
-  const selected = new Set((targets || items.filter(item => !artworkIsCurrent(project, items, item))).map(targetKey));
+  const selected = new Set((targets || items.filter(item => item.needsFit || !artworkIsCurrent(project, items, item))).map(targetKey));
   const sceneIds = new Set((targets || []).map(item => item.sceneId));
   const allowed = item => scope === "panel" || scope === "cover" ? selected.has(targetKey(item)) :
     scope === "scene" ? !isCoverTarget(item) && sceneIds.has(item.sceneId) : true;
@@ -26,6 +26,9 @@ function projectedBuild(project, items, { targets, scope = "missing" } = {}, ins
   for (const item of items) {
     if (!allowed(item) || (!selected.has(targetKey(item)) && artworkIsCurrent(projected, items, item))) continue;
     queue.push(inspect ? { item, job: captureArtworkJob(projected, items, item) } : artworkTarget(item));
+    // Fitting keeps the original drawing as the identity reference. It cannot
+    // invalidate later faces or the cover like a genuinely new drawing does.
+    if (scope === "missing" && item.needsFit && artworkIsCurrent(projected, items, item)) continue;
     // Later referenceFor calls see a different image without copying real media.
     let assetId = `pending-build-${queue.length}`;
     while (projected.assets[assetId]) assetId += "-next";

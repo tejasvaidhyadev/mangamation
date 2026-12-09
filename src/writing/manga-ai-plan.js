@@ -1,12 +1,15 @@
 // Generation scopes and exact image requests, shared by Build and its inspector.
 // Generated mode shows an unfinished placeholder where art is missing; saved
 // artwork remains available and provenance marks outdated images for rebuilding.
-// Scene panels and the separate book cover share the four-reference limit.
+// Panels and the cover share four author references; panels add a staging guide.
 
-import { characterReferenceFor } from "./manga-render.js";
+import { MAX_AUTHOR_REFERENCES, MAX_STAGING_GUIDES, MAX_REQUEST_IMAGES } from "../ai/image-limits.js";
+import { consolidatedCharacterReferences } from "./manga-reference-consolidation.js";
 import { sceneBoardText, sceneSettingText } from "./scene-board-context.js";
 import { sketchLabels } from "./sketch-labels.js";
-import { resolveSceneReferences } from "./scene-references.js";
+import { resolveSceneReferences, sceneReferenceIssues, boardOnlyImage } from "./scene-references.js";
+import { assignedCharacterReference, inheritedCharacterReferenceIssue } from "./identity-references.js";
+import { isNonhumanPersona, NONHUMAN_FORM } from "./character-form.js";
 
 /** Seconds one panel usually takes at each quality, for the estimate in the sheet. */
 export const SECONDS_PER_PANEL = { low: 20, medium: 40, high: 75 };
@@ -16,7 +19,7 @@ export function drawQueue(plan, scope = "missing", sceneId = null) {
   if (scope === "all") return plan;
   if (scope === "cover") return plan.filter(x => x.kind === "cover");
   if (scope === "scene") return plan.filter((x) => x.kind !== "cover" && x.sceneId === sceneId);
-  return plan.filter((x) => !x.hasArt || x.outdated);
+  return plan.filter((x) => !x.hasArt || x.outdated || x.needsFit);
 }
 
 /** "about 3 min" for n panels at this quality ("under a minute" for short runs). */
@@ -51,8 +54,8 @@ export function drawSummary(n, quality, photos = 0, covers = 0) {
 
 /** Panels drawn tight on a person or hands: the place stays soft behind them. */
 export const SOFT_BACKGROUND = new Set(["close", "hands"]);
-/** The most reference images the image service accepts in one request. */
-export const MAX_REFERENCES = 4;
+/** Author references only; the automatic guide has its own transport slot. */
+export const MAX_REFERENCES = MAX_AUTHOR_REFERENCES;
 export const MAX_IMAGE_PROMPT = 8000;
 const MANGA_REFERENCE_STYLE = "Reference rendering: every supplied image provides subject information, not the final rendering style. Redraw all people, faces, clothing, objects and environments as hand-inked Japanese manga with expressive drawn features, clean contour lines, hatching, solid blacks and screentones. Preserve recognizable identity and authored details while translating photographic textures into drawn shapes. Never return a grayscale photograph, photorealistic portrait, live-action still, photo collage, pasted photo face or camera-rendered skin.";
 
@@ -75,6 +78,65 @@ export function backgroundPhoto(project, scene) {
   return setting ? { imageId: setting.imageId || null, caption: image?.caption || scene?.settingDescription || "", data: setting.data } : null;
 }
 
+function referenceCaption(project, reference) {
+  const scene = project.scenes.find(value => value.id === reference?.sceneId);
+  return scene?.board?.images?.find(image => image.id === reference.imageId && image.referenceOnly !== true)?.caption?.trim() || "";
+}
+
+function relevantBoardImages(project, scene, cast, resolved) {
+  return (scene?.board?.images || []).flatMap(image => {
+    const assignment = resolved.assignments.find(entry => entry.imageId === image.id);
+    const person = assignment?.kind === "setting" ? null : assignment?.personaId || (image.link?.kind === "persona" ? image.link.id : null);
+    if (boardOnlyImage(scene, image) || assignment?.kind === "ambiguous" || (person && !cast.includes(person))) return [];
+    if (assignment?.kind === "reference" && person &&
+        resolved.characters.find(reference => reference.personaId === person)?.data !== assignment.data) return [];
+    if (assignment?.kind === "reference" && assignment.subjectKind === "setting" && resolved.setting?.data !== assignment.data) return [];
+    return [{ image, person }];
+  });
+}
+
+// Numbered image instructions and captions share the exact payload order.
+// Duplicate bytes retain every distinct subject/caption without using extra slots.
+function referenceList(reason) {
+  const references = [], omittedReferences = [], labels = new Map(), captions = new Set();
+  let instructions = "";
+  const add = (role, label, data, instruction, required = true) => {
+    if (!data) return;
+    const previous = references.findIndex(reference => reference.data === data);
+    if (previous >= 0) {
+      if (role !== "scene" && !labels.get(data).has(label)) {
+        labels.get(data).add(label);
+        references[previous].label += ` / ${label}`;
+        instructions += `\nImage ${previous + 1} ${instruction}`;
+      }
+      return;
+    }
+    const guides = references.filter(reference => reference.role === "sketch").length;
+    const full = role === "sketch"
+      ? guides >= MAX_STAGING_GUIDES
+      : references.length - guides >= MAX_AUTHOR_REFERENCES;
+    if (full || references.length >= MAX_REQUEST_IMAGES) {
+      const omitted = omittedReferences.find(reference => reference.data === data);
+      if (omitted) {
+        if (role !== "scene" && !omitted.label.split(" / ").includes(label)) omitted.label += ` / ${label}`;
+        omitted.required ||= required;
+      } else omittedReferences.push({ role, label, data, required, reason });
+      return;
+    }
+    references.push({ role, label, data }); labels.set(data, new Set([label]));
+    instructions += `\nImage ${references.length} ${instruction}`;
+  };
+  const caption = (data, value) => {
+    const text = value?.trim(), index = references.findIndex(reference => reference.data === data);
+    if (!text || index < 0) return;
+    const key = JSON.stringify([index, text]);
+    if (captions.has(key)) return;
+    captions.add(key);
+    instructions += `\nImage ${index + 1} author's description: ${JSON.stringify(text)}. Use this description only for this image; do not draw its text.`;
+  };
+  return { references, omittedReferences, add, caption, text: () => instructions };
+}
+
 /**
  * Exactly what drawing this plan item sends: { prompt, size, references }, each
  * References are prioritized as background photo, main character design, scene
@@ -84,59 +146,56 @@ export function aiRequestFor(project, plan, item, { sketch = null } = {}) {
   if (item.kind === "cover") return coverRequestFor(project, plan, item);
   const scene = project.scenes.find((s) => s.id === item.sceneId);
   const name = (id) => project.personas.find((p) => p.id === id)?.name || "the main character";
-  const references = [], omittedReferences = [];
+  const list = referenceList(`The panel can send at most ${MAX_AUTHOR_REFERENCES} author references, plus its automatic staging guide.`);
+  const { references, omittedReferences, add: addReference } = list;
   const resolved = resolveSceneReferences(project, scene);
   const photo = backgroundPhoto(project, scene);
+  const referenceCast = [...new Set([...(item.cast || []), ...(item.supportingCast || [])])];
+  const boardImages = relevantBoardImages(project, scene, referenceCast, resolved);
+  const designs = consolidatedCharacterReferences(project, plan, { ...item, cast: referenceCast }, {
+    limit: MAX_AUTHOR_REFERENCES,
+    fixed: [photo?.data, ...boardImages.map(({ image }) => project.assets?.[image.asset]?.data)],
+  });
+  const referenceIssues = sceneReferenceIssues(project, scene, referenceCast);
   let prompt = item.prompt;
+  if (item.supportingCast?.length) {
+    prompt += "\nSupporting participants in this panel's action: preserve their identity wherever the action shows them, even partially. Keep the specified close-up and focal subject; these references do not require a wider shot or extra people.";
+    for (const id of item.supportingCast) {
+      const person = project.personas.find(value => value.id === id);
+      if (person) prompt += `\n- ${person.name}: ${(person.description || "").trim()}`;
+    }
+  }
   prompt += `\n${MANGA_REFERENCE_STYLE}`;
-  const addReference = (role, label, data, instruction, limit = MAX_REFERENCES) => {
-    if (!data) return;
-    const previous = references.findIndex(ref => ref.data === data);
-    if (previous >= 0) {
-      // One uploaded drawing can deliberately describe more than one subject.
-      // Preserve both assignments while sending its bytes only once.
-      if (role !== "scene" && !references[previous].label.includes(label)) {
-        references[previous].label += ` / ${label}`;
-        prompt += `\nImage ${previous + 1} ${instruction}`;
-      }
-      return;
-    }
-    if (references.length >= limit) {
-      if (!omittedReferences.some(ref => ref.data === data)) omittedReferences.push({
-        role, label, data, required: role !== "scene",
-        reason: `The panel can send at most ${MAX_REFERENCES} images, including its staging guide.`,
-      });
-      return;
-    }
-    references.push({ role, label, data });
-    prompt += `\nImage ${references.length} ${instruction}`;
-  };
   if (photo) {
     const soft = SOFT_BACKGROUND.has(item.kind);
     addReference("background", "Background photo", photo.data,
       `is a photo of this scene's setting. Use it as the place: keep its layout, landmarks and light, but redraw it completely as black-and-white manga ink and screentone, never as a photo${soft ? `. This panel is ${item.kind === "hands" ? "a close-up of hands" : "a close-up"}: keep the place soft and out of focus behind ${item.kind === "hands" ? "the hands" : "the character"}` : ""}. This image takes priority over default location names in the scene text.`);
+    list.caption(photo.data, photo.caption);
   }
   // Every visible character gets the same identity lookup, including inherited
-  // drawings and usable face panels. The guide reserves one of four image slots.
-  for (const personaId of item.cast || []) {
-    const design = characterReferenceFor(project, plan, item, personaId);
+  // drawings and usable face panels. The guide has a separate image slot.
+  for (const personaId of referenceCast) {
+    const conflict = inheritedCharacterReferenceIssue(project, scene, personaId);
+    if (conflict) referenceIssues.push(conflict);
+    const design = designs.get(personaId);
+    const nonhuman = isNonhumanPersona(project.personas.find(person => person.id === personaId));
     addReference("character", `Design of ${name(personaId)}`, design,
-      `shows the design of ${name(personaId)}: keep their face, hair, age, clothing and proportions the same. This image is authoritative for appearance; conflicting written appearance defaults must not replace it. Use it for identity, not its background. If it is a photograph, reinterpret the recognizable person as drawn manga; do not reproduce photographic skin, lighting or texture.`, MAX_REFERENCES - (sketch ? 1 : 0));
+      nonhuman ? `shows the design of ${name(personaId)}. Keep its recognizable nonhuman shape, markings and proportions consistent. ${NONHUMAN_FORM} Use this image for identity, not its background, pose or lettering; redraw it as manga ink.` :
+        `shows the design of ${name(personaId)}: match their face, hair, age and proportions; this reference overrides conflicting face or hair defaults. Follow authored scene outfits and story props instead of reference clothing. Use the person, not the background. Redraw photographic people as manga ink, never pasted photos or photorealistic skin.`);
+    list.caption(design, referenceCaption(project, assignedCharacterReference(project, scene, personaId)));
   }
   const hasLabels = sketchLabels(scene).length > 0;
   addReference("sketch", "Scene staging and sketch", sketch,
     "is the author's staging and freehand scene sketch guide. Follow named character positions and depth; redraw the sketch strokes as finished manga art. Do not copy labels, circles or guide styling." +
     (hasLabels ? " Numbered markers match the sketch descriptions below. Do not draw the markers or labels in the final art." : ""));
-  for (const image of scene?.board?.images || []) {
-    const assignment = resolved.assignments.find(entry => entry.imageId === image.id);
-    const person = assignment?.kind === "persona" ? assignment.personaId : image.link?.kind === "persona" ? image.link.id : null;
-    if (image.referenceOnly === true || assignment?.kind === "ambiguous" || (assignment?.kind === "reference" && assignment.personaId) || (person && !item.cast.includes(person))) continue;
-    // Preserve ordinary scene references, but never turn an ambiguous drawing
-    // into an accidental character assignment.
+  for (const { image, person } of boardImages) {
+    const data = project.assets?.[image.asset]?.data;
     const label = person ? `Reference for ${name(person)}` : "Scene reference";
-    addReference("scene", label, project.assets?.[image.asset]?.data,
+    addReference("scene", label, data,
       person ? `is a visual reference for ${name(person)}.` : "is a visual reference for this scene. Use the details that fit the current panel.");
+    list.caption(data, image.caption);
   }
+  prompt += list.text();
   if (scene?.settingDescription?.trim()) prompt += `\nSetting description: ${scene.settingDescription.trim()}`;
   prompt += `\n${settingPriority(project, scene)}`;
   const notes = visualNotes(scene);
@@ -147,52 +206,60 @@ export function aiRequestFor(project, plan, item, { sketch = null } = {}) {
       ? "\nUse the author's labelled sketches and keep the rest of the backdrop simple."
       : "\nKeep the backdrop blank. Use attached images for characters, objects or composition only.";
   }
-  const text = sceneBoardText(project, scene);
+  const text = sceneBoardText(project, { ...scene, cast: referenceCast, board: { ...scene?.board, images: boardImages.map(entry => entry.image) } });
   const heading = "\nScene board context (use the details relevant to this shot):\n";
   if (text) prompt += heading + text;
   // The inspector retains every authored detail and reference instruction.
   // Generation must block over-budget requests rather than silently deleting them.
   const promptOverflow = prompt.length > MAX_IMAGE_PROMPT ? { characters: prompt.length, limit: MAX_IMAGE_PROMPT } : null;
-  return { prompt, size: item.size, references, omittedReferences, promptOverflow };
+  return { prompt, size: item.size, references, omittedReferences, referenceIssues, promptOverflow };
 }
 
 /** Covers use identity drawings from the story, not a single scene's pose guide. */
 function coverRequestFor(project, plan, item) {
   const scenes = (item.referenceSceneIds || []).map(id => project.scenes.find(scene => scene.id === id)).filter(Boolean);
   const resolved = scenes.map(scene => ({ scene, refs: resolveSceneReferences(project, scene) }));
-  const references = [], omittedReferences = [];
+  const list = referenceList("The cover can send at most four images; character identities take priority.");
+  const { references, omittedReferences, add } = list;
+  const referenceIssues = scenes[0] ? sceneReferenceIssues(project, scenes[0], item.cast) : [];
+  for (const scene of scenes.slice(1)) referenceIssues.push(...sceneReferenceIssues(project, scene, item.cast)
+    .filter(issue => issue.personaIds?.some(id => item.cast.includes(id)))
+    .map(issue => ({ ...issue, label: `${issue.label} (${scene.title || scene.id})` })));
   let prompt = item.prompt;
   prompt += `\n${MANGA_REFERENCE_STYLE}`;
-  const add = (role, label, data, instruction, required) => {
-    if (!data) return;
-    const existing = references.findIndex(ref => ref.data === data);
-    if (existing >= 0) {
-      references[existing].label += ` / ${label}`;
-      prompt += `\nImage ${existing + 1} ${instruction}`;
-      return;
-    }
-    if (references.length >= MAX_REFERENCES) {
-      omittedReferences.push({ role, label, data, required, reason: "The cover can send at most four images; character identities take priority." });
-      return;
-    }
-    references.push({ role, label, data });
-    prompt += `\nImage ${references.length} ${instruction}`;
-  };
+  const openingImages = scenes[0] ? relevantBoardImages(project, scenes[0], item.cast, resolved[0].refs) : [];
+  const designs = consolidatedCharacterReferences(project, plan, item, {
+    limit: MAX_REFERENCES,
+    fixed: [resolved[0]?.refs.setting?.data, ...openingImages.map(({ image }) => project.assets?.[image.asset]?.data)],
+  });
   for (const personaId of item.cast) {
+    const conflict = inheritedCharacterReferenceIssue(project, null, personaId);
+    if (conflict) referenceIssues.push(conflict);
     const person = project.personas.find(value => value.id === personaId);
-    const data = characterReferenceFor(project, plan, item, personaId);
+    const data = designs.get(personaId);
     add("character", `Design of ${person?.name || personaId}`, data,
-      `shows ${person?.name || personaId}. Keep this character's face, hair, age, clothing and proportions consistent. This image is authoritative for appearance; conflicting written appearance defaults must not replace it. Use only their identity from this image, not the panel composition, background, lettering or other people. If it is a photograph, reinterpret the recognizable person as drawn manga; do not reproduce photographic skin, lighting or texture.`, true);
+      isNonhumanPersona(person) ? `shows ${person.name}. Keep its recognizable nonhuman shape, markings and proportions consistent. ${NONHUMAN_FORM} Use only its identity from this image, not the composition, background, lettering or other characters; redraw it as manga ink.` :
+        `shows ${person?.name || personaId}. Match their face, hair, age and proportions; this reference overrides conflicting face or hair defaults. Follow authored scene outfits and story props instead of reference clothing. Use only their identity, not the composition, background, lettering or other people. Redraw photographic people as manga ink, never pasted photos or photorealistic skin.`);
+    list.caption(data, referenceCaption(project, assignedCharacterReference(project, null, personaId)));
   }
   const setting = resolved[0]?.refs.setting;
   add("background", "Opening setting", setting?.data,
-    "shows the opening setting. Redraw its atmosphere and landmarks in manga ink as the cover background; preserve the character designs from their own reference images.", false);
+    "shows the opening setting. Redraw its atmosphere and landmarks in manga ink as the cover background; preserve the character designs from their own reference images.");
+  list.caption(setting?.data, backgroundPhoto(project, scenes[0])?.caption);
+  if (scenes[0]) for (const { image, person } of openingImages) {
+    const data = project.assets?.[image.asset]?.data;
+    // Character designs already came from the shared identity resolver.
+    if (person && !references.some(reference => reference.data === data)) continue;
+    add("scene", "Opening scene reference", data, "is a visual reference for the opening scene. Use relevant objects and details in the cover composition, without adding extra people.");
+    list.caption(data, image.caption);
+  }
+  prompt += list.text();
   if (scenes[0]) prompt += `\nOpening ${settingPriority(project, scenes[0], { cover: true })}`;
   const notes = scenes.filter(scene => visualNotes(scene)).map(scene => `${scene.title || scene.id}:\n${visualNotes(scene)}`);
   if (notes.length) prompt += "\nComplete story visual notes (scene-specific context for the cover):\n" + notes.join("\n\n") +
     "\nUse these notes for consistent designs, relevant visual motifs and atmosphere in one cover composition. The opening setting remains authoritative. Later locations and camera/action sequences are context, not a request for a collage, sequential panels, or every event at once. Draw no text from these notes.";
   const promptOverflow = prompt.length > MAX_IMAGE_PROMPT ? { characters: prompt.length, limit: MAX_IMAGE_PROMPT } : null;
-  return { prompt, size: item.size, references, omittedReferences, promptOverflow };
+  return { prompt, size: item.size, references, omittedReferences, referenceIssues, promptOverflow };
 }
 
 /**

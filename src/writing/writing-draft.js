@@ -7,6 +7,7 @@
 import { el, icon, ICONS, caretOffset, setCaret, popover, closePopover } from "./writing-dom.js";
 import { activeNet } from "../model.js";
 import { renderPages, renderCover } from "./manga-render.js";
+import { fitMangaPages } from "./manga-fit.js";
 import { createBook } from "./manga-book.js";
 import { openMangaDownload } from "./manga-download.js";
 import { mangaArtworkStatus, mangaRenderKey } from "./manga-status.js";
@@ -31,7 +32,7 @@ export function createDraft(w) {
       foot.classList.toggle("collapsed", fields.hidden);
     } });
   const dialogue = el("textarea", { class: "w-note-input", rows: 1, maxlength: 4000, placeholder: "Who says what?", "aria-label": "Dialogue" });
-  const visual = el("textarea", { class: "w-note-input", rows: 1, maxlength: 4000, placeholder: "Framing, a shot, a detail.", "aria-label": "Visual note" });
+  const visual = el("textarea", { class: "w-note-input", rows: 1, maxlength: 4000, placeholder: "Framing, details, mood — e.g. Mood: quiet.", "aria-label": "Visual note" });
   const fields = el("div", { id: "scene-notes", hidden: true },
     el("label", { class: "w-note" }, el("span", {}, "Dialogue:"), dialogue),
     el("label", { class: "w-note" }, el("span", {}, "Visual note:"), visual));
@@ -370,6 +371,8 @@ export function createDraft(w) {
     return null;
   }
   const onSave = (data, value) => act.editMangaText(data, value);
+  const onThoughtMove = (data, position) => act.moveMangaThought(data, position);
+  const onSpeechMove = (data, position) => act.moveMangaSpeech(data, position);
   const onDownload = event => openMangaDownload({ project: api.project, art: st.showArt ?? true, page: st.book.page, trigger: event.currentTarget, notify: api.notify });
   const onPanel = (key, x, y, sceneId) => w.panelMenu?.(key, x, y, sceneId);
   // turning to a page selects its first scene on the right
@@ -383,7 +386,7 @@ export function createDraft(w) {
     closeReader();
     readerTrigger = document.activeElement;
     const box = el("div", { class: "w-reader", role: "dialog", "aria-modal": "true", "aria-label": "Manga reader" });
-    reader = createBook({ getPages, getStatus: () => mangaArtworkStatus(api.project, { rtl: false }), state: st.book, mode: "reader", editInfo, onSave, onDownload, onClose: closeReader, onTurn, onPanel });
+    reader = createBook({ getPages, getStatus: () => mangaArtworkStatus(api.project, { rtl: false }), state: st.book, mode: "reader", editInfo, onSave, onThoughtMove, onSpeechMove, onDownload, onClose: closeReader, onTurn, onPanel });
     box.appendChild(reader.el);
     document.body.appendChild(box);
     reader.render();
@@ -429,8 +432,13 @@ export function createDraft(w) {
       mangaPane.replaceChildren(statusLine, head, el("p", { class: "w-hint" }, data.error ? `The manga could not be drawn (${data.error}).` : p.scenes.length ? "All panels are hidden. Open Book options to restore them." : "Add a scene on the timeline to start your manga."));
       return;
     }
-    if (!paneBook) paneBook = createBook({ getPages, state: st.book, mode: "pane", editInfo, onSave, onDownload, onExpand: openReader, onTurn, onPanel });
-    mangaPane.replaceChildren(statusLine, head, paneBook.el);
+    if (!paneBook) paneBook = createBook({ getPages, state: st.book, mode: "pane", editInfo, onSave, onThoughtMove, onSpeechMove, onDownload, onExpand: openReader, onTurn, onPanel });
+    if (paneBook.el.parentElement === mangaPane) {
+      // A completed illustration may refresh status during a thought drag.
+      // Keep the book mounted so the captured pointer retains its target.
+      for (const child of [...mangaPane.children]) if (child !== paneBook.el) child.remove();
+      mangaPane.prepend(statusLine, head);
+    } else mangaPane.replaceChildren(statusLine, head, paneBook.el);
     paneBook.refresh();
   }
   /** Book actions only; reading direction and page layout are consistent. */
@@ -444,6 +452,14 @@ export function createDraft(w) {
     };
     const menu = el("div", { class: "w-manga-menu", role: "menu", "aria-label": "Book options" },
       el("div", { class: "w-pop-title", role: "presentation" }, "Book · left to right"),
+      el("button", { type: "button", role: "menuitem", class: "w-menu-item", disabled: !mangaData().pages.length,
+        title: "Fill the page with panels, then extend picture backgrounds where needed. Undo restores the previous layout.",
+        onclick: choose(() => {
+          let changed = false;
+          const saved = api.commit(() => { changed = fitMangaPages(api.project); }, null, "Fit manga pages");
+          if (changed && saved !== false) api.notifyUndo("Fitted manga pages.");
+          if (!changed || saved !== false) w.fitMangaPictures?.();
+        }) }, "Fit pages"),
       el("button", { type: "button", role: "menuitem", class: "w-menu-item", disabled: !mangaData().pages.length,
         onclick: () => { closePopover(); openReader(); } }, "Full screen"),
       api.project.scenes.some(scene => scene.deletedPanelKeys?.length) ? el("button", { type: "button", role: "menuitem", class: "w-menu-item", onclick: choose(() => {
@@ -511,6 +527,7 @@ export function createDraft(w) {
   }
   w.isEditingDraft = () => !!gesture;
   return { el: root, render, tabs, focusButton, reveal, showParagraph, foot, notesSplit,
+    cancelMangaGesture: () => !!(reader?.cancelGesture() || paneBook?.cancelGesture()),
     flushEdits() { if (gesture) { const before = gesture.before; gesture = null; api.record(before, "Edit draft"); } },
     destroy() { gesture = null; resize.disconnect(); notesResize.disconnect(); closeReader(); paneBook?.destroy(); } };
 }

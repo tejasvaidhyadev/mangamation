@@ -25,3 +25,19 @@ export function bookTurnIndex(views, index, direction) {
   if (!views.length) return -1;
   return Math.max(0, Math.min(views.length - 1, index + Math.sign(direction)));
 }
+
+
+/** Keep the same authored panel in view when page packing changes. Numbers
+ * alone are not bookmarks: a previously third page can become page two. */
+export function bookPanelPage(previous, next, page, anchor = null) {
+  if (page === 0 || !Array.isArray(previous) || !Array.isArray(next)) return page;
+  const oldPage = previous[page - 1];
+  if (!Array.isArray(oldPage)) return page;
+  const matches = (a, b) => a && b && a.sceneId === b.sceneId && a.key === b.key;
+  const candidates = [anchor, ...oldPage].filter(Boolean);
+  for (const panel of candidates) {
+    const index = next.findIndex(items => Array.isArray(items) && items.some(item => matches(item, panel)));
+    if (index >= 0) return index + 1;
+  }
+  return page;
+}

@@ -53,7 +53,7 @@ test('panel and cover translate photographic character references into ink while
     const request = aiRequestFor(project, plan, item);
     assert.ok(request.references.some(reference => reference.data === data));
     assert.match(request.prompt, /Preserve recognizable identity/);
-    assert.match(request.prompt, /reinterpret the recognizable person as drawn manga/);
+    assert.match(request.prompt, /Redraw photographic people as manga ink/);
     assert.match(request.prompt, /Never return a grayscale photograph, photorealistic portrait/);
     assert.match(request.prompt, /clean contour lines, hatching, solid blacks and screentones/);
   }

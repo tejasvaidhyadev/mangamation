@@ -5,7 +5,8 @@
 // look around. Captions, balloons and scene titles are edited in place.
 
 import { el } from "./writing-dom.js";
-import { BOOK_ASPECT as ASPECT, bookLayout, bookPosition, bookTurnIndex } from "./book-navigation.js";
+import { BOOK_ASPECT as ASPECT, bookLayout, bookPosition, bookTurnIndex, bookPanelPage } from "./book-navigation.js";
+import { attachThoughtDrag } from "./manga-thought-drag.js";
 
 const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -64,6 +65,7 @@ export function createBook(o) {
   });
 
   let views = [];
+  let renderedPage = null, pagePanels = null, panelSignature = "", activePanel = null;
   let geo = { pageW: 300, spread: false };
   let sheet = null;
   let flipping = null;
@@ -79,7 +81,8 @@ export function createBook(o) {
   }
   function build() {
     const { W, H } = measure();
-    return bookLayout(o.getPages(), { width: W, height: H, reader: o.mode === "reader" });
+    const content = o.getPages();
+    return { ...bookLayout(content, { width: W, height: H, reader: o.mode === "reader" }), panels: content.pages?.panels };
   }
   /** Which side of the spread a page of view `v` sits on. */
   const sideOf = (v, i) => v.pages.length === 1 ? "solo" : i === 0 ? "left" : "right";
@@ -87,15 +90,25 @@ export function createBook(o) {
     return el("div", { class: `w-leaf ${side}`, style: { width: pageW + "px", height: Math.round(pageW * ASPECT) + "px" }, html: svg });
   }
   function render({ slide = 0 } = {}) {
+    thoughtDrag.cancel?.();
     const focused = root.contains(document.activeElement) ? document.activeElement : null;
     editing.close();
     flipping?.finish();
-    const { views: list, pageW, spread, total } = build();
+    const { views: list, pageW, spread, total, panels } = build();
+    const nextSignature = panels ? JSON.stringify(panels) : "";
+    if (o.state.page === renderedPage && nextSignature !== panelSignature) {
+      const focus = focused?.closest?.(".m-edit[data-panel],[data-beat]")?.dataset;
+      const anchor = focus?.scene && (focus.panel || focus.beat)
+        ? { sceneId: focus.scene, key: focus.panel || focus.beat } : activePanel;
+      o.state.page = bookPanelPage(pagePanels, panels, o.state.page, anchor);
+    } else if (o.state.page !== renderedPage) activePanel = null;
+    pagePanels = panels; panelSignature = nextSignature;
     views = list;
     geo = { pageW, spread };
     // the position is a page number (0 = cover), so pane and reader agree
     const { page, index } = bookPosition(views, o.state.page, total);
     o.state.page = page;
+    renderedPage = page;
     o.state.index = index;
     const v = views[index];
     if (!v) {
@@ -196,7 +209,9 @@ export function createBook(o) {
   const pts = new Map();
   let down = null, pinch = null, lastTap = 0;
   stage.addEventListener("pointerdown", (e) => {
-    if (e.target.closest(".w-medit,.w-turn")) return;
+    if (thoughtDrag.isDragging()) return;
+    if (e.target.closest(".w-medit,.w-turn") || o.onThoughtMove && e.target.closest("[data-thought-index]") ||
+        o.onSpeechMove && e.target.closest("[data-speech-index]")) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (o.mode === "reader" && pts.size === 2) {
       const [a, b] = [...pts.values()];
@@ -261,6 +276,7 @@ export function createBook(o) {
     zoomAt(e.clientX, e.clientY, Math.max(1, Math.min(3, zoom.z * (e.deltaY < 0 ? 1.12 : 0.89))));
   }, { passive: false });
   const onKey = (e) => {
+    if (e.defaultPrevented) return;
     if (!root.isConnected || root.closest("[hidden]")) return;
     if (document.body.querySelector(".w-modal-backdrop,.w-popover")) return;
     if (o.mode === "pane" && document.querySelector(".w-reader")) return;
@@ -285,10 +301,19 @@ export function createBook(o) {
   document.addEventListener("keydown", onKey);
   root.tabIndex = 0;
 
-  const liveRefresh = createBookRefresh({ isEditing: () => editing.isOpen(), render });
+  const liveRefresh = createBookRefresh({ isEditing: () => editing.isOpen() || thoughtDrag.isDragging(), render });
   const editing = attachEditor(stage, { ...o, onEditorClose: () => queueMicrotask(liveRefresh.flush) });
   const closeEditor = () => editing.close();
   const openEditor = (t) => editing.open(t);
+  const thoughtDrag = attachThoughtDrag(stage, {
+    onMove: (data, position) => {
+      activePanel = { sceneId: data.scene, key: data.panel };
+      return (data.speechIndex !== undefined ? o.onSpeechMove : o.onThoughtMove)?.(data, position);
+    },
+    onTap: target => { activePanel = { sceneId: target.dataset.scene, key: target.dataset.panel }; openEditor(target); },
+    canStart: data => !!(data.speechIndex !== undefined ? o.onSpeechMove : o.onThoughtMove) && !editing.isOpen() && !flipping,
+    onDragEnd: () => queueMicrotask(liveRefresh.flush),
+  });
   Object.defineProperty(editingState, "open", { get: () => editing.isOpen(), configurable: true });
 
   return {
@@ -297,8 +322,9 @@ export function createBook(o) {
     refresh: liveRefresh.request,
     resize() { const next = build(); if (next.pageW !== geo.pageW || next.spread !== geo.spread) render(); },
     turn,
-    isEditing: () => editing.isOpen(),
-    destroy() { liveRefresh.destroy(); document.removeEventListener("keydown", onKey); closeEditor(); flipping?.finish(); },
+    isEditing: () => editing.isOpen() || thoughtDrag.isDragging(),
+    cancelGesture() { const active = thoughtDrag.isDragging(); thoughtDrag.cancel(); return active; },
+    destroy() { liveRefresh.destroy(); thoughtDrag.destroy(); document.removeEventListener("keydown", onKey); closeEditor(); flipping?.finish(); },
   };
 }
 
@@ -341,6 +367,12 @@ export function attachEditor(host, o) {
     let uploadedFile = null, saving = false, positionEditor = () => {};
     const upload = picture ? el("button", { type: "button", class: "w-btn w-small", onclick: () => uploadInput.click() }, "Upload thought image") : null;
     const imageHint = picture ? el("small", { class: "w-hint" }, "Choose a picture to fill the cloud. The full thought stays in the draft.") : null;
+    const movePosition = data.speechIndex !== undefined ? o.onSpeechMove : data.thoughtIndex !== undefined ? o.onThoughtMove : null;
+    const resetPosition = movePosition ? el("button", {
+      type: "button", class: "w-btn w-small", onclick: () => {
+        if (movePosition(data, null) !== false) close();
+      },
+    }, "Reset position") : null;
     const error = el("small", { class: "w-error", role: "status", hidden: true });
     const updatePreview = () => {
       if (!picture) return;
@@ -360,6 +392,7 @@ export function attachEditor(host, o) {
     updatePreview();
     const changed = () => text.value.trim() !== info.text.trim() || !!who && who.value !== info.speakerId;
     const refreshSide = () => {
+      if (resetPosition) resetPosition.disabled = saving || changed() || !!uploadedFile;
       if (side) { side.disabled = saving || changed() || !!uploadedFile; sideHint.textContent = changed() ? "Save wording first, then place its bubble." : uploadedFile ? "Save the uploaded picture first, then choose the character side." : "Position only; keeps the illustration and writing."; }
       if (picture) { picture.disabled = upload.disabled = saving || changed(); if (changed()) imageHint.textContent = "Save wording first, then choose its thought picture."; else updatePreview(); }
     };
@@ -394,6 +427,8 @@ export function attachEditor(host, o) {
       picture ? el("label", { class: "w-medit-who", style: { display: "grid", gap: "4px", margin: "8px 0" } },
         "Thought picture", picture, imagePreview, upload, uploadInput, imageHint) : null,
       side ? el("label", { class: "w-medit-who", style: { display: "grid", gap: "4px", margin: "8px 0" } }, "Character side in this picture", side, sideHint) : null,
+      resetPosition ? el("div", { class: "w-thought-position" },
+        el("small", { class: "w-hint" }, `Drag the ${data.speechIndex !== undefined ? "speech bubble" : "cloud"} over the picture. Arrow keys move it; Home restores automatic placement.`), resetPosition) : null,
       error,
       el("div", { class: "w-row w-between" },
         who ? el("label", { class: "w-medit-who" }, "Said by ", who) : el("span", { class: "w-hint" }, info.note || ""),

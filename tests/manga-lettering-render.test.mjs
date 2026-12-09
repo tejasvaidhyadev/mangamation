@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { figureOneProject, copy } from '../src/model.js';
-import { chapterBeats, artPlan, renderPages, renderScenePanels, renderCover, layoutPages, boundedLetteringLines, PAGE } from '../src/writing/manga-render.js';
+import { chapterBeats, artPlan, renderPages, renderScenePanels, renderCover, layoutDisplayPages, boundedLetteringLines, PAGE } from '../src/writing/manga-render.js';
 import { mangaHTML } from '../src/writing/manga-export.js';
 import { makePNG } from '../scripts/png.mjs';
 
@@ -28,7 +28,7 @@ const inside = (box, safe, why) => {
 
 // Read real SVG primitives rather than trusting a data-box declaration. SVG
 // textLength fixes the actual rendered advance, including fallback-font cases.
-function inspectLettering(svg, safeFor) {
+function inspectLettering(svg, safeFor, { compact = false } = {}) {
   const artBoxes = new Map([...svg.matchAll(/<g data-beat="([^"]+)" data-scene="([^"]+)"[^>]*><clipPath[^>]*>[\s\S]*?<\/clipPath><clipPath[^>]*><rect([^>]+)\/><\/clipPath>/g)].map(([, key, scene, rect]) => {
     const a = attrs(rect); return [scene + ':' + key, { x0: number(a,'x'), y0: number(a,'y'), x1: number(a,'x') + number(a,'width'), y1: number(a,'y') + number(a,'height') }];
   }));
@@ -39,11 +39,13 @@ function inspectLettering(svg, safeFor) {
     const transform = box => ({ x0: tx + box.x0 * scale, x1: tx + box.x1 * scale, y0: ty + box.y0 * scale, y1: ty + box.y1 * scale });
     const safe = safeFor(a), occupied = [], art = artBoxes.get(a['data-scene'] + ':' + a['data-panel']);
     assert.ok(art, 'actual illustration clipping rectangle exists');
-    assert.ok(art.y1 - art.y0 >= (safe.y1 - safe.y0) * .70 - EPS, 'illustration retains at least 70% of the safe frame height');
+    assert.ok(art.y1 - art.y0 >= (compact ? 120 : (safe.y1 - safe.y0) * .70) - EPS,
+      compact ? 'compact illustration keeps its minimum visible height' : 'illustration retains at least 70% of the safe frame height');
     assert.ok(content.includes('</g>'), 'the final editable block is included in the inspection');
     for (const [, editAttrs, body] of content.matchAll(/<g class="m-edit"([^>]+)>([\s\S]*?)<\/g>/g)) {
       const primitives = [], ellipseTag = body.match(/<ellipse[^>]+>/)?.[0], ellipse = ellipseTag && attrs(ellipseTag);
       const rectTag = body.match(/<rect[^>]+>/)?.[0], container = rectTag && attrs(rectTag);
+      const badgeTag = body.match(/<rect class="m-speaker-badge"[^>]+>/)?.[0], badge = badgeTag && attrs(badgeTag);
       for (const match of body.matchAll(/<(rect|ellipse|circle|path|text)\b([^>]*)(?:>([\s\S]*?)<\/text>|\/>)/g)) {
         const kind = match[1], item = attrs(match[2]), stroke = number(item, 'stroke-width') / 2;
         let box;
@@ -66,12 +68,15 @@ function inspectLettering(svg, safeFor) {
             const radius = ((x - number(ellipse, 'cx')) / number(ellipse, 'rx')) ** 2 + ((y - number(ellipse, 'cy')) / number(ellipse, 'ry')) ** 2;
             assert.ok(radius < 1, 'each full glyph-height corner stays inside the balloon ellipse');
           }
-          if (container) {
-            const stroke = number(container, 'stroke-width') / 2;
-            const inner = { x0: number(container, 'x') + stroke, y0: number(container, 'y') + stroke,
-              x1: number(container, 'x') + number(container, 'width') - stroke, y1: number(container, 'y') + number(container, 'height') - stroke };
+          // The display-only speaker badge has its own bounded background at
+          // the balloon edge. Spoken words still fit their original body.
+          const textContainer = item.class === 'm-speaker-name' ? badge : container;
+          if (textContainer) {
+            const stroke = number(textContainer, 'stroke-width') / 2;
+            const inner = { x0: number(textContainer, 'x') + stroke, y0: number(textContainer, 'y') + stroke,
+              x1: number(textContainer, 'x') + number(textContainer, 'width') - stroke, y1: number(textContainer, 'y') + number(textContainer, 'height') - stroke };
             inside(box, inner, 'glyph rectangle stays in its own caption or speech body');
-            const radius = Math.max(0, number(container, 'rx') - stroke);
+            const radius = Math.max(0, number(textContainer, 'rx') - stroke);
             if (radius) for (const x of [box.x0, box.x1]) for (const y of [box.y0, box.y1]) {
               const cx = Math.max(inner.x0 + radius, Math.min(inner.x1 - radius, x));
               const cy = Math.max(inner.y0 + radius, Math.min(inner.y1 - radius, y));
@@ -121,14 +126,14 @@ test('wide glyphs, unbroken words and every balloon tail fit the actual SVG geom
 
 test('complete lettering stays in the inner rectangle of slanted, narrow and wide page panels', () => {
   const p = figureOneProject(); p.scenes.forEach(scene => { scene.duration = 8; }); attach(p);
-  const layouts = layoutPages(chapterBeats(p), { rtl: false });
+  const layouts = layoutDisplayPages(chapterBeats(p).map(beat => ({ ...beat, artwork: image })), { rtl: false, personas: p.personas });
   renderPages(p, { rtl: false }).forEach((svg, page) => inspectLettering(svg, a => {
     const cell = layouts[page].cells.find(c => c.beat.key === a['data-panel'] && c.beat.sceneId === a['data-scene']);
     assert.ok(cell);
     const [tl, tr, br, bl] = cell.pts, left = Math.min(...cell.pts.map(p => p[0])), top = Math.min(...cell.pts.map(p => p[1]));
     return { x0: Math.max(tl[0], bl[0], PAGE.side) - left, y0: Math.max(tl[1], tr[1], PAGE.top) - top,
       x1: Math.min(tr[0], br[0], PAGE.w - PAGE.side) - left, y1: Math.min(bl[1], br[1], PAGE.h - PAGE.bottom) - top };
-  }));
+  }, { compact: !!layouts[page].compact }));
 });
 
 test('dense one-panel content retains every line without clipping while complete shapes fit', () => {

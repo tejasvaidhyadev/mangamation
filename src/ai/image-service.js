@@ -1,11 +1,12 @@
 import OpenAI, { toFile } from "openai";
+import { MAX_REQUEST_IMAGES } from "./image-limits.js";
 
 export const IMAGE_MODELS = [
   { id: "gpt-image-2.5-flare", name: "GPT Image 2.5 · Flare" },
   { id: "gpt-image-2.5-sunburst", name: "GPT Image 2.5 · Sunburst" },
 ];
-/** The most reference images one request may carry (the API takes up to 16). */
-export const MAX_REFERENCES = 4;
+/** Four author references plus one automatic guide (the API takes up to 16). */
+export const MAX_REFERENCES = MAX_REQUEST_IMAGES;
 const IMAGE_DATA = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 const okImage = (v) => typeof v === "string" && v.length <= 4_000_000 && IMAGE_DATA.test(v);
 export class ImageError extends Error {

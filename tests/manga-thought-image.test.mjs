@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { figureOneProject, copy, validateProject, MAX_MANGA_ART_PER_SCENE } from "../src/model.js";
 import { addArtwork, removeUnusedArtwork } from "../src/media.js";
+import { MAX_PROJECT_ARTWORK_FILES } from "../src/project-limits.js";
 import { chapterBeats, artPlan } from "../src/writing/manga-render.js";
 import { captureArtworkJob } from "../src/writing/art-job.js";
 import { syncPending } from "../src/writing/writing-sync.js";
@@ -115,8 +116,8 @@ test("upload rejects changes flushed during commit and surfaces capacity failure
   await assert.rejects(uploadMangaThoughtImage(api, f.target, {}, { read: async () => image(140) }), /thought changed/);
   assert.equal(api.project.scenes[0].mangaThoughtImages, undefined); assert.equal(api.history.length, 0);
   const g = fixture(); g.p.assets = {}; g.scene.mangaArt = {};
-  for (let i = 0; i < 120; i++) { g.p.assets[`asset-kept${i}`] = image(i); g.scene.mangaArt[`k${i}`] = `asset-kept${i}`; }
+  for (let i = 0; i < MAX_PROJECT_ARTWORK_FILES; i++) { g.p.assets[`asset-kept${i}`] = image(i); g.scene.mangaArt[`k${i}`] = `asset-kept${i}`; }
   const full = apiFor(g.p), before = copy(g.p);
-  await assert.rejects(uploadMangaThoughtImage(full, g.target, {}, { read: async () => image(250) }), /120 artwork files/);
+  await assert.rejects(uploadMangaThoughtImage(full, g.target, {}, { read: async () => ({ name: "new-thought.png", data: "data:image/png;base64," + "N".repeat(2000) }) }), new RegExp(`${MAX_PROJECT_ARTWORK_FILES} artwork files`));
   assert.deepEqual(full.project, before); assert.equal(full.history.length, 0);
 });

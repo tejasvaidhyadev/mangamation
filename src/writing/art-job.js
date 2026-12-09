@@ -1,8 +1,9 @@
-import { addArtwork, ArtworkCapacityError } from "../media.js";
+import { addArtwork, assertArtworkCapacity, ArtworkCapacityError } from "../media.js";
 import { MAX_MANGA_ART_PER_SCENE } from "../model.js";
 import { artPlan, mangaBuildPlan, chapterBeats, beatKey } from "./manga-render.js";
 import { aiRequestFor, serviceBody } from "./manga-ai-plan.js";
 import { renderStagingGuide, rasterizeStagingGuide } from "./scene-references.js";
+import { createReferenceRasterCache } from "./manga-build-runtime.js";
 
 export class ArtworkJobError extends Error {}
 export const isCoverTarget = item => item?.key === "cover" && !item.sceneId;
@@ -35,6 +36,7 @@ const artworkSource = (project, item, request) => "art-v2-" + sourceHash(JSON.st
   request.prompt, request.size, request.references.map(reference => imageHash(project, reference.data)),
   (request.omittedReferences || []).map(reference => [reference.role, reference.label, reference.required, imageHash(project, reference.data)]),
   ...(item.sourceContext ? [item.sourceContext] : []),
+  ...(request.referenceIssues?.length ? [request.referenceIssues] : []),
 ]));
 
 /** Capture the exact effective prompt and reference order before an async request. */
@@ -67,18 +69,20 @@ export function artworkIsCurrent(project, plan, item) {
 /** Synchronous checks also run against the projected whole build before spending. */
 export function assertArtworkRequestReady(job) {
   const subject = isCoverTarget(job) ? "cover" : "panel";
+  if (job.request.referenceIssues?.length) throw new ArtworkJobError(`Resolve these image references before generating: ${job.request.referenceIssues.map(issue => `${issue.label}: ${issue.reason}`).join("; ")}. Nothing was sent.`);
   if (job.request.promptOverflow) throw new ArtworkJobError(`This ${subject} exceeds the 8,000-character image prompt limit. ${subject === "cover" ? "Shorten the cover’s story or character descriptions." : "Lengthen the scene on the timeline or shorten its content."} Nothing was sent.`);
   const omitted = (job.request.omittedReferences || []).filter(reference => reference.required);
-  if (omitted.length) throw new ArtworkJobError(`This ${subject} cannot fit ${omitted.map(reference => reference.label).join(", ")} within the limit of four visual references. Choose fewer assigned drawings or a simpler scene before generating.`);
+  if (omitted.length) throw new ArtworkJobError(`This ${subject} cannot fit ${omitted.map(reference => reference.label).join(", ")} within the limit of four visual references. The automatic staging guide has a separate allowance. Choose fewer assigned drawings or a simpler scene before generating.`);
 }
 
 /** The inspector and generation both use these exact rasterized references. */
+const rasterReference = createReferenceRasterCache();
 export async function prepareArtworkRequest(job, { signal, rasterize = rasterizeStagingGuide, preview = false } = {}) {
   signal?.throwIfAborted();
   if (!preview) assertArtworkRequestReady(job);
   const references = [];
   for (const reference of job.request.references) {
-    const data = reference.data.startsWith("<svg") ? await rasterize(reference.data) : reference.data;
+    const data = reference.data.startsWith("<svg") ? await rasterReference(reference.data, rasterize, signal) : reference.data;
     signal?.throwIfAborted();
     references.push({ ...reference, data });
   }
@@ -117,29 +121,58 @@ function retainArtworkVersions(project, scene, currentKey) {
 /** Try storage recovery only after the normal add reaches a capacity limit.
  * Work on a candidate so neither a failed retry nor partial cleanup can erase
  * saved art. A single successful commit keeps the complete previous state for Undo. */
-function addGeneratedArtwork(project, job, asset) {
-  try { return addArtwork(project, asset); }
-  catch (error) { if (!(error instanceof ArtworkCapacityError)) throw error; }
-
+function replacementCandidate(project, job, { fit = false } = {}) {
   const candidate = { ...project, assets: { ...project.assets }, scenes: project.scenes.map(scene => ({
     ...scene, ...(scene.mangaArt ? { mangaArt: { ...scene.mangaArt } } : {}),
     ...(scene.mangaArtSources ? { mangaArtSources: { ...scene.mangaArtSources } } : {}),
+    ...(scene.mangaArtFits ? { mangaArtFits: { ...scene.mangaArtFits } } : {}),
   })) };
   // The replaced image need not coexist with its replacement unless another
   // panel, portrait, thought, setting or board card still references its bytes.
   if (isCoverTarget(job)) candidate.mangaCover = null;
-  else delete candidate.scenes.find(scene => scene.id === job.sceneId).mangaArt?.[job.key];
+  else {
+    const scene = candidate.scenes.find(scene => scene.id === job.sceneId);
+    delete scene.mangaArt?.[job.key];
+    if (fit) (scene.mangaArtFits ??= {})[job.key] = { sourceAsset: job.sourceAsset,
+      sourceStamp: job.sourceStamp, targetAspect: job.targetAspect };
+    else delete scene.mangaArtFits?.[job.key];
+  }
+  return candidate;
+}
+
+function discardObsoleteArtwork(candidate, project) {
+  const live = protectedArtworkKeys(project);
+  for (const scene of candidate.scenes) {
+    for (const key of Object.keys(scene.mangaArt || {})) if (!live.get(scene.id).has(key)) {
+      delete scene.mangaArt[key];
+      if (scene.mangaArtSources) delete scene.mangaArtSources[key];
+      if (scene.mangaArtFits) delete scene.mangaArtFits[key];
+    }
+  }
+}
+
+/** Read-only check before paid work. Exact response bytes are checked on save;
+ * panel generation reserves both its original and possible fitted output. */
+export function assertArtworkSaveCapacity(project, job, { fit = false, fittedOutput = false } = {}) {
+  const candidate = replacementCandidate(project, job, { fit });
+  const options = { additionalFiles: fittedOutput ? 2 : 1, additionalBytes: 1 };
+  try { assertArtworkCapacity(candidate, options); }
+  catch (error) {
+    if (!(error instanceof ArtworkCapacityError)) throw error;
+    discardObsoleteArtwork(candidate, project);
+    assertArtworkCapacity(candidate, options);
+  }
+}
+
+export function addGeneratedArtwork(project, job, asset, { fit = false } = {}) {
+  try { return addArtwork(project, asset); }
+  catch (error) { if (!(error instanceof ArtworkCapacityError)) throw error; }
+  const candidate = replacementCandidate(project, job, { fit });
   let id;
   try { id = addArtwork(candidate, asset); }
   catch (error) {
     if (!(error instanceof ArtworkCapacityError)) throw error;
-    const live = protectedArtworkKeys(project);
-    for (const scene of candidate.scenes) {
-      for (const key of Object.keys(scene.mangaArt || {})) if (!live.get(scene.id).has(key)) {
-        delete scene.mangaArt[key];
-        if (scene.mangaArtSources) delete scene.mangaArtSources[key];
-      }
-    }
+    discardObsoleteArtwork(candidate, project);
     id = addArtwork(candidate, asset);
   }
   // Keep the live asset-map identity; the caller installs the new target and
@@ -150,6 +183,7 @@ function addGeneratedArtwork(project, job, asset) {
     const next = candidate.scenes.find(value => value.id === scene.id);
     if (next.mangaArt) scene.mangaArt = next.mangaArt;
     if (next.mangaArtSources) scene.mangaArtSources = next.mangaArtSources;
+    if (next.mangaArtFits) scene.mangaArtFits = next.mangaArtFits;
   }
   return id;
 }
@@ -173,6 +207,11 @@ export function saveArtworkJob(api, owner, job, asset, { rtl = false } = {}) {
       const id = addGeneratedArtwork(p, job, asset), source = job.source + ":" + imageHash(p, asset.data);
       if (isCoverTarget(job)) { p.mangaCover = id; p.mangaCoverSource = source; }
       else {
+        // A new drawing becomes the source for future background extensions.
+        if (scene.mangaArtFits?.[job.key]) {
+          delete scene.mangaArtFits[job.key];
+          if (!Object.keys(scene.mangaArtFits).length) delete scene.mangaArtFits;
+        }
         // Refresh insertion order so retention evicts genuinely older versions.
         if (scene.mangaArt) delete scene.mangaArt[job.key];
         (scene.mangaArt ??= {})[job.key] = id;

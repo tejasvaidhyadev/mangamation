@@ -8,16 +8,18 @@ import {
   exportDraft,
 } from "./model.js";
 import { initializeSync, refreshChangedPanels } from "./sync.js";
+import { MAX_PROJECT_FILE_BYTES } from "./project-limits.js";
 import { esc } from "./art.js";
 import { renderHeader, button, field } from "./app-ui.js";
 import { ProjectLibrary } from "./library.js";
+import { openStartupProject } from "./startup-project.js";
+import { defaultProject } from "./default-project.js";
 import { newSceneAt } from "./writing/writing-model.js";
 import { mountWriting } from "./writing/writing-view.js";
 import { mangaHTML } from "./writing/manga-export.js";
 import { openStoryGenerator, openContinueStory } from "./writing/story-generator-ui.js";
 import { unwrittenScenes } from "./ai/story-generator.js";
-import testStory from "../docs/test-stories/test-story.mangamation.json";
-import thoughtExampleAssets from "../docs/test-stories/thought-cloud-assets.json";
+import { loadExample } from "./example-projects.js";
 import { thoughtCloudExampleProject } from "./writing/thought-example.js";
 import morphdom from "morphdom";
 import { syncEditState, changedSyncDirection } from "./writing/sync-direction.js";
@@ -41,6 +43,13 @@ let project,
   history = [],
   future = [],
   modalReturn = null;
+let projectExportUrl = null;
+let exampleLoad = null;
+let exampleCommitPending = false;
+function releaseProjectExport() {
+  if (projectExportUrl) URL.revokeObjectURL(projectExportUrl);
+  projectExportUrl = null;
+}
 const u = { saving: false, saveError: false, mangaBuild: null };
 let lastEditState = null;
 function notify(message, action) {
@@ -135,7 +144,7 @@ function useRecord(record) {
   history = [];
   future = [];
   Object.assign(u, { saveError: false, saving: false, mangaBuild: null });
-  closeModal();
+  closeModal({ force: true });
   render();
 }
 async function createStory(incoming) {
@@ -170,28 +179,83 @@ function render() {
   updateSaveState();
 }
 async function boot() {
-  app.innerHTML = '<p class="loading">Opening your story library…</p>';
-  try {
-    let record = await library.current();
-    if (!record) {
-      let old = null;
-      try {
-        old = localStorage.getItem(KEY);
-      } catch {
-        /* optional legacy migration */
-      }
-      const initial = old
-        ? validateProject(JSON.parse(old), { restoreSuggestions: true })
-        : figureOneProject();
-      record = await library.create(initial);
+  app.innerHTML = '<p class="loading" role="status">Opening your story library…</p>';
+  let initial, loadError, record, sessionOnly = false;
+  const createDefault = async () => {
+    try {
+      initial ??= await defaultProject({ onProgress: progress => {
+        const status = app.querySelector(".loading");
+        if (status) status.textContent = exampleProgress(progress);
+      } });
+      return initial;
+    } catch (error) {
+      loadError = error;
+      throw error;
     }
-    useRecord(record);
+  };
+  try {
+    record = await openStartupProject(library, {
+      createDefault,
+      readLegacy: () => localStorage.getItem(KEY),
+    });
   } catch (error) {
+    // A download failure is not a storage failure. Keep the library intact and
+    // let the user retry instead of opening an incomplete or duplicate story.
+    if (error === loadError) return showStartupFailure(error);
     library.useMemory();
-    useRecord(await library.create(figureOneProject()));
+    sessionOnly = true;
+    try {
+      record = await library.create(initial ?? await createDefault());
+    } catch (fallbackError) {
+      return showStartupFailure(fallbackError);
+    }
+  }
+  useRecord(record);
+  if (sessionOnly) {
     notify(
       "Browser saving is unavailable. Existing data has not been overwritten. You can keep working; Export your project before closing this tab.",
     );
+  }
+}
+function exampleProgress(progress) {
+  if (progress.stage === "ready") return "Opening your story…";
+  if (progress.stage !== "images") return "Opening example…";
+  const size = progress.totalBytes ? ` · ${Math.round(progress.loadedBytes / 1e6)} / ${Math.round(progress.totalBytes / 1e6)} MB` : "";
+  return `Loading artwork ${progress.completed} / ${progress.total}${size}`;
+}
+function showStartupFailure(error) {
+  app.innerHTML = '<div class="loading"><p role="alert"></p><button type="button" class="primary">Try again</button></div>';
+  app.querySelector("p").textContent = error.message || "Your story could not be opened.";
+  app.querySelector("button").onclick = () => boot();
+}
+async function openExample(factory) {
+  if (exampleLoad) return;
+  const controller = new AbortController();
+  openModal("Opening example", '<p class="example-loading" role="status">Opening example…</p>');
+  exampleLoad = controller;
+  try {
+    const incoming = await factory({ signal: controller.signal, onProgress: progress => {
+      if (exampleLoad !== controller) return;
+      const status = modalRoot.querySelector(".example-loading");
+      if (status) status.textContent = exampleProgress(progress);
+    } });
+    if (controller.signal.aborted) return;
+    await flushSave();
+    if (controller.signal.aborted) return;
+    // Once saving the new record starts, finish it before dismissing the dialog.
+    exampleCommitPending = true;
+    modalRoot.querySelector('[data-action="close-modal"]').disabled = true;
+    useRecord(await library.create(incoming));
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      closeModal({ force: true });
+      notify(error.message || "The example could not be opened. Please try again.");
+    }
+  } finally {
+    if (exampleLoad === controller) {
+      exampleCommitPending = false;
+      exampleLoad = null;
+    }
   }
 }
 const sameStory = (a, b) => {
@@ -296,6 +360,10 @@ function openModal(
   onSubmit = null,
   { wide = false, submit = "Save changes" } = {},
 ) {
+  if (exampleCommitPending) return;
+  exampleLoad?.abort();
+  exampleLoad = null;
+  releaseProjectExport();
   if (!modalRoot.innerHTML) modalReturn = document.activeElement;
   modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><span class="eyebrow">MANGAMATION</span><h2 id="modal-title">${title}</h2></div>${button("close-modal", "", "close", "icon-button", 'aria-label="Close dialog"')}</div><form id="modal-form">${body}${onSubmit ? `<div class="form-error" role="alert"></div><footer>${button("close-modal", "Cancel", "", "secondary")}<button class="primary" type="submit">${submit}</button></footer>` : ""}</form></section></div>`;
   modalRoot.querySelector("input,textarea,select,button")?.focus();
@@ -314,7 +382,12 @@ function openModal(
       }
     };
 }
-function closeModal() {
+function closeModal({ force = false } = {}) {
+  if (exampleCommitPending && !force) return;
+  exampleCommitPending = false;
+  exampleLoad?.abort();
+  exampleLoad = null;
+  releaseProjectExport();
   modalRoot.innerHTML = "";
   modalReturn?.focus();
 }
@@ -362,6 +435,18 @@ function exportModal() {
     "Export your story",
     `<div class="export-options">${button("export-json", "<b>Project file</b><span>Editable backup including your artwork</span>", "download", "export-option")}${button("export-reader", "<b>Manga pages</b><span>Standalone HTML · open offline or print to PDF</span>", "book", "export-option")}${button("export-text", "<b>Written draft</b><span>Scenes, dialogue and visual notes</span>", "pen", "export-option")}</div><p class="form-help">Your stories save in this browser. Export a project file for a portable backup.</p>`,
   );
+  // Keep the project download attached and available for the dialog's lifetime.
+  // Embedded browsers can miss a detached, immediately revoked download link.
+  const projectButton = modalRoot.querySelector('[data-action="export-json"]');
+  const link = document.createElement("a");
+  link.className = projectButton.className;
+  link.innerHTML = projectButton.innerHTML;
+  link.style.color = "inherit";
+  link.style.textDecoration = "none";
+  projectExportUrl = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: "application/json" }));
+  link.href = projectExportUrl;
+  link.download = "mangamation-project.json";
+  projectButton.replaceWith(link);
 }
 function download(filename, content, type) {
   const a = document.createElement("a");
@@ -374,7 +459,7 @@ function download(filename, content, type) {
 function projectModal() {
   openModal(
     "Your story",
-    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("example", "Open example", "book", "secondary")}${button("figure-example", "Open relationship example", "book", "secondary")}${button("thought-example", "Thought cloud examples", "book", "secondary")}${button("test-story", "Open test story", "book", "secondary", 'title="A six-scene story that uses every shot, sound effects, four relation nets and a background photo slot"')}${button("generate-story", "Generate a story with AI", "book", "secondary", 'title="An outline to check and edit, then the scenes: opens as a new story"')}${unwrittenScenes(project).length ? button("continue-story", `Continue generating (${unwrittenScenes(project).length})`, "book", "secondary", 'title="Write only the scenes that have no draft yet"') : ""}</div>`,
+    `${field("Story title", "title", project.title, "text", 'required maxlength="200"')}${field("Chapter / subtitle", "subtitle", project.subtitle, "text", 'maxlength="300"')}<div class="project-options">${button("default-example", "Open default manga", "book", "primary", 'title="The saved Mind the Gulf book, including its generated artwork; opens as a separate story"')}${button("import", "Import project", "upload", "secondary")}${button("new", "New blank story", "plus", "secondary")}${button("gulf-example", "Mind the Gulf", "book", "secondary", 'title="A classroom comedy about prompts, direct manipulation and changing relationships; opens as a new story"')}${button("gulf-reference-demo", "Reference demo", "book", "secondary", 'title="The five-scene Mind the Gulf demo with the supplied sketches, photos and reference cards; opens as a new story"')}${button("example", "Open example", "book", "secondary")}${button("figure-example", "Open relationship example", "book", "secondary")}${button("thought-example", "Thought cloud examples", "book", "secondary")}${button("test-story", "Open test story", "book", "secondary", 'title="A six-scene story that uses every shot, sound effects, four relation nets and a background photo slot"')}${button("generate-story", "Generate a story with AI", "book", "secondary", 'title="An outline to check and edit, then the scenes: opens as a new story"')}${unwrittenScenes(project).length ? button("continue-story", `Continue generating (${unwrittenScenes(project).length})`, "book", "secondary", 'title="Write only the scenes that have no draft yet"') : ""}</div>`,
     (f) =>
       saveModal(() => {
         project.title = f.get("title");
@@ -438,10 +523,13 @@ const actions = {
       { submit: "Create story" },
     ),
   example: () => createStory(exampleProject()),
+  "default-example": () => openExample(defaultProject),
   "figure-example": () => createStory(figureOneProject()),
-  "thought-example": () => createStory(thoughtCloudExampleProject(thoughtExampleAssets)),
-  // the full test story (docs/test-stories), bundled into the app so it opens offline
-  "test-story": () => createStory(validateProject(copy(testStory), { restoreSuggestions: true })),
+  "thought-example": () => openExample(async options => thoughtCloudExampleProject(await loadExample("thought-assets", options))),
+  "gulf-example": () => openExample(async options => validateProject(await loadExample("gulf-example", options), { restoreSuggestions: true })),
+  "gulf-reference-demo": () => openExample(async options => validateProject(await loadExample("gulf-reference-demo", options), { restoreSuggestions: true })),
+  // Hosted examples load only when requested; standalone exports keep them bundled.
+  "test-story": () => openExample(async options => validateProject(await loadExample("test-story", options), { restoreSuggestions: true })),
   // Generate a story with AI: a new story; the open one is never changed
   "generate-story": () => {
     closeModal();
@@ -551,8 +639,8 @@ document.getElementById("import-file").addEventListener("change", async (e) => {
   e.target.value = "";
   if (!file) return;
   try {
-    if (file.size > 45_000_000)
-      throw new Error("Choose a project smaller than 45 MB.");
+    if (file.size > MAX_PROJECT_FILE_BYTES)
+      throw new Error(`Choose a project no larger than ${MAX_PROJECT_FILE_BYTES / 1_000_000} MB.`);
     const incoming = validateProject(JSON.parse(await file.text()));
     await createStory(incoming);
     notify("Imported as a separate story.");
@@ -593,7 +681,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 window.addEventListener("beforeunload", (e) => {
-  if (dirty || savingPromise || library.sessionOnly) {
+  if (dirty || savingPromise || exampleCommitPending || library.sessionOnly) {
     e.preventDefault();
     e.returnValue = "";
   }

@@ -31,6 +31,8 @@ import { openHelp } from "./help-dialog.js";
 import { createLinker } from "./writing-link.js";
 import { setMangaBubbleSide } from "./manga-bubble-side.js";
 import { setMangaThoughtImage, isMangaThoughtTarget, uploadMangaThoughtImage } from "./manga-thought-image.js";
+import { setMangaThoughtPosition } from "./manga-thought-position.js";
+import { setMangaSpeechPosition } from "./manga-speech-position.js";
 
 export function mountWriting(root, api) {
   const st = { playhead: 0, tab: "writing", tool: "select", selection: null, connectFrom: null, pan: {}, sceneId: null, busy: {}, focusKey: null, leftMode: "net", sketching: false, linkFrom: null, rightSceneId: null, mangaRtl: false, mangaLayout: "book" };
@@ -130,6 +132,7 @@ export function mountWriting(root, api) {
   const art = createArtTools(w);
   w.artButton = art.button;
   w.artHasAny = art.hasAny;
+  w.fitMangaPictures = art.fit;
   w.panelMenu = art.panelMenu;
   const netView = createNetView(w);
   const board = createBoard(w);
@@ -1031,6 +1034,30 @@ export function mountWriting(root, api) {
   };
 
   // ---------------------------------------------------------------- text edited in the manga
+  act.moveMangaThought = (data, position) => {
+    let ok = false;
+    const saved = api.commit(() => {
+      ok = setMangaThoughtPosition(api.project, data, position);
+      if (!ok) throw new Error("This thought changed. Open its current panel and try again.");
+    }, null, position === null ? "Reset thought position" : "Move thought bubble");
+    if (!ok) return false;
+    if (saved === false) return true;
+    w.refreshReader?.();
+    api.notifyUndo(position === null ? "Restored automatic thought placement." : "Moved the thought bubble.");
+    return true;
+  };
+  act.moveMangaSpeech = (data, position) => {
+    let ok = false;
+    const saved = api.commit(() => {
+      ok = setMangaSpeechPosition(api.project, data, position);
+      if (!ok) throw new Error("This speech bubble changed. Open its current panel and try again.");
+    }, null, position === null ? "Reset speech position" : "Move speech bubble");
+    if (!ok) return false;
+    if (saved === false) return true;
+    w.refreshReader?.();
+    api.notifyUndo(position === null ? "Restored automatic speech placement." : "Moved the speech bubble.");
+    return true;
+  };
   act.editMangaText = (data, { text, speakerId, textChanged, bubbleSide, thoughtImage, thoughtImageFile, signal }) => {
     if (textChanged === false) {
       const target = { ...data, speaker: speakerId || data.speaker };
@@ -1123,6 +1150,7 @@ export function mountWriting(root, api) {
   const onFocusEsc = (e) => {
     if (e.key !== "Escape" || !root.isConnected || st.preview) return;
     if (document.querySelector(".w-popover, .w-modal-backdrop, [role=dialog], .modal-backdrop")) return;
+    if (draft.cancelMangaGesture()) { e.preventDefault(); e.stopPropagation(); return; }
     if (board.cancelGesture()) { e.preventDefault(); e.stopPropagation(); return; }
     if (st.documentFocus) {
       act.toggleDocumentFocus(false);

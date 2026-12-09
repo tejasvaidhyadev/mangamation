@@ -13,6 +13,7 @@ import { createCanvasSpaceResolver, canvasPercent, stageRectangle, stageGrabOffs
 import { captureCanvasDrag } from "./board-pointer-drag.js";
 import "./board-enhancements.css";
 import { lookOf, palette, toneDefs, bust } from "./manga-art.js";
+import { visualIntent } from "./manga-intent.js";
 import { explainShots, SHOT_LABELS, chapterBeats, scenePacingSummary, nearer, CARD_USE } from "./manga-render.js";
 import {
   MAX_SKETCH_LABELS, MAX_SKETCH_LABEL, MAX_SKETCH_PROMPT,
@@ -791,9 +792,10 @@ export function createBoard(w) {
     const name = (id) => p.personas.find((x) => x.id === id)?.name || "?";
     const seen = el("div", { class: "w-shots", "aria-live": "polite", "aria-label": "How the panels read this note" });
     const show = () => {
-      const parts = explainShots(ta.value, p);
+      const parts = explainShots(ta.value, p), intent = visualIntent(ta.value);
       seen.replaceChildren(...parts.filter(x => x.understood).map(x =>
         el("span", { class: "w-shot" }, `${x.text} → ${[x.kind ? SHOT_LABELS[x.kind] : "Shadow", x.kind && x.shadow ? "in shadow" : "", ...x.who.map(name)].filter(Boolean).join(" · ")}`)),
+        ...(intent ? [el("span", { class: "w-shot", title: "Panel borders update now; rebuild to apply the style inside the artwork." }, `Style → ${intent.label}`)] : []),
         ...(ta.value.trim() ? [el("span", { class: "w-hint" }, "All visual notes guide the generated manga.")] : []));
     };
     let timer = null;
@@ -904,7 +906,7 @@ export function createBoard(w) {
       const n = sceneBeats(s).length;
       return n ? `Background photo: sent to OpenAI with this scene’s ${panels(n)} when drawn with AI` : "Background photo: this scene has no panels yet";
     }
-    if (use === "private") return "Included as scene context when drawing with AI";
+    if (use === "private") return "Board only; not sent to Build manga.";
     if (use === "sfx") {
       if (!String(item.text || "").trim()) return "Write the sound to letter it in action panels";
       const n = count((b) => b.kind === "action");
@@ -1158,7 +1160,7 @@ export function createBoard(w) {
     } else {
       const pacing = scenePacingSummary(api.project, s.id);
       content = [settingBody(s), el("h4", {}, "What happens"), ...textBody("action", s, "Describe the action in this scene", 5),
-        el("h4", {}, "Visual notes"), ...textBody("notes", s, "For example, close-up of hands", 3),
+        el("h4", {}, "Visual notes"), ...textBody("notes", s, "Close-up of hands. Mood: quiet.", 3),
         el("p", { class: "w-hint w-scene-time" }, `Story time ${s.start}–${round1(sceneEnd(s))} · ${pacing.panels} panel${pacing.panels === 1 ? "" : "s"}${pacing.extra ? ` (${pacing.extra} added for text)` : ""} · reads ${netName(api.project, net)}`)];
     }
     editorBody.replaceChildren(...content.filter(Boolean));

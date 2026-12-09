@@ -1,6 +1,8 @@
 import { defineConfig } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { hostedExamplesPlugin } from "./scripts/hosted-examples.mjs";
 
 // Optional, local only: when MANGAMATION_OPENAI_KEY_FILE names a text file holding
 // an OpenAI key, the dev server (npm run dev, on 127.0.0.1) hands it to the page at
@@ -28,8 +30,16 @@ function localKey(req, res, next) {
   res.end(key);
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const hosted = mode === "hosted";
+  return {
   publicDir: false,
+  resolve: {
+    alias: hosted ? [
+      { find: /^\.\/default-project\.js$/, replacement: fileURLToPath(new URL("./src/hosted/default-project.js", import.meta.url)) },
+      { find: /^\.\/example-projects\.js$/, replacement: fileURLToPath(new URL("./src/hosted/example-projects.js", import.meta.url)) },
+    ] : [],
+  },
   plugins: [
     {
       name: "local-openai-key",
@@ -44,10 +54,11 @@ export default defineConfig({
           `<!--\n${readFileSync(new URL("./public/THIRD-PARTY-LICENSES.txt", import.meta.url), "utf8").replaceAll("-->", "-- >")}\n-->\n</head>`,
         ),
     },
-    viteSingleFile({ removeViteModuleLoader: true }),
+    hosted ? hostedExamplesPlugin() : viteSingleFile({ removeViteModuleLoader: true }),
   ],
   base: "./",
   server: { host: "127.0.0.1", port: 4178, strictPort: true },
   preview: { host: "127.0.0.1", port: 4178, strictPort: true },
-  build: { outDir: "dist", target: "es2022" },
+  build: { outDir: hosted ? "dist-hosted" : "dist", target: "es2022" },
+  };
 });

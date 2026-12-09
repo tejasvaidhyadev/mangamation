@@ -14,7 +14,8 @@ test("the bundled editable example contains three distinct image thoughts and pr
   const svg = renderPages(project, { rtl: false }).join("");
   assert.equal((svg.match(/class="m-thought-image"/g) || []).length, 3);
   assert.doesNotMatch(svg, /AN ENVELOPE ON THE STATION BENCH|A KEY BENEATH THE PAPER LINING|A GARDEN ABOVE THE STATION/);
-  for (const caption of ["Earlier that evening.", "The clue was inside.", "What waits upstairs?"]) assert.ok(svg.includes(caption));
+  const printed = [...svg.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map(match => match[1]).join(" ").replace(/\s+/g, " ");
+  for (const caption of ["Earlier that evening.", "The clue was inside.", "What waits upstairs?"]) assert.ok(printed.includes(caption));
   assert.deepEqual(validateProject(JSON.parse(JSON.stringify(project))).scenes.map(s => s.draft), project.scenes.map(s => s.draft));
   assert.equal((mangaHTML(project).match(/class="m-thought-image"/g) || []).length, 3);
   assert.deepEqual(project, before);

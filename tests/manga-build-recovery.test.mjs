@@ -9,19 +9,21 @@ import { makePNG } from "../scripts/png.mjs";
 const image = n => ({ name: `image-${n}.png`, data: "data:image/png;base64," + makePNG(2, 2, () => [n, 70, 90]).toString("base64") });
 function referenceStory() {
   const p = figureOneProject(), scene = p.scenes[0];
-  p.scenes = [scene]; scene.cast = ["pa", "pb", "pc"];
-  scene.duration = 2; scene.draft = "A, B and C wait by the gate."; scene.dialogue = ""; scene.notes = "";
-  p.assets = { "asset-b": image(20), "asset-c": image(40), "asset-place": image(60) };
+  p.personas.push({ id: "pd", name: "D" });
+  p.nets.forEach(net => net.personaIds.push("pd"));
+  p.scenes = [scene]; scene.cast = ["pa", "pb", "pc", "pd"];
+  scene.duration = 2; scene.draft = "A, B, C and D wait by the gate."; scene.dialogue = ""; scene.notes = "";
+  p.assets = { "asset-b": image(20), "asset-c": image(40), "asset-d": image(50), "asset-place": image(60) };
   scene.settingImage = "asset-place";
-  scene.board = { notes: [], pos: {}, images: ["pb", "pc"].map((id, i) => ({
-    id: `portrait-${id}`, asset: i ? "asset-c" : "asset-b", caption: "", x: 0, y: 0, link: { kind: "persona", id },
+  scene.board = { notes: [], pos: {}, images: ["pb", "pc", "pd"].map((id, i) => ({
+    id: `portrait-${id}`, asset: ["asset-b", "asset-c", "asset-d"][i], caption: "", x: 0, y: 0, link: { kind: "persona", id },
   })) };
   const raw = artPlan(p, { rtl: false });
-  // A close-up followed by a scene containing three people exercises reference
+  // A close-up followed by a scene containing four people exercises reference
   // budgeting independently of the renderer's automatic shot selection.
   const plan = [
     { ...raw[0], key: "firstface", kind: "close", cast: ["pa"], faceIds: ["pa"], main: "pa", shadow: false, prompt: "A close-up portrait of A." },
-    { ...raw[1], key: "threefaces", kind: "two", cast: ["pa", "pb", "pc"], faceIds: ["pa", "pb", "pc"], main: "pa", shadow: false, prompt: "A, B and C face one another." },
+    { ...raw[1], key: "fourfaces", kind: "two", cast: ["pa", "pb", "pc", "pd"], faceIds: ["pa", "pb", "pc", "pd"], main: "pa", shadow: false, prompt: "A, B, C and D face one another." },
   ];
   return { p, scene, plan };
 }
@@ -30,7 +32,7 @@ test("preflight sees future character references and blocks the whole run before
   const { p, plan } = referenceStory(), before = copy(p);
   assert.ok(plan.every(item => !captureArtworkJob(p, plan, item).request.omittedReferences.some(ref => ref.required)), "current requests alone falsely appear to fit");
   const projected = previewMangaBuildRequests(p, plan);
-  assert.ok(projected[1].job.request.omittedReferences.some(ref => ref.required && /C/.test(ref.label)));
+  assert.ok(projected[1].job.request.omittedReferences.some(ref => ref.required && /D/.test(ref.label)));
   let paidRequests = 0;
   const build = async () => {
     for (const target of preflightMangaBuild(p, plan)) { assert.ok(target); paidRequests++; }
@@ -59,15 +61,15 @@ test("per-panel guides omit off-camera people while preserving the authored scen
   const one = captureArtworkJob(p, plan, plan[0]);
   const guide = one.request.references.find(ref => ref.role === "sketch").data;
   assert.match(guide, />A<\/text>/);
-  assert.doesNotMatch(guide, />[BC]<\/text>/);
+  assert.doesNotMatch(guide, />[BCD]<\/text>/);
   const environment = { ...plan[0], kind: "setting", main: null, cast: [], faceIds: [] };
   assert.ok(!captureArtworkJob(p, plan, environment).request.references.some(ref => ref.role === "sketch"));
   scene.strokes = [[[10, 15], [35, 40]]];
   const sketched = captureArtworkJob(p, plan, environment).request.references.find(ref => ref.role === "sketch").data;
   assert.match(sketched, /Author’s action sketch/);
   assert.match(sketched, /polyline/);
-  assert.doesNotMatch(sketched, />[ABC]<\/text>/);
-  assert.deepEqual(scene.cast, ["pa", "pb", "pc"]);
+  assert.doesNotMatch(sketched, />[ABCD]<\/text>/);
+  assert.deepEqual(scene.cast, ["pa", "pb", "pc", "pd"]);
 });
 
 test("saving the 401st artwork version keeps every current panel through reload and Undo", () => {

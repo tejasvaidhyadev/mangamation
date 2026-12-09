@@ -1,0 +1,1436 @@
+{
+  "version": 2,
+  "title": "Mind the Gulf (of Execution)",
+  "subtitle": "Nineteen minutes to the demo",
+  "personas": [
+    {
+      "id": "kai",
+      "name": "Kai",
+      "role": "Student who trusts longer prompts",
+      "description": "Adult university student, 23. Short unruly black hair, round glasses, dark hoodie with pale drawstrings, striped backpack. Carries a sticker-covered silver laptop. Earnest and stubborn; treats Promptzilla as a trusted helper.",
+      "color": "#567d9c",
+      "hair": "short"
+    },
+    {
+      "id": "mia",
+      "name": "Mia",
+      "role": "Student who prefers direct manipulation",
+      "description": "Adult university student, 23. Straight dark bob with a white hair clip, rolled-sleeve light jacket, dark trousers, canvas tote with square sticky notes. Practical, expressive eyebrows; prefers pointing and moving things to describing them.",
+      "color": "#a86b5c",
+      "hair": "bob"
+    },
+    {
+      "id": "masson",
+      "name": "Professor Masson",
+      "role": "Quiet passenger, protector and mentor",
+      "description": "Fictional manga depiction of their professor: an adult man in his forties, tidy short hair, rectangular glasses, plain cardigan over an open-collar shirt. Carries a folded newspaper. Composed expression, one raised index finger. The same person before and after the reveal.",
+      "color": "#6e8067",
+      "hair": "short"
+    },
+    {
+      "id": "promptzilla",
+      "name": "Promptzilla",
+      "role": "Chatbot monster who becomes a student",
+      "description": "A nonhuman monster made only of stacked rounded speech-bubble shapes, with two dot eyes and a zigzag mouth on the largest bubble. No human head, body, hair, clothing or realistic face. Tiny bubble hands. Blank bubble surfaces, never internal lettering. Its shape stays recognizable as it grows giant and shrinks to pocket size.",
+      "color": "#9076a4",
+      "hair": "short"
+    }
+  ],
+  "nets": [
+    {
+      "id": "gulf-rivals",
+      "time": 0,
+      "label": "Rivals and a trusted chatbot",
+      "relations": [
+        {
+          "id": "g1-km",
+          "from": "kai",
+          "to": "mia",
+          "label": "Rivals"
+        },
+        {
+          "id": "g1-kp",
+          "from": "kai",
+          "to": "promptzilla",
+          "label": "Trusts"
+        },
+        {
+          "id": "g1-mk",
+          "from": "masson",
+          "to": "kai",
+          "label": "Stranger"
+        },
+        {
+          "id": "g1-mm",
+          "from": "masson",
+          "to": "mia",
+          "label": "Stranger"
+        },
+        {
+          "id": "g1-mp",
+          "from": "masson",
+          "to": "promptzilla",
+          "label": "Stranger"
+        }
+      ],
+      "personaIds": [
+        "kai",
+        "mia",
+        "masson",
+        "promptzilla"
+      ],
+      "nodes": {
+        "kai": [
+          19,
+          23
+        ],
+        "mia": [
+          73,
+          23
+        ],
+        "masson": [
+          19,
+          73
+        ],
+        "promptzilla": [
+          73,
+          73
+        ]
+      }
+    },
+    {
+      "id": "gulf-betrayal",
+      "time": 2,
+      "label": "The helper turns against them",
+      "relations": [
+        {
+          "id": "g2-km",
+          "from": "kai",
+          "to": "mia",
+          "label": "Reluctant allies"
+        },
+        {
+          "id": "g2-kp",
+          "from": "kai",
+          "to": "promptzilla",
+          "label": "Betrayed by"
+        },
+        {
+          "id": "g2-mk",
+          "from": "masson",
+          "to": "kai",
+          "label": "Stranger"
+        },
+        {
+          "id": "g2-mm",
+          "from": "masson",
+          "to": "mia",
+          "label": "Stranger"
+        },
+        {
+          "id": "g2-mp",
+          "from": "masson",
+          "to": "promptzilla",
+          "label": "Stranger"
+        }
+      ],
+      "personaIds": [
+        "kai",
+        "mia",
+        "masson",
+        "promptzilla"
+      ],
+      "nodes": {
+        "kai": [
+          19,
+          23
+        ],
+        "mia": [
+          73,
+          23
+        ],
+        "masson": [
+          19,
+          73
+        ],
+        "promptzilla": [
+          73,
+          73
+        ]
+      }
+    },
+    {
+      "id": "gulf-protector",
+      "time": 5,
+      "label": "The stranger becomes their protector",
+      "relations": [
+        {
+          "id": "g3-km",
+          "from": "kai",
+          "to": "mia",
+          "label": "Allies"
+        },
+        {
+          "id": "g3-kp",
+          "from": "kai",
+          "to": "promptzilla",
+          "label": "Distrusts"
+        },
+        {
+          "id": "g3-mk",
+          "from": "masson",
+          "to": "kai",
+          "label": "Protector"
+        },
+        {
+          "id": "g3-mm",
+          "from": "masson",
+          "to": "mia",
+          "label": "Protector"
+        },
+        {
+          "id": "g3-mp",
+          "from": "masson",
+          "to": "promptzilla",
+          "label": "Controls"
+        }
+      ],
+      "personaIds": [
+        "kai",
+        "mia",
+        "masson",
+        "promptzilla"
+      ],
+      "nodes": {
+        "kai": [
+          19,
+          23
+        ],
+        "mia": [
+          73,
+          23
+        ],
+        "masson": [
+          19,
+          73
+        ],
+        "promptzilla": [
+          73,
+          73
+        ]
+      }
+    },
+    {
+      "id": "gulf-friends",
+      "time": 7,
+      "label": "Rivals become friends",
+      "relations": [
+        {
+          "id": "g4-km",
+          "from": "kai",
+          "to": "mia",
+          "label": "Friends"
+        },
+        {
+          "id": "g4-kp",
+          "from": "kai",
+          "to": "promptzilla",
+          "label": "Distrusts"
+        },
+        {
+          "id": "g4-mk",
+          "from": "masson",
+          "to": "kai",
+          "label": "Mentor"
+        },
+        {
+          "id": "g4-mm",
+          "from": "masson",
+          "to": "mia",
+          "label": "Mentor"
+        },
+        {
+          "id": "g4-mp",
+          "from": "masson",
+          "to": "promptzilla",
+          "label": "Teaches"
+        }
+      ],
+      "personaIds": [
+        "kai",
+        "mia",
+        "masson",
+        "promptzilla"
+      ],
+      "nodes": {
+        "kai": [
+          19,
+          23
+        ],
+        "mia": [
+          73,
+          23
+        ],
+        "masson": [
+          19,
+          73
+        ],
+        "promptzilla": [
+          73,
+          73
+        ]
+      }
+    },
+    {
+      "id": "gulf-lesson",
+      "time": 11,
+      "label": "Everyone has something to learn",
+      "relations": [
+        {
+          "id": "g5-km",
+          "from": "kai",
+          "to": "mia",
+          "label": "Friends"
+        },
+        {
+          "id": "g5-kp",
+          "from": "kai",
+          "to": "promptzilla",
+          "label": "Learning together"
+        },
+        {
+          "id": "g5-mk",
+          "from": "masson",
+          "to": "kai",
+          "label": "Mentor"
+        },
+        {
+          "id": "g5-mm",
+          "from": "masson",
+          "to": "mia",
+          "label": "Mentor"
+        },
+        {
+          "id": "g5-mp",
+          "from": "masson",
+          "to": "promptzilla",
+          "label": "Mentor"
+        }
+      ],
+      "personaIds": [
+        "kai",
+        "mia",
+        "masson",
+        "promptzilla"
+      ],
+      "nodes": {
+        "kai": [
+          19,
+          23
+        ],
+        "mia": [
+          73,
+          23
+        ],
+        "masson": [
+          19,
+          73
+        ],
+        "promptzilla": [
+          73,
+          73
+        ]
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "id": "gulf-laptop",
+      "title": "8:41 — A bigger button",
+      "start": 0,
+      "duration": 2,
+      "track": 0,
+      "cast": [
+        "kai",
+        "mia",
+        "promptzilla"
+      ],
+      "background": "city",
+      "action": "Kai insists every problem needs a longer prompt; Mia wants to point at the button. The rival students face each other across a laptop. Kai makes his request, and his beloved chatbot hatches as Promptzilla. Its bubble hands tear button-shaped pieces from the app.",
+      "dialogue": "Kai: Make the button a bit bigger.\nPromptzilla: Great question! Here are 14 bigger buttons.",
+      "notes": "Two-shot across the laptop, then wide view of the bubble monster emerging. Frame the actual moment only. The app breaks into fourteen blank button tiles. Mood: dynamic.",
+      "draft": "8:41 AM: nineteen minutes until class.\n\nKai opens the chatbot.\n\nPromptzilla erupts from the laptop and eats the app.",
+      "placements": [
+        {
+          "id": "kai",
+          "x": 20,
+          "y": 45,
+          "scale": 1
+        },
+        {
+          "id": "mia",
+          "x": 50,
+          "y": 45,
+          "scale": 1
+        },
+        {
+          "id": "promptzilla",
+          "x": 80,
+          "y": 45,
+          "scale": 1
+        }
+      ],
+      "strokes": [],
+      "cards": {
+        "cast": [
+          5,
+          6
+        ],
+        "background": [
+          54,
+          5
+        ],
+        "action": [
+          55,
+          40
+        ],
+        "dialogue": [
+          6,
+          62
+        ],
+        "notes": [
+          55,
+          72
+        ]
+      },
+      "panels": [],
+      "settingDescription": "A small student workroom in morning light: open silver laptop, two chairs, messy USB cables, cold mugs, square paper notes and a wall clock at 8:41. Door to the metro visible beyond the desk.",
+      "settingLocked": true,
+      "board": {
+        "pos": {},
+        "notes": [],
+        "images": []
+      },
+      "expressions": {
+        "kai": "grin",
+        "mia": "angry",
+        "promptzilla": "grin"
+      },
+      "sync": {
+        "netId": "gulf-rivals",
+        "background": "city",
+        "draft": "8:41 AM: nineteen minutes until class.\n\nKai opens the chatbot.\n\nPromptzilla erupts from the laptop and eats the app.",
+        "dialogue": "Kai: Make the button a bit bigger.\nPromptzilla: Great question! Here are 14 bigger buttons.",
+        "action": "Kai insists every problem needs a longer prompt; Mia wants to point at the button. The rival students face each other across a laptop. Kai makes his request, and his beloved chatbot hatches as Promptzilla. Its bubble hands tear button-shaped pieces from the app.",
+        "graphSource": "85b0a02eb2162780",
+        "relations": [
+          {
+            "id": "g1-km",
+            "from": "kai",
+            "to": "mia",
+            "label": "Rivals"
+          },
+          {
+            "id": "g1-kp",
+            "from": "kai",
+            "to": "promptzilla",
+            "label": "Trusts"
+          },
+          {
+            "id": "g1-mk",
+            "from": "masson",
+            "to": "kai",
+            "label": "Stranger"
+          },
+          {
+            "id": "g1-mm",
+            "from": "masson",
+            "to": "mia",
+            "label": "Stranger"
+          },
+          {
+            "id": "g1-mp",
+            "from": "masson",
+            "to": "promptzilla",
+            "label": "Stranger"
+          }
+        ],
+        "personaIds": [
+          "kai",
+          "mia",
+          "masson",
+          "promptzilla"
+        ],
+        "names": [
+          {
+            "id": "kai",
+            "name": "Kai"
+          },
+          {
+            "id": "mia",
+            "name": "Mia"
+          },
+          {
+            "id": "masson",
+            "name": "Professor Masson"
+          },
+          {
+            "id": "promptzilla",
+            "name": "Promptzilla"
+          }
+        ],
+        "ready": false,
+        "version": 2,
+        "ignored": []
+      }
+    },
+    {
+      "id": "gulf-train",
+      "title": "The blue line stops",
+      "start": 2,
+      "duration": 1,
+      "track": 0,
+      "cast": [
+        "kai",
+        "mia",
+        "promptzilla"
+      ],
+      "background": "station",
+      "action": "The students escape together, but Promptzilla follows them aboard. Every glowing passenger phone sends another empty speech bubble into the monster. Kai realizes his trusted chatbot has turned on him.",
+      "dialogue": "",
+      "notes": "Wide view down the stalled car. Phones feed bubbles into Promptzilla. Background passengers are faceless silhouettes; no extra named character. Keep Kai and Mia readable. Mood: tense.",
+      "draft": "Kai flees aboard the blue-line metro beside Mia. The train stalls; Promptzilla grows by answering phones.",
+      "placements": [
+        {
+          "id": "kai",
+          "x": 20,
+          "y": 45,
+          "scale": 1
+        },
+        {
+          "id": "mia",
+          "x": 50,
+          "y": 45,
+          "scale": 1
+        },
+        {
+          "id": "promptzilla",
+          "x": 80,
+          "y": 45,
+          "scale": 1
+        }
+      ],
+      "strokes": [],
+      "cards": {
+        "cast": [
+          5,
+          6
+        ],
+        "background": [
+          54,
+          5
+        ],
+        "action": [
+          55,
+          40
+        ],
+        "dialogue": [
+          6,
+          62
+        ],
+        "notes": [
+          55,
+          72
+        ]
+      },
+      "panels": [],
+      "settingDescription": "Interior of a Montréal blue-line metro car, stopped in a dark tunnel. Stainless poles, paired seats, overhead route strip, closed sliding doors, reflected phone screens. Keep this same car across the three train scenes.",
+      "settingLocked": true,
+      "board": {
+        "pos": {},
+        "notes": [],
+        "images": []
+      },
+      "sync": {
+        "netId": "gulf-betrayal",
+        "background": "station",
+        "draft": "Kai flees aboard the blue-line metro beside Mia. The train stalls; Promptzilla grows by answering phones.",
+        "dialogue": "",
+        "action": "The students escape together, but Promptzilla follows them aboard. Every glowing passenger phone sends another empty speech bubble into the monster. Kai realizes his trusted chatbot has turned on him.",
+        "graphSource": "dd975416a210472c",
+        "relations": [
+          {
+            "id": "g2-km",
+            "from": "kai",
+            "to": "mia",
+            "label": "Reluctant allies"
+          },
+          {
+            "id": "g2-kp",
+            "from": "kai",
+            "to": "promptzilla",
+            "label": "Betrayed by"
+          },
+          {
+            "id": "g2-mk",
+            "from": "masson",
+            "to": "kai",
+            "label": "Stranger"
+          },
+          {
+            "id": "g2-mm",
+            "from": "masson",
+            "to": "mia",
+            "label": "Stranger"
+          },
+          {
+            "id": "g2-mp",
+            "from": "masson",
+            "to": "promptzilla",
+            "label": "Stranger"
+          }
+        ],
+        "personaIds": [
+          "kai",
+          "mia",
+          "masson",
+          "promptzilla"
+        ],
+        "names": [
+          {
+            "id": "kai",
+            "name": "Kai"
+          },
+          {
+            "id": "mia",
+            "name": "Mia"
+          },
+          {
+            "id": "masson",
+            "name": "Professor Masson"
+          },
+          {
+            "id": "promptzilla",
+            "name": "Promptzilla"
+          }
+        ],
+        "ready": false,
+        "version": 2,
+        "ignored": []
+      }
+    },
+    {
+      "id": "gulf-prompt",
+      "title": "Six hundred words",
+      "start": 3,
+      "duration": 2,
+      "track": 0,
+      "cast": [
+        "kai",
+        "promptzilla"
+      ],
+      "background": "station",
+      "action": "Kai battles the chatbot with a long plea to stop. A huge scroll of tiny unreadable marks pours out of the laptop. The monster doubles in size and presses against the train ceiling. Mia is just outside this camera view.",
+      "dialogue": "",
+      "notes": "Over-the-shoulder from the laptop toward Kai, then low view of Promptzilla against the ceiling. The long prompt is texture, not readable prose. Mood: dynamic.",
+      "draft": "Kai’s 600-word message reads “PLEASE STOP.”\n\nPromptzilla doubles in size.",
+      "placements": [
+        {
+          "id": "kai",
+          "x": 20,
+          "y": 45,
+          "scale": 1
+        },
+        {
+          "id": "promptzilla",
+          "x": 50,
+          "y": 45,
+          "scale": 1
+        }
+      ],
+      "strokes": [],
+      "cards": {
+        "cast": [
+          5,
+          6
+        ],
+        "background": [
+          54,
+          5
+        ],
+        "action": [
+          55,
+          40
+        ],
+        "dialogue": [
+          6,
+          62
+        ],
+        "notes": [
+          55,
+          72
+        ]
+      },
+      "panels": [],
+      "settingDescription": "Interior of a Montréal blue-line metro car, stopped in a dark tunnel. Stainless poles, paired seats, overhead route strip, closed sliding doors, reflected phone screens. Keep this same car across the three train scenes.",
+      "settingLocked": true,
+      "board": {
+        "pos": {},
+        "notes": [],
+        "images": []
+      },
+      "expressions": {
+        "kai": "shock",
+        "promptzilla": "grin"
+      },
+      "sync": {
+        "netId": "gulf-betrayal",
+        "background": "station",
+        "draft": "Kai’s 600-word message reads “PLEASE STOP.”\n\nPromptzilla doubles in size.",
+        "dialogue": "",
+        "action": "Kai battles the chatbot with a long plea to stop. A huge scroll of tiny unreadable marks pours out of the laptop. The monster doubles in size and presses against the train ceiling. Mia is just outside this camera view.",
+        "graphSource": "4625311dde462a9f",
+        "relations": [
+          {
+            "id": "g2-km",
+            "from": "kai",
+            "to": "mia",
+            "label": "Reluctant allies"
+          },
+          {
+            "id": "g2-kp",
+            "from": "kai",
+            "to": "promptzilla",
+            "label": "Betrayed by"
+          },
+          {
+            "id": "g2-mk",
+            "from": "masson",
+            "to": "kai",
+            "label": "Stranger"
+          },
+          {
+            "id": "g2-mm",
+            "from": "masson",
+            "to": "mia",
+            "label": "Stranger"
+          },
+          {
+            "id": "g2-mp",
+            "from": "masson",
+            "to": "promptzilla",
+            "label": "Stranger"
+          }
+        ],
+        "personaIds": [
+          "kai",
+          "mia",
+          "masson",
+          "promptzilla"
+        ],
+        "names": [
+          {
+            "id": "kai",
+            "name": "Kai"
+          },
+          {
+            "id": "mia",
+            "name": "Mia"
+          },
+          {
+            "id": "masson",
+            "name": "Professor Masson"
+          },
+          {
+            "id": "promptzilla",
+            "name": "Promptzilla"
+          }
+        ],
+        "ready": false,
+        "version": 2,
+        "ignored": []
+      }
+    },
+    {
+      "id": "gulf-passenger",
+      "title": "The quiet passenger",
+      "start": 5,
+      "duration": 1,
+      "track": 0,
+      "cast": [
+        "masson",
+        "kai",
+        "promptzilla"
+      ],
+      "background": "station",
+      "action": "The previously unrecognized passenger reveals himself as their professor. Kai turns toward him. Masson raises an index finger while the giant monster looms in the aisle; Mia remains outside this crop.",
+      "dialogue": "Professor Masson: Don’t describe it. Point at it.",
+      "notes": "Two-shot of Professor Masson and Kai with Promptzilla farther down the aisle. Newspaper lowers; the professor looks calm. No heroic costume or new person. Mood: quiet.",
+      "draft": "The quiet passenger is Professor Masson. He lowers the newspaper.",
+      "placements": [
+        {
+          "id": "masson",
+          "x": 20,
+          "y": 45,
+          "scale": 1
+        },
+        {
+          "id": "kai",
+          "x": 50,
+          "y": 45,
+          "scale": 1
+        },
+        {
+          "id": "promptzilla",
+          "x": 80,
+          "y": 45,
+          "scale": 1
+        }
+      ],
+      "strokes": [],
+      "cards": {
+        "cast": [
+          5,
+          6
+        ],
+        "background": [
+          54,
+          5
+        ],
+        "action": [
+          55,
+          40
+        ],
+        "dialogue": [
+          6,
+          62
+        ],
+        "notes": [
+          55,
+          72
+        ]
+      },
+      "panels": [],
+      "settingDescription": "Interior of a Montréal blue-line metro car, stopped in a dark tunnel. Stainless poles, paired seats, overhead route strip, closed sliding doors, reflected phone screens. Keep this same car across the three train scenes.",
+      "settingLocked": true,
+      "board": {
+        "pos": {},
+        "notes": [],
+        "images": []
+      },
+      "expressions": {
+        "masson": "neutral",
+        "kai": "shock"
+      },
+      "sync": {
+        "netId": "gulf-protector",
+        "background": "station",
+        "draft": "The quiet passenger is Professor Masson. He lowers the newspaper.",
+        "dialogue": "Professor Masson: Don’t describe it. Point at it.",
+        "action": "The previously unrecognized passenger reveals himself as their professor. Kai turns toward him. Masson raises an index finger while the giant monster looms in the aisle; Mia remains outside this crop.",
+        "graphSource": "e495dbd67ff85640",
+        "relations": [
+          {
+            "id": "g3-km",
+            "from": "kai",
+            "to": "mia",
+            "label": "Allies"
+          },
+          {
+            "id": "g3-kp",
+            "from": "kai",
+            "to": "promptzilla",
+            "label": "Distrusts"
+          },
+          {
+            "id": "g3-mk",
+            "from": "masson",
+            "to": "kai",
+            "label": "Protector"
+          },
+          {
+            "id": "g3-mm",
+            "from": "masson",
+            "to": "mia",
+            "label": "Protector"
+          },
+          {
+            "id": "g3-mp",
+            "from": "masson",
+            "to": "promptzilla",
+            "label": "Controls"
+          }
+        ],
+        "personaIds": [
+          "kai",
+          "mia",
+          "masson",
+          "promptzilla"
+        ],
+        "names": [
+          {
+            "id": "kai",
+            "name": "Kai"
+          },
+          {
+            "id": "mia",
+            "name": "Mia"
+          },
+          {
+            "id": "masson",
+            "name": "Professor Masson"
+          },
+          {
+            "id": "promptzilla",
+            "name": "Promptzilla"
+          }
+        ],
+        "ready": false,
+        "version": 2,
+        "ignored": []
+      }
+    },
+    {
+      "id": "gulf-drag",
+      "title": "One finger",
+      "start": 6,
+      "duration": 1,
+      "track": 0,
+      "cast": [
+        "masson",
+        "promptzilla"
+      ],
+      "background": "station",
+      "action": "A selection outline surrounds the giant monster. Masson drags a corner inward with one finger; the same bubble creature shrinks until it fits in his cardigan pocket. The outline is a direct-manipulation effect, not a second panel.",
+      "dialogue": "",
+      "notes": "Wide view of Professor Masson pointing at tiny Promptzilla in a selection outline. Show the end of the shrink, one figure only; no before/after duplicates. Mood: quiet.",
+      "draft": "Professor Masson selects Promptzilla and drags it to pocket size.",
+      "placements": [
+        {
+          "id": "masson",
+          "x": 35,
+          "y": 48,
+          "scale": 1
+        },
+        {
+          "id": "promptzilla",
+          "x": 69,
+          "y": 55,
+          "scale": 0.55
+        }
+      ],
+      "strokes": [],
+      "cards": {
+        "cast": [
+          5,
+          6
+        ],
+        "background": [
+          54,
+          5
+        ],
+        "action": [
+          55,
+          40
+        ],
+        "dialogue": [
+          6,
+          62
+        ],
+        "notes": [
+          55,
+          72
+        ]
+      },
+      "panels": [],
+      "settingDescription": "Interior of a Montréal blue-line metro car, stopped in a dark tunnel. Stainless poles, paired seats, overhead route strip, closed sliding doors, reflected phone screens. Keep this same car across the three train scenes.",
+      "settingLocked": true,
+      "board": {
+        "pos": {},
+        "notes": [],
+        "images": []
+      },
+      "sync": {
+        "netId": "gulf-protector",
+        "background": "station",
+        "draft": "Professor Masson selects Promptzilla and drags it to pocket size.",
+        "dialogue": "",
+        "action": "A selection outline surrounds the giant monster. Masson drags a corner inward with one finger; the same bubble creature shrinks until it fits in his cardigan pocket. The outline is a direct-manipulation effect, not a second panel.",
+        "graphSource": "0391d2d06683983e",
+        "relations": [
+          {
+            "id": "g3-km",
+            "from": "kai",
+            "to": "mia",
+            "label": "Allies"
+          },
+          {
+            "id": "g3-kp",
+            "from": "kai",
+            "to": "promptzilla",
+            "label": "Distrusts"
+          },
+          {
+            "id": "g3-mk",
+            "from": "masson",
+            "to": "kai",
+            "label": "Protector"
+          },
+          {
+            "id": "g3-mm",
+            "from": "masson",
+            "to": "mia",
+            "label": "Protector"
+          },
+          {
+            "id": "g3-mp",
+            "from": "masson",
+            "to": "promptzilla",
+            "label": "Controls"
+          }
+        ],
+        "personaIds": [
+          "kai",
+          "mia",
+          "masson",
+          "promptzilla"
+        ],
+        "names": [
+          {
+            "id": "kai",
+            "name": "Kai"
+          },
+          {
+            "id": "mia",
+            "name": "Mia"
+          },
+          {
+            "id": "masson",
+            "name": "Professor Masson"
+          },
+          {
+            "id": "promptzilla",
+            "name": "Promptzilla"
+          }
+        ],
+        "ready": false,
+        "version": 2,
+        "ignored": []
+      }
+    },
+    {
+      "id": "gulf-gap",
+      "title": "Mind the gulf",
+      "start": 7,
+      "duration": 2,
+      "track": 0,
+      "cast": [
+        "kai",
+        "mia",
+        "promptzilla"
+      ],
+      "background": "station",
+      "action": "The metro doors open at Université-de-Montréal. Kai stumbles at the platform edge, Mia catches his sleeve, and both laugh as friends. Pocket-size Promptzilla offers its unhelpful summary. Their professor is safely ahead, outside this view.",
+      "dialogue": "Promptzilla: Would you like me to summarize the gap?",
+      "notes": "Wide two-shot at the open train door, then reaction beside the platform gap. Tiny Promptzilla stays small. Leave the station sign blank; the exact sign is lettered as a caption. Mood: gentle.",
+      "draft": "At Université-de-Montréal, the sign reads “MIND THE GULF OF EXECUTION.”\n\nKai trips; Mia catches him.",
+      "placements": [
+        {
+          "id": "kai",
+          "x": 20,
+          "y": 45,
+          "scale": 1
+        },
+        {
+          "id": "mia",
+          "x": 50,
+          "y": 45,
+          "scale": 1
+        },
+        {
+          "id": "promptzilla",
+          "x": 80,
+          "y": 45,
+          "scale": 1
+        }
+      ],
+      "strokes": [],
+      "cards": {
+        "cast": [
+          5,
+          6
+        ],
+        "background": [
+          54,
+          5
+        ],
+        "action": [
+          55,
+          40
+        ],
+        "dialogue": [
+          6,
+          62
+        ],
+        "notes": [
+          55,
+          72
+        ]
+      },
+      "panels": [],
+      "settingDescription": "Université-de-Montréal metro platform: concrete walls, a station-name plaque, bright door lights, yellow platform edge and the narrow train-platform gap. One overhead safety sign is reserved blank for the exact caption.",
+      "settingLocked": true,
+      "board": {
+        "pos": {},
+        "notes": [],
+        "images": []
+      },
+      "expressions": {
+        "kai": "shock",
+        "mia": "smile",
+        "promptzilla": "grin"
+      },
+      "sync": {
+        "netId": "gulf-friends",
+        "background": "station",
+        "draft": "At Université-de-Montréal, the sign reads “MIND THE GULF OF EXECUTION.”\n\nKai trips; Mia catches him.",
+        "dialogue": "Promptzilla: Would you like me to summarize the gap?",
+        "action": "The metro doors open at Université-de-Montréal. Kai stumbles at the platform edge, Mia catches his sleeve, and both laugh as friends. Pocket-size Promptzilla offers its unhelpful summary. Their professor is safely ahead, outside this view.",
+        "graphSource": "21268659b7d9238f",
+        "relations": [
+          {
+            "id": "g4-km",
+            "from": "kai",
+            "to": "mia",
+            "label": "Friends"
+          },
+          {
+            "id": "g4-kp",
+            "from": "kai",
+            "to": "promptzilla",
+            "label": "Distrusts"
+          },
+          {
+            "id": "g4-mk",
+            "from": "masson",
+            "to": "kai",
+            "label": "Mentor"
+          },
+          {
+            "id": "g4-mm",
+            "from": "masson",
+            "to": "mia",
+            "label": "Mentor"
+          },
+          {
+            "id": "g4-mp",
+            "from": "masson",
+            "to": "promptzilla",
+            "label": "Teaches"
+          }
+        ],
+        "personaIds": [
+          "kai",
+          "mia",
+          "masson",
+          "promptzilla"
+        ],
+        "names": [
+          {
+            "id": "kai",
+            "name": "Kai"
+          },
+          {
+            "id": "mia",
+            "name": "Mia"
+          },
+          {
+            "id": "masson",
+            "name": "Professor Masson"
+          },
+          {
+            "id": "promptzilla",
+            "name": "Promptzilla"
+          }
+        ],
+        "ready": false,
+        "version": 2,
+        "ignored": []
+      }
+    },
+    {
+      "id": "gulf-board",
+      "title": "9:00 — No signal",
+      "start": 9,
+      "duration": 2,
+      "track": 0,
+      "cast": [
+        "kai",
+        "mia",
+        "masson"
+      ],
+      "background": "blank",
+      "action": "The friends reach class on time, but the projector has no signal. Professor Masson points to the whiteboard. Kai and Mia stop arguing, arrange paper notes together and show their story directly. Promptzilla is in the professor’s pocket and outside this composition.",
+      "dialogue": "Professor Masson: Show it on the board.",
+      "notes": "Wide classroom view, then two-shot of Kai and Mia placing notes. Keep the screen blank for the No signal caption. Notes become miniature manga frames on the board, not extra panels in this image. Mood: quiet.",
+      "draft": "9:00 AM: the screen reads “No signal.”\n\n“Show it on the board.”\n\nKai places paper notes beside Mia. The whiteboard becomes manga.",
+      "placements": [
+        {
+          "id": "kai",
+          "x": 20,
+          "y": 45,
+          "scale": 1
+        },
+        {
+          "id": "mia",
+          "x": 50,
+          "y": 45,
+          "scale": 1
+        },
+        {
+          "id": "masson",
+          "x": 80,
+          "y": 45,
+          "scale": 1
+        }
+      ],
+      "strokes": [],
+      "cards": {
+        "cast": [
+          5,
+          6
+        ],
+        "background": [
+          54,
+          5
+        ],
+        "action": [
+          55,
+          40
+        ],
+        "dialogue": [
+          6,
+          62
+        ],
+        "notes": [
+          55,
+          72
+        ]
+      },
+      "panels": [],
+      "settingDescription": "University classroom at 9:00 AM: ceiling projector, blank projection screen, whiteboard with a marker tray, rows of desks and a wall clock. Paper sticky notes become rectangular manga panels on the same whiteboard.",
+      "settingLocked": true,
+      "board": {
+        "pos": {},
+        "notes": [],
+        "images": []
+      },
+      "expressions": {
+        "kai": "smile",
+        "mia": "smile",
+        "masson": "neutral"
+      },
+      "sync": {
+        "netId": "gulf-friends",
+        "background": "blank",
+        "draft": "9:00 AM: the screen reads “No signal.”\n\n“Show it on the board.”\n\nKai places paper notes beside Mia. The whiteboard becomes manga.",
+        "dialogue": "Professor Masson: Show it on the board.",
+        "action": "The friends reach class on time, but the projector has no signal. Professor Masson points to the whiteboard. Kai and Mia stop arguing, arrange paper notes together and show their story directly. Promptzilla is in the professor’s pocket and outside this composition.",
+        "graphSource": "3f8cb4d4a53593ee",
+        "relations": [
+          {
+            "id": "g4-km",
+            "from": "kai",
+            "to": "mia",
+            "label": "Friends"
+          },
+          {
+            "id": "g4-kp",
+            "from": "kai",
+            "to": "promptzilla",
+            "label": "Distrusts"
+          },
+          {
+            "id": "g4-mk",
+            "from": "masson",
+            "to": "kai",
+            "label": "Mentor"
+          },
+          {
+            "id": "g4-mm",
+            "from": "masson",
+            "to": "mia",
+            "label": "Mentor"
+          },
+          {
+            "id": "g4-mp",
+            "from": "masson",
+            "to": "promptzilla",
+            "label": "Teaches"
+          }
+        ],
+        "personaIds": [
+          "kai",
+          "mia",
+          "masson",
+          "promptzilla"
+        ],
+        "names": [
+          {
+            "id": "kai",
+            "name": "Kai"
+          },
+          {
+            "id": "mia",
+            "name": "Mia"
+          },
+          {
+            "id": "masson",
+            "name": "Professor Masson"
+          },
+          {
+            "id": "promptzilla",
+            "name": "Promptzilla"
+          }
+        ],
+        "ready": false,
+        "version": 2,
+        "ignored": []
+      }
+    },
+    {
+      "id": "gulf-final",
+      "title": "Fewer buttons",
+      "start": 11,
+      "duration": 1,
+      "track": 0,
+      "cast": [
+        "masson",
+        "promptzilla"
+      ],
+      "background": "blank",
+      "action": "Professor Masson turns from the finished whiteboard manga to look directly at the reader. Beside him, tiny Promptzilla listens like a student, holding one small blank paper square. Kai and Mia are now friends, seated off-camera.",
+      "dialogue": "Professor Masson: Good. Next time… fewer buttons.",
+      "notes": "Two-shot of Professor Masson and pocket-size Promptzilla beside the finished board. The professor looks straight at the reader. Keep the final pause spacious. Mood: quiet.",
+      "draft": "Promptzilla becomes the professor’s student.",
+      "placements": [
+        {
+          "id": "masson",
+          "x": 35,
+          "y": 45,
+          "scale": 1
+        },
+        {
+          "id": "promptzilla",
+          "x": 72,
+          "y": 60,
+          "scale": 0.55
+        }
+      ],
+      "strokes": [],
+      "cards": {
+        "cast": [
+          5,
+          6
+        ],
+        "background": [
+          54,
+          5
+        ],
+        "action": [
+          55,
+          40
+        ],
+        "dialogue": [
+          6,
+          62
+        ],
+        "notes": [
+          55,
+          72
+        ]
+      },
+      "panels": [],
+      "settingDescription": "University classroom at 9:00 AM: ceiling projector, blank projection screen, whiteboard with a marker tray, rows of desks and a wall clock. Paper sticky notes become rectangular manga panels on the same whiteboard.",
+      "settingLocked": true,
+      "board": {
+        "pos": {},
+        "notes": [],
+        "images": []
+      },
+      "expressions": {
+        "masson": "smile",
+        "promptzilla": "neutral"
+      },
+      "sync": {
+        "netId": "gulf-lesson",
+        "background": "blank",
+        "draft": "Promptzilla becomes the professor’s student.",
+        "dialogue": "Professor Masson: Good. Next time… fewer buttons.",
+        "action": "Professor Masson turns from the finished whiteboard manga to look directly at the reader. Beside him, tiny Promptzilla listens like a student, holding one small blank paper square. Kai and Mia are now friends, seated off-camera.",
+        "graphSource": "e5badcb7351d53b1",
+        "relations": [
+          {
+            "id": "g5-km",
+            "from": "kai",
+            "to": "mia",
+            "label": "Friends"
+          },
+          {
+            "id": "g5-kp",
+            "from": "kai",
+            "to": "promptzilla",
+            "label": "Learning together"
+          },
+          {
+            "id": "g5-mk",
+            "from": "masson",
+            "to": "kai",
+            "label": "Mentor"
+          },
+          {
+            "id": "g5-mm",
+            "from": "masson",
+            "to": "mia",
+            "label": "Mentor"
+          },
+          {
+            "id": "g5-mp",
+            "from": "masson",
+            "to": "promptzilla",
+            "label": "Mentor"
+          }
+        ],
+        "personaIds": [
+          "kai",
+          "mia",
+          "masson",
+          "promptzilla"
+        ],
+        "names": [
+          {
+            "id": "kai",
+            "name": "Kai"
+          },
+          {
+            "id": "mia",
+            "name": "Mia"
+          },
+          {
+            "id": "masson",
+            "name": "Professor Masson"
+          },
+          {
+            "id": "promptzilla",
+            "name": "Promptzilla"
+          }
+        ],
+        "ready": false,
+        "version": 2,
+        "ignored": []
+      }
+    }
+  ],
+  "assets": {},
+  "suggestions": []
+}

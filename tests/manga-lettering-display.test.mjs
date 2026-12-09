@@ -9,7 +9,10 @@ const source = JSON.parse(fs.readFileSync(new URL('../docs/test-stories/the-empt
 const fresh = () => structuredClone(source.project || source);
 const attrs = tag => Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(match => [match[1], match[2]]));
 const number = (a, key) => Number(a[key] || 0);
-const textOf = svg => [...svg.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map(match => match[1]).join(' ').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+// Attribution is display metadata, not an extra line of the authored story.
+const textOf = svg => [...svg.matchAll(/<text\b([^>]*)>([^<]*)<\/text>/g)]
+  .filter(match => attrs(match[1]).class !== 'm-speaker-name').map(match => match[2]).join(' ')
+  .replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 function groups(svg) {
   return [...svg.matchAll(/<g class="m-panel-lettering [^"]+"[^>]*>([\s\S]*?<\/g>)<\/g>/g)].map(match =>
     [...match[1].matchAll(/<g class="m-edit"([^>]+)>([\s\S]*?)<\/g>/g)].map(([, edit, body]) => {

@@ -2,6 +2,7 @@
 node_modules/
 .openai/
 dist/
+dist-hosted/
 coverage/
 *.log
 *.tar.gz

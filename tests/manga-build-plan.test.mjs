@@ -86,6 +86,8 @@ test("a selected panel removed before starting cannot silently produce an empty 
 
 function referenceStory() {
   const p = figureOneProject(), scene = p.scenes[0];
+  p.personas.push({ id: "pd", name: "Jun" });
+  p.nets.forEach(net => net.personaIds.push("pd"));
   scene.cast = p.personas.map(person => person.id);
   scene.board = { notes: [], images: scene.cast.map((id, i) => {
     p.assets[`portrait-${i}`] = { name: `portrait-${i}.png`, data: image(110 + i) };
@@ -98,13 +100,13 @@ function referenceStory() {
   return { p, scene, plan, item };
 }
 
-test("the four-image limit reports an omitted assigned portrait and blocks before rasterization", async () => {
+test("more than four authored references reports the omitted portrait even with a separate guide slot", async () => {
   const { p, plan, item } = referenceStory();
   const request = aiRequestFor(p, plan, item, { sketch: "<svg xmlns=\"http://www.w3.org/2000/svg\"/>" });
-  assert.equal(request.references.length, 4);
+  assert.equal(request.references.length, 5);
   const missing = request.omittedReferences.filter(ref => ref.required);
   assert.equal(missing.length, 1);
-  assert.equal(missing[0].label, `Design of ${p.personas[2].name}`);
+  assert.equal(missing[0].label, `Design of ${p.personas[3].name}`);
   let rasterized = false;
   await assert.rejects(prepareArtworkRequest({ request, options: {} }, { rasterize: async () => { rasterized = true; return image(210); } }), /four|4/);
   assert.equal(rasterized, false);

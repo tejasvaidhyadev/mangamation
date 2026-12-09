@@ -10,6 +10,15 @@ import { sceneSettingText } from "./scene-board-context.js";
 import { assignedCharacterReference } from "./identity-references.js";
 import { mangaLetteringEntries } from "./manga-lettering-display.js";
 import { visualThoughtLayout, thoughtCloudPath } from "./visual-thought-layout.js";
+import { thoughtPositionKey, clampThoughtPlacement } from "./manga-thought-position.js";
+import { speechPositionKey } from "./manga-speech-position.js";
+import { reflowComicPage } from "./manga-page-layout.js";
+import { compactComicPages } from "./manga-compact-layout.js";
+import { filledComicPages } from "./manga-filled-layout.js";
+import { validBubbleAnchor, normalizeBubblePosition } from "./manga-bubble-anchor.js";
+import { imageAspect } from "./image-aspect.js";
+import { visualIntent, intentBorder, intentPause, intentDirection } from "./manga-intent.js";
+import { isNonhumanPersona, NONHUMAN_FORM, NONHUMAN_LETTERING } from "./character-form.js";
 import { activeNet } from "../model.js";
 import { scenery } from "../art.js";
 import { paragraphs, scenesByTime, sentences } from "./writing-model.js";
@@ -99,7 +108,12 @@ function parseDialogue(dialogue, project) {
     .map((l) => {
       const m = l.match(/^([^:]{1,40}):\s*(.+)$/);
       const who = m && project.personas.find((p) => p.name.toLowerCase() === m[1].trim().toLowerCase());
-      return { speakerId: who?.id || null, text: (m ? m[2] : l).replace(/^["“]|["”]$/g, "").trim() };
+      // Unattributed public-address notices are environmental text, not a
+      // line spoken by whichever character happens to stand first on stage.
+      const announcement = !m && /^Attention(?:[.!:]|\s+passengers\b)/i.test(l) &&
+        /\b(?:service|train|line|station|platform|passengers|doors|delay|interrupted)\b/i.test(l);
+      return { speakerId: who?.id || null, text: (m ? m[2] : l).replace(/^["“]|["”]$/g, "").trim(),
+        ...(announcement ? { kind: "caption" } : {}) };
     });
 }
 function mentionedIn(project, text) {
@@ -160,7 +174,7 @@ export function splitSpeech(text) {
     const explicitlySpokenLiteral = /\b(?:says?|said|whispers?|whispered|shouts?|shouted|replies|replied)\s+(?:the\s+)?(?:password|code|word|words|phrase)\s*[:,]?\s*$/iu.test(before);
     const deniedSpeech = /\b(?:(?:does|did|do|would|could|will)\s+not|doesn['’]t|didn['’]t|don['’]t|wouldn['’]t|couldn['’]t|won['’]t)\s+(?:say|ask|reply|whisper|shout)\b[^.!?“”"]*$/iu.test(before)
       || /^\s*,?\s*(?:he|she|they|[\p{L}’'-]+)\s+(?:(?:(?:does|did|do|would|could|will)\s+not|doesn['’]t|didn['’]t|don['’]t|wouldn['’]t|couldn['’]t|won['’]t)\s+(?:say|ask|reply|whisper|shout)|never\s+(?:says?|said|asks?|asked|replies|replied))\b/iu.test(after);
-    const literal = !explicitlySpokenLiteral && (/\b(?:note|letter|envelope|inscription|sign|label|message|screen|page|document|paper|wall|card|plaque|headline|text)\b[^.!?“”"]*\b(?:reads?|says?|said|read|shows?|bears?|contains?)\s*[:,]?\s*$/iu.test(before)
+    const literal = !explicitlySpokenLiteral && (/\b(?:note|letter|envelope|inscription|sign|label|message|screen|projector|monitor|display|page|document|paper|wall|card|plaque|headline|text)\b[^.!?“”"]*\b(?:reads?|says?|said|read|shows?|displays?|displayed|bears?|contains?)\s*[:,]?\s*$/iu.test(before)
       || /\b(?:password|code|inscription|word|words|phrase|message|label)\s*(?:(?:is|was|reads?|says?)\s*)?[:,]?\s*$/iu.test(before)
       || /^\s*[,;]?\s*(?:is|was|were|are)\s+(?:written|printed|engraved|inscribed)\b/iu.test(after));
     if (literal || deniedSpeech) return { kind: "caption", who: null };
@@ -280,9 +294,17 @@ export function chapterBeats(project, { includeDeleted = false } = {}) {
       return beat;
     };
     paras.forEach((para, i) => {
+      // An exact notice may be in both the ordered draft and Dialogue card.
+      // Preserve the draft's position and wording without inventing a speaker
+      // or appending a duplicate notice after the conversation.
+      const announcementLine = lines.findIndex((line, index) => !usedLines.has(index) &&
+        line.kind === "caption" && norm(line.text) === norm(para));
+      if (announcementLine >= 0) usedLines.add(announcementLine);
       // one panel per sentence: manga shows one moment at a time
       sentences(para).forEach((source, k) => {
-        const speech = splitSpeech(source);
+        const speech = announcementLine >= 0
+          ? { quotes: [], rest: "", literalCaption: source }
+          : splitSpeech(source);
         const said = [];
         if (speech) {
           if (speech.literalCaption) said.push({ speakerId: null, text: speech.literalCaption, kind: "caption", source, para: i, sentence: k });
@@ -296,7 +318,7 @@ export function chapterBeats(project, { includeDeleted = false } = {}) {
             const inferred = who ? resolveSpeaker(sourceProject, who, source, candidates, lastSpeaker)
               : said.at(-1)?.speakerId || carry || resolveSpeaker(sourceProject, null, source, candidates, lastSpeaker);
             const hinted = who || carry || said.length ? inferred : null;
-            const matching = lines.map((line, index) => ({ line, index })).filter(({ line, index }) => quoteKind === "dialogue" && !usedLines.has(index) &&
+            const matching = lines.map((line, index) => ({ line, index })).filter(({ line, index }) => quoteKind === "dialogue" && line.kind !== "caption" && !usedLines.has(index) &&
               norm(line.text) === norm(q) && (!hinted || !line.speakerId || line.speakerId === hinted));
             // Do not collapse a different speaker or a longer line whose ending
             // may contain a qualifier, consequence or negation.
@@ -419,6 +441,13 @@ export function chapterBeats(project, { includeDeleted = false } = {}) {
     let lastDialogueHost = 0;
     for (const [lineIndex, line] of lines.entries()) {
       if (usedLines.has(lineIndex)) continue; // already said in the draft
+      if (line.kind === "caption") {
+        sceneBeats.push({ sceneId: scene.id, kind: "setting", text: "", cast: [],
+          setting: settingFor(scene, ""), emotions: {}, shadow: false, sfx: "",
+          dialogue: [{ speakerId: null, text: line.text, kind: "caption", lineIndex }] });
+        lastDialogueHost = sceneBeats.length - 1;
+        continue;
+      }
       const speaker = line.speakerId && project.personas.some((p) => p.id === line.speakerId) ? line.speakerId : order[0];
       // (an over-the-shoulder panel from the Visual note can carry lines too)
       const talks = (b) => ["two", "close"].includes(b.kind) || (b.kind === "ots" && b.noted);
@@ -519,6 +548,11 @@ export function chapterBeats(project, { includeDeleted = false } = {}) {
   }
   for (const beat of fitted) {
     const scene = project.scenes.find(item => item.id === beat.sceneId);
+    if (project.mangaPageFit?.version === 1) {
+      beat.filledPage = true;
+      beat.layoutAspect = project.mangaPageFit.aspects?.[beat.sceneId]?.[beat.key] ||
+        (["establish", "setting", "action", "away", "reveal"].includes(beat.kind) ? 1.5 : beat.kind === "close" ? 2 / 3 : 1);
+    }
     const front = nearer(scene, beat.cast[0], beat.cast[1]);
     if (front) beat.front = front;
   }
@@ -535,16 +569,32 @@ export function chapterBeats(project, { includeDeleted = false } = {}) {
     b.key = occurrence ? `${base}x${occurrence.toString(36).padStart(7, "0")}` : base;
   }
   const paced = fitted.flatMap(beat => paceMangaBeat(beat, { personas: project.personas }));
+  const intents = new Map(project.scenes.map(scene => [scene.id, visualIntent(scene.notes)?.id]));
   for (const beat of paced) {
     const scene = project.scenes.find(item => item.id === beat.sceneId);
     // Rendering metadata only: panel identities and authored content stay the same.
+    if (intents.get(scene.id)) beat.intent = intents.get(scene.id);
     beat.placements = (scene.placements || []).filter(item => beat.cast.includes(item.id)).map(item => ({ ...item }));
     if (scene.mangaBubbleSides?.[beat.key]) beat.bubbleSides = { ...scene.mangaBubbleSides[beat.key] };
+    if (scene.mangaThoughtPositions?.[beat.key]) beat.thoughtPositions = Object.fromEntries(
+      Object.entries(scene.mangaThoughtPositions[beat.key]).map(([key, position]) => [key, { ...position }]));
+    if (scene.mangaSpeechPositions?.[beat.key]) beat.speechPositions = Object.fromEntries(
+      Object.entries(scene.mangaSpeechPositions[beat.key]).map(([key, position]) => [key, { ...position }]));
     const thoughtImages = Object.entries(scene.mangaThoughtImages?.[beat.key] || {}).flatMap(([id, assetId]) => {
       const data = project.assets?.[assetId]?.data;
       return beat.cast.includes(id) && /^data:image\/(png|jpeg|webp);base64,/.test(data || "") ? [[id, { assetId, data }]] : [];
     });
     if (thoughtImages.length) beat.thoughtImages = Object.fromEntries(thoughtImages);
+    if (Array.isArray(scene.mangaFitOverlays?.[beat.key])) {
+      const selected = new Set(scene.mangaFitOverlays[beat.key]);
+      const fitted = mangaLetteringEntries(beat, { personas: project.personas }).flatMap((entry, index) => {
+        const key = letteringPositionKey({ ...entry, readingIndex: index });
+        const position = entry.kind === "dialogue" ? beat.speechPositions?.[key] : beat.thoughtPositions?.[key];
+        const visualThought = entry.kind === "thought" && beat.thoughtImages?.[entry.thinkerId || entry.line?.speakerId]?.data;
+        return key && selected.has(key) && normalizeBubblePosition(position) && !visualThought ? [key] : [];
+      });
+      if (fitted.length) beat.fitOverlays = fitted;
+    }
     const front = nearer(scene, beat.cast[0], beat.cast[1]);
     if (front) beat.front = front;
     else delete beat.front;
@@ -582,7 +632,7 @@ export const PAGE = { w: 640, h: 905, top: 38, bottom: 48, side: 30, gx: 9, gy: 
 const SIZE = (b) => (["establish", "reveal", "action", "away"].includes(b.kind) ? "L" : b.kind === "close" || b.kind === "hands" ? "S" : "M");
 const WEIGHT = { L: 3, M: 2, S: 1.25 };
 const pageWeight = (beats) => beats.reduce((s, b) => s + WEIGHT[SIZE(b)], 0);
-const tense = (b) => b.kind === "action" || b.kind === "reveal" || !!b.sfx || RE.tense.test(b.text || "");
+const tense = (b) => b.intent ? ["tense", "energetic"].includes(b.intent) : b.kind === "action" || b.kind === "reveal" || !!b.sfx || RE.tense.test(b.text || "");
 const insetOK = (b) => SIZE(b) === "S" && (b.text || "").length <= 70 && b.dialogue.length <= 1 && !b.sceneTitle;
 
 /** Beats → pages ({ splash, beats }). */
@@ -692,7 +742,7 @@ export function layoutPages(beats, { rtl = true, personas = [], generatedMode = 
     const r = rng(`page:${pi}:${pg.beats.map((b) => b.kind).join("")}`);
     const tiers = groupTiers(pg.beats, pg.splash);
     // tier heights
-    const wts = tiers.map((t) => tierWeight(t) * (0.94 + r() * 0.12));
+    const wts = tiers.map((t) => tierWeight(t) * Math.max(...t.cells.map(intentPause)) * (0.94 + r() * 0.12));
     const avail = Y1 - Y0 - gy * (tiers.length - 1);
     const sum = wts.reduce((a, b) => a + b, 0);
     // tier boundaries are lines (y at the left and right edge); action tilts them
@@ -787,6 +837,18 @@ export function layoutPages(beats, { rtl = true, personas = [], generatedMode = 
       const box = safeBox(cell.pts, live);
       return cell.inset || box.y1 - box.y0 + .01 < mangaLetteringMinHeight(cell.beat, box.x1 - box.x0, { personas, rtl, generatedMode });
     });
+    const stacked = cells.length > 1 && cells.every(cell => {
+      const box = safeBox(cell.pts, live);
+      return box.x1 - box.x0 >= LW * .9;
+    });
+    if (crowded || stacked) {
+      const measured = reflowComicPage(pg.beats, {
+        page: PAGE, rtl, opening: !!pg.splash,
+        measure: (beat, width) => mangaLetteringMinHeight(beat, width, { personas, rtl, generatedMode }),
+        lettering: (beat, width, height) => mangaLetteringLanes(beat, width, { personas, rtl, generatedMode, height }).height,
+      });
+      if (measured) return measured;
+    }
     if (!crowded) return [{ cells, splash: !!pg.splash, beats: pg.beats }];
     // A busy page gets fewer, larger frames. Text never falls back to covering
     // the illustration or shrinking the type to squeeze into a small cell.
@@ -813,6 +875,204 @@ function bbox(pts) {
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   const x = Math.min(...xs), y = Math.min(...ys);
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+// Retain only page geometry, never a previous project's beats or image data.
+// A short LRU also reuses the plan after Undo without retaining whole books.
+const displayGeometryCache = new Map();
+const GEOMETRY_CACHE_ENTRIES = 4, GEOMETRY_CACHE_CHARS = 2_000_000;
+let geometryCacheChars = 0;
+
+function displayGeometryKey(beats, options) {
+  const { rtl = true, generatedMode = true, personas = [], ...rest } = options;
+  return JSON.stringify([{ ...rest, rtl, generatedMode, personas: personas.map(({ id, name }) => [id, name]) }, beats], (key, value) => {
+    // Fit uses the captured aspect and overlay membership, not current pixels
+    // or bubble coordinates. A newly added/removed visual thought still counts.
+    if (["artwork", "ai", "speechPositions", "thoughtPositions"].includes(key)) return undefined;
+    if (key === "thoughtImages") return Object.entries(value || {}).map(([id, image]) => [id, !!image?.data]);
+    return value;
+  });
+}
+
+function reuseDisplayGeometry(beats, options, plan) {
+  const key = displayGeometryKey(beats, options);
+  const cached = displayGeometryCache.get(key);
+  if (cached) {
+    displayGeometryCache.delete(key);
+    displayGeometryCache.set(key, cached);
+    // Each caller receives fresh geometry and current beat objects. Rendering
+    // therefore sees new artwork, lettering positions and authored content.
+    return structuredClone(cached).map(page => ({ ...page,
+      beats: page.beats.map(index => beats[index]),
+      cells: page.cells.map(cell => ({ ...cell, beat: beats[cell.beat] })) }));
+  }
+  const pages = plan();
+  if (key.length <= GEOMETRY_CACHE_CHARS) {
+    const indices = new Map(beats.map((beat, index) => [beat, index]));
+    const geometry = pages.map(page => ({ ...page,
+      beats: page.beats.map(beat => indices.get(beat)),
+      cells: page.cells.map(cell => ({ ...cell, beat: indices.get(cell.beat) })) }));
+    while (displayGeometryCache.size && (displayGeometryCache.size >= GEOMETRY_CACHE_ENTRIES || geometryCacheChars + key.length > GEOMETRY_CACHE_CHARS)) {
+      const oldest = displayGeometryCache.keys().next().value;
+      geometryCacheChars -= oldest.length;
+      displayGeometryCache.delete(oldest);
+    }
+    displayGeometryCache.set(key, structuredClone(geometry));
+    geometryCacheChars += key.length;
+  }
+  return pages;
+}
+
+/** Saved pictures determine the reader's frame proportions, independently of
+ * the stable geometry used to request new illustrations. Moving lettering has
+ * no effect on these page breaks. */
+export function layoutDisplayPages(beats, options = {}) {
+  const filled = beats.some(beat => beat.filledPage);
+  if (!filled && (options.generatedMode === false || !beats.some(beat => imageAspect(beat.artwork))))
+    return layoutPages(beats, options);
+  const opts = { ...options, generatedMode: true, excludeOverlays: true };
+  const planner = filled ? filledComicPages : compactComicPages;
+  const plan = () => planner(beats, {
+    page: PAGE, rtl: options.rtl ?? true,
+    measure: (beat, width) => {
+      const count = visualThoughtEntries(beat, opts).length;
+      const cloudHeight = count ? Math.max(160, Math.min(300, width * .45), count * 110) : 0;
+      const lanes = mangaLetteringLanes(beat, width, opts);
+      return Math.max(cloudHeight, lanes.height + 120);
+    },
+    lettering: (beat, width, height) => mangaLetteringLanes(beat, width, { ...opts, height }).height,
+    illustrationWidth: (beat, width) => visualThoughtEntries(beat, opts).length ? width * .54 : width,
+  }) || layoutPages(beats, options);
+  return filled ? reuseDisplayGeometry(beats, options, plan) : plan();
+}
+
+// The generic image-header cache is intentionally small. A book can exceed it,
+// so keep the measured ratio with its live asset while that asset is in use.
+// Weak keys release closed books; replacing data on the same asset invalidates
+// the ratio. Nothing is added to saved projects or their exported beat objects.
+const beatArtworkAssets = new WeakMap(), artworkAspects = new WeakMap();
+function beatArtworkAspect(beat) {
+  const asset = beatArtworkAssets.get(beat);
+  if (!asset || asset.data !== beat.artwork) return imageAspect(beat.artwork);
+  const cached = artworkAspects.get(asset);
+  if (cached?.data === asset.data) return cached.aspect;
+  const aspect = imageAspect(asset.data);
+  artworkAspects.set(asset, { data: asset.data, aspect });
+  return aspect;
+}
+
+/** Pixel rectangle produced by SVG's contain/meet fit; anchors follow pixels,
+ * not the extra bars around a differently proportioned illustration. */
+function fittedPicture(beat, viewport) {
+  const aspect = beatArtworkAspect(beat);
+  if (!aspect) return null;
+  const h = Math.min(viewport.h, viewport.w / aspect), w = h * aspect;
+  return { x: viewport.x + (viewport.w - w) / 2, y: viewport.y + (viewport.h - h) / 2, w, h };
+}
+
+function placedBubble(bounds, block, position, picture) {
+  if (validBubbleAnchor(position?.anchor) && picture?.w > 0 && picture?.h > 0)
+    return clampThoughtPlacement(bounds, { ...block,
+      x: picture.x + picture.w * position.anchor.x - block.w / 2,
+      y: picture.y + picture.h * position.anchor.y - block.h / 2 }, null);
+  return position ? clampThoughtPlacement(bounds, block, position)
+    : { x: block.x, y: block.y, w: block.w, h: block.h };
+}
+
+function thoughtImageBounds(entry) {
+  const x = Math.min(entry.x, ...entry.dots.map(dot => dot.x - dot.r - .5));
+  const y = Math.min(entry.y, ...entry.dots.map(dot => dot.y - dot.r - .5));
+  return { x, y,
+    w: Math.max(entry.x + entry.w, ...entry.dots.map(dot => dot.x + dot.r + .5)) - x,
+    h: Math.max(entry.y + entry.h, ...entry.dots.map(dot => dot.y + dot.r + .5)) - y };
+}
+
+/** Old projects stored travel fractions in the original book frame. Derive an
+ * image anchor from that exact frame without rewriting the saved project. New
+ * drags save their explicit image anchor and no longer need this compatibility
+ * mapping. It also makes the Stager and downloads agree with the book. */
+function anchorLegacyBubbles(beats, ctx) {
+  const needs = beat => beat.artwork && [beat.speechPositions, beat.thoughtPositions]
+    .some(positions => Object.values(positions || {}).some(position => !validBubbleAnchor(position?.anchor)));
+  if (!beats.some(needs)) return;
+  const live = { x0: PAGE.side, y0: PAGE.top, x1: PAGE.w - PAGE.side, y1: PAGE.h - PAGE.bottom };
+  const changes = [];
+  // Legacy anchors refer to the original page geometry. Its image proportions
+  // do matter, but recomputing that old plan on every bubble drag does not.
+  const pages = reuseDisplayGeometry(beats, { layout: "legacy-anchors", rtl: ctx.rtl,
+    personas: ctx.personas, generatedMode: ctx.generatedMode, artworkAspects: beats.map(beatArtworkAspect) },
+  () => layoutPages(beats, ctx));
+  for (const page of pages) for (const cell of page.cells) {
+    const beat = cell.beat;
+    if (!needs(beat)) continue;
+    const bb = bbox(cell.pts), box = safeBox(cell.pts, live);
+    const S = { x: box.x0 - bb.x, y: box.y0 - bb.y, w: Math.max(40, box.x1 - box.x0), h: Math.max(40, box.y1 - box.y0) };
+    const regions = letteringRegions({ ...ctx, excludeOverlays: false }, beat, S), picture = fittedPicture(beat, regions.picture);
+    if (!picture) continue;
+    const add = (field, key, block, bounds, pixels) => {
+      const position = beat[field]?.[key];
+      if (!normalizeBubblePosition(position) || validBubbleAnchor(position.anchor)) return;
+      const placed = clampThoughtPlacement(bounds, block, position);
+      const anchor = { x: (placed.x + placed.w / 2 - pixels.x) / pixels.w,
+        y: (placed.y + placed.h / 2 - pixels.y) / pixels.h };
+      if (validBubbleAnchor(anchor)) changes.push({ beat, field, key, position: { ...position, anchor } });
+    };
+    for (const block of regions.blocks) {
+      const field = block.kind === "dialogue" ? "speechPositions" : block.kind === "thought" ? "thoughtPositions" : null;
+      if (!field) continue;
+      const key = block.kind === "dialogue" ? speechPositionKey(block.readingIndex) : thoughtPositionKey(block.readingIndex);
+      add(field, key, block, { x: 0, y: 0, w: S.w, h: S.h }, { ...picture, x: picture.x - S.x, y: picture.y - S.y });
+    }
+    for (const entry of regions.thoughts) add("thoughtPositions", thoughtPositionKey(entry.readingIndex), thoughtImageBounds(entry), S, picture);
+  }
+  for (const { beat, field, key, position } of changes) beat[field] = { ...beat[field], [key]: position };
+}
+
+/** Capture the compatibility anchors before an explicit page-fit operation.
+ * Rendering and this snapshot use the same original frame for old x/y-only
+ * positions; newer image-relative anchors pass through unchanged. */
+export function captureMangaBubbleAnchors(project) {
+  const beats = attachArtwork(project, chapterBeats(project));
+  anchorLegacyBubbles(beats, personaCtx(project, { rtl: false, art: true, fs: { cap: 14, bal: 14, title: 11 } }));
+  const captured = {};
+  for (const scene of project.scenes) {
+    const value = {};
+    if (scene.mangaSpeechPositions) value.speechPositions = structuredClone(scene.mangaSpeechPositions);
+    if (scene.mangaThoughtPositions) value.thoughtPositions = structuredClone(scene.mangaThoughtPositions);
+    if (Object.keys(value).length) captured[scene.id] = value;
+  }
+  for (const beat of beats) for (const field of ["speechPositions", "thoughtPositions"]) {
+    if (!beat[field]) continue;
+    const scene = captured[beat.sceneId] ??= {};
+    (scene[field] ??= {})[beat.key] = structuredClone(beat[field]);
+  }
+  return captured;
+}
+/** Freeze source proportions, never a subsequently extended picture ratio. */
+export function captureMangaPageAspects(project) {
+  const out = {};
+  for (const beat of attachArtwork(project, chapterBeats(project))) {
+    const scene = project.scenes.find(value => value.id === beat.sceneId);
+    const original = project.assets?.[scene?.mangaArtFits?.[beat.key]?.sourceAsset]?.data;
+    (out[beat.sceneId] ??= {})[beat.key] = imageAspect(original || beat.artwork) ||
+      (["establish", "setting", "action", "away", "reveal"].includes(beat.kind) ? 1.5 : beat.kind === "close" ? 2 / 3 : 1);
+  }
+  return out;
+}
+
+/** One set of protected text/art rectangles for preview, export and builds. */
+export function mangaPageFrames(project, { rtl = false } = {}) {
+  const beats = attachArtwork(project, chapterBeats(project)).map(({ speechPositions, thoughtPositions, ...beat }) => beat);
+  const ctx = personaCtx(project, { rtl, art: true, fs: { cap: 14, bal: 14, title: 11 } });
+  return framesFromPages(layoutDisplayPages(beats, { rtl, personas: project.personas }), ctx);
+}
+function framesFromPages(pages, ctx) {
+  return pages.flatMap((page, index) => page.cells.map(cell => {
+    const { speechPositions, thoughtPositions, ...beat } = cell.beat;
+    const box = bbox(cell.pts), region = letteringRegions(ctx, beat, { x: 0, y: 0, w: box.w, h: box.h }).art;
+    return { sceneId: cell.beat.sceneId, key: cell.beat.key, page: index, x: box.x, y: box.y, w: box.w, h: box.h,
+      art: region, aspect: region.w / region.h };
+  }));
 }
 /** The upright rectangle inside a panel (and inside the live area), in page space. */
 function safeBox(pts, live) {
@@ -863,6 +1123,9 @@ function backdrop(beat, w, h, f, seed) {
 }
 function moodBackground(beat, w, h, f, seed) {
   const text = beat.text + " " + beat.dialogue.map((d) => d.text).join(" ");
+  if (["quiet", "dreamlike"].includes(beat.intent)) return `<rect width="${w}" height="${h}" fill="#fff"/><rect y="${h * .75}" width="${w}" height="${h * .25}" fill="url(#${f.id}-dots-light)" opacity=".5"/>`;
+  if (beat.intent === "gentle") return `<rect width="${w}" height="${h}" fill="#fff"/><rect y="${h * .6}" width="${w}" height="${h * .4}" fill="url(#${f.id}-dots-light)" opacity=".6"/>`;
+  if (["tense", "energetic"].includes(beat.intent)) return `<rect width="${w}" height="${h}" fill="#fff"/>${speedLines(w, h, seed, { angle: beat.intent === "energetic" ? -12 : 0 })}`;
   if (RE.tense.test(text) || RE.shock.test(text)) return `<rect width="${w}" height="${h}" fill="#fff"/>${speedLines(w, h, seed, { angle: -6 })}`;
   if (RE.positive.test(text)) return `<rect width="${w}" height="${h}" fill="#fff"/><rect y="${h * 0.55}" width="${w}" height="${h * 0.45}" fill="url(#${f.id}-dots-light)"/><rect y="${h * 0.55}" width="${w}" height="${h * 0.2}" fill="url(#${f.id}-fade)" transform="rotate(180 ${w / 2} ${h * 0.65})"/>${sparkles(w, h, seed)}`;
   return `<rect width="${w}" height="${h}" fill="#fff"/><rect y="${h * 0.62}" width="${w}" height="${h * 0.38}" fill="url(#${f.id}-dots-light)"/>`;
@@ -1109,10 +1372,19 @@ function letteringBlocks(beat, width, fs, fraction = 1, options = {}) {
   });
 }
 
+function letteringPositionKey(block) {
+  return block.kind === "dialogue" ? speechPositionKey(block.readingIndex)
+    : block.kind === "thought" ? thoughtPositionKey(block.readingIndex) : null;
+}
+
 /** Measured, external lettering lanes. Type is never scaled: pacing/page layout
  * supplies enough height to keep at least 70% of every frame for illustration. */
-export function mangaLetteringLanes(beat, width, { personas = [], fs = { cap: 14, bal: 14, title: 11 }, rtl = false, generatedMode = true, height = null } = {}) {
-  const blocks = letteringBlocks(beat, width, fs, 1, { personas }), gap = 8, pad = 8;
+export function mangaLetteringLanes(beat, width, { personas = [], fs = { cap: 14, bal: 14, title: 11 }, rtl = false, generatedMode = true, height = null, excludeOverlays = false } = {}) {
+  const fitted = new Set(excludeOverlays ? beat.fitOverlays || [] : []);
+  const allBlocks = letteringBlocks(beat, width, fs, 1, { personas });
+  const overlays = allBlocks.filter(block => fitted.has(letteringPositionKey(block)))
+    .map(block => ({ ...block, x: 8, y: 4 }));
+  const blocks = allBlocks.filter(block => !fitted.has(letteringPositionKey(block))), gap = 8, pad = 8;
   const pack = (selected, heads = null) => {
     let cursor = rtl ? width - pad : pad, y = 4, rowHeight = 0;
     const placed = [];
@@ -1154,7 +1426,7 @@ export function mangaLetteringLanes(beat, width, { personas = [], fs = { cap: 14
     reserved = bottom.height;
   }
   bottom.height = reserved;
-  return { top, bottom, height: top.height + bottom.height };
+  return { top, bottom, height: top.height + bottom.height, ...(overlays.length ? { overlays } : {}) };
 }
 
 export function mangaLetteringMinHeight(beat, width, options = {}) {
@@ -1179,7 +1451,11 @@ export function mangaLetteringMinHeight(beat, width, options = {}) {
 }
 
 function letteringRegions(ctx, beat, S) {
-  const lanes = mangaLetteringLanes(beat, S.w, { ...ctx, height: S.h });
+  const lanes = mangaLetteringLanes(beat, S.w, { ...ctx, height: S.h, excludeOverlays: ctx.excludeOverlays !== false });
+  const bottom = lanes.bottom.blocks.map(block => ({ ...block, y: S.h - lanes.bottom.height + block.y }));
+  const blocks = [...lanes.top.blocks, ...bottom];
+  if (lanes.overlays?.length) blocks.push(...lanes.overlays);
+  if (lanes.overlays?.length) blocks.sort((a, b) => a.readingIndex - b.readingIndex);
   const entries = visualThoughtEntries(beat, ctx);
   const thinkerX = entries.length ? intendedCharacterAnchors(beat)[entries[0].thinkerId]?.x : .5;
   const region = { x: S.x, y: S.y + lanes.top.height, w: S.w, h: S.h - lanes.height };
@@ -1191,9 +1467,40 @@ function letteringRegions(ctx, beat, S) {
     const head = letteringCharacterHeads(beat, visual.art.w, visual.art.h, { generatedMode: false })[entries[0].thinkerId];
     if (Number.isFinite(head?.y)) visual = visualThoughtLayout(region, 1, thinkerX, head.y / visual.art.h);
   }
-  return { art: visual.art, thoughts: entries.map((entry, index) => ({ ...entry, ...visual.clouds[index] })),
-    blocks: [...lanes.top.blocks, ...lanes.bottom.blocks.map(block => ({ ...block, y: S.h - lanes.bottom.height + block.y }))],
-    height: lanes.height };
+  const originalArt = visual.art;
+  // A manually placed bubble is an overlay, not a reservation in its old lane.
+  // Keep all original block coordinates and measurements: dragging cannot
+  // repaginate the book, move another caption, or change an image request.
+  // The remaining occupied envelope protects mixed rows and later captions.
+  const moved = block => {
+    // Full-page frames are shared with generation. A new drag changes its
+    // bubble only; explicit Fit pages snapshots any released lettering lane.
+    if (beat.filledPage && !beat.fitOverlays?.includes(letteringPositionKey(block))) return false;
+    const position = block.kind === "dialogue" ? beat.speechPositions?.[speechPositionKey(block.readingIndex)]
+      : block.kind === "thought" ? beat.thoughtPositions?.[thoughtPositionKey(block.readingIndex)] : null;
+    return position && typeof position === "object" && !Array.isArray(position) &&
+      Number.isFinite(position.x) && Number.isFinite(position.y) &&
+      position.x >= 0 && position.x <= 1 && position.y >= 0 && position.y <= 1;
+  };
+  if (blocks.some(moved)) {
+    const fixedTop = lanes.top.blocks.filter(block => !moved(block));
+    const fixedBottom = bottom.filter(block => !moved(block));
+    const topEdge = fixedTop.length ? Math.max(...fixedTop.map(block => block.y + block.h)) + 4 : 0;
+    const bottomEdge = fixedBottom.length ? Math.min(...fixedBottom.map(block => block.y)) - 4 : S.h;
+    // Image-filled thought clouds retain their original column and geometry.
+    visual.art = { ...visual.art, y: S.y + topEdge, h: Math.max(1, bottomEdge - topEdge) };
+  }
+  // A width-limited image cannot get larger from extra vertical room. Keep its
+  // old viewport (and matching speaker anchors) so a drag does not merely
+  // recenter the same pixels underneath a deliberately positioned bubble.
+  let picture = visual.art;
+  if (ctx.generatedMode && beat.artwork && visual.art !== originalArt) {
+    const aspect = beatArtworkAspect(beat);
+    const fitHeight = rect => Math.min(rect.h, rect.w / aspect);
+    if (!aspect || fitHeight(visual.art) <= fitHeight(originalArt) + .001) picture = originalArt;
+  }
+  return { art: visual.art, picture, thoughts: entries.map((entry, index) => ({ ...entry, ...visual.clouds[index] })),
+    blocks, height: S.h - visual.art.h };
 }
 
 /** Complete measured fallback; the same line plan is rendered, without rewrap. */
@@ -1259,7 +1566,33 @@ function editableLettering(svg, beat, block) {
   const persona = block.thinkerId || block.line?.speakerId;
   if ((block.kind === "dialogue" || block.kind === "thought") && persona && !attrs.includes("data-speaker="))
     attrs += ` data-speaker="${esc(persona)}"`;
-  if (block.kind === "thought") attrs += ' data-thought="true" data-bubble="true"';
+  let accessible = block.speakerLabel || "";
+  if (block.kind === "thought") {
+    attrs += ' data-thought="true" data-bubble="true"';
+    if (block.drag && thoughtPositionKey(block.readingIndex)) {
+      const { rect, bounds } = block.drag;
+      attrs += ` data-thought-index="${block.readingIndex}" data-drag-x="${rect.x}" data-drag-y="${rect.y}" data-drag-width="${rect.w}" data-drag-height="${rect.h}"` +
+        ` data-drag-bound-x="${bounds.x}" data-drag-bound-y="${bounds.y}" data-drag-bound-width="${bounds.w}" data-drag-bound-height="${bounds.h}"` +
+        ' tabindex="0" role="button"';
+      accessible += `${accessible ? ". " : ""}Move thought bubble; drag or use arrow keys. Press Enter to edit.`;
+    }
+  }
+  if (block.kind === "dialogue" && block.drag && speechPositionKey(block.readingIndex)) {
+    const { rect, bounds } = block.drag;
+    attrs += ` data-bubble="true" data-speech-index="${block.readingIndex}" data-drag-x="${rect.x}" data-drag-y="${rect.y}" data-drag-width="${rect.w}" data-drag-height="${rect.h}"` +
+      ` data-drag-bound-x="${bounds.x}" data-drag-bound-y="${bounds.y}" data-drag-bound-width="${bounds.w}" data-drag-bound-height="${bounds.h}"` +
+      ' tabindex="0" role="button"';
+    accessible += `${accessible ? ". " : ""}Move speech bubble; drag or use arrow keys. Press Enter to edit.`;
+  }
+  if (block.drag?.art) {
+    const { x, y, w, h } = block.drag.art;
+    attrs += ` data-drag-art-x="${x}" data-drag-art-y="${y}" data-drag-art-width="${w}" data-drag-art-height="${h}"`;
+  }
+  if (block.drag?.dropArt) {
+    const { x, y, w, h } = block.drag.dropArt;
+    attrs += ` data-drag-drop-art-x="${x}" data-drag-drop-art-y="${y}" data-drag-drop-art-width="${w}" data-drag-drop-art-height="${h}"`;
+  }
+  if (accessible) attrs += ` aria-label="${esc(accessible)}"`;
   return svg.replace("<g>", `<g class="m-edit" ${attrs} data-panel="${esc(beat.key || "")}">`);
 }
 
@@ -1285,7 +1618,33 @@ export function speechTailPoints(block, head) {
     [anchor + halfBase, edge - sign * 3]];
 }
 
-function renderLetteringBlock(beat, block, head) {
+/** A nameplate uses only the existing balloon margin and padding. It never
+ * changes line wrapping, panel geometry or a saved illustration's request. */
+export function speakerBadgeLayout(block, name, head) {
+  const fullName = typeof name === "string" ? name.trim().replace(/\s+/g, " ") : "";
+  if (!fullName || !["dialogue", "thought"].includes(block.kind)) return null;
+  const size = 10, maximum = Math.max(1, block.w - 12), chars = [...fullName];
+  let label = fullName;
+  if (letteringAdvance(label, size) > maximum) {
+    while (chars.length && letteringAdvance(chars.join("") + "…", size) > maximum) chars.pop();
+    label = chars.join("").trimEnd() + "…";
+  }
+  const length = Math.min(maximum, letteringAdvance(label, size));
+  const w = length + 8, h = 17, y = block.y + .5;
+  const tail = speechTailPoints(block, head);
+  const tailBox = { x: Math.min(...tail.map(p => p[0])) - 1, y: Math.min(...tail.map(p => p[1])) - 1,
+    w: Math.max(...tail.map(p => p[0])) - Math.min(...tail.map(p => p[0])) + 2,
+    h: Math.max(...tail.map(p => p[1])) - Math.min(...tail.map(p => p[1])) + 2 };
+  const overlaps = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  const options = [block.x + 2, block.x + block.w - w - 2].map(x => ({ x, y, w, h }));
+  options.sort((a, b) => Math.abs(b.x + w / 2 - tail[1][0]) - Math.abs(a.x + w / 2 - tail[1][0]));
+  // A very short line leaves no upper corner beside the tail. Its lower edge
+  // has the same reserved padding, so the name can move there without hiding it.
+  const rect = options.find(option => !overlaps(option, tailBox)) || { ...options[0], y: block.y + block.h - h - .5 };
+  return { ...rect, label, fullName, size, length, baseline: rect.y + 12 };
+}
+
+function renderLetteringBlock(beat, block, head, speakerName) {
   const { x, y, w, h, bodyW, bodyH, kind, size, lines, lengths, lineHeight, padding, tailMargin } = block;
   const dialogue = kind === "dialogue" || kind === "thought", thought = kind === "thought", title = kind === "title";
   const bx = x + tailMargin, by = y + tailMargin;
@@ -1299,27 +1658,53 @@ function renderLetteringBlock(beat, block, head) {
   } else shape = `<rect class="m-caption-area" x="${bx + 1}" y="${by + 1}" width="${Math.max(1,bodyW - 2)}" height="${Math.max(1,bodyH - 2)}" fill="none" stroke="none"/>`;
   const top = by + padding;
   const text = lines.map((line, i) => `<text x="${dialogue || title ? centerX : bx + padding}" y="${top + size * 1.15 + i * lineHeight}"${dialogue || title ? ' text-anchor="middle"' : ''} textLength="${Math.max(.01,lengths[i])}" lengthAdjust="spacingAndGlyphs" font-family="${kind === "caption" ? "Georgia,'Times New Roman',serif" : FONT}" font-size="${size}"${dialogue || title ? ' font-weight="700"' : ''} fill="${title ? "#fff" : INK}">${esc(line)}</text>`).join("");
-  const source = block.sourceText && block.sourceText !== block.text ? `<title>${esc(block.sourceText)}</title>` : "";
-  return editableLettering(`<g>${source}${shape}${text}</g>`, beat, block);
+  const badge = speakerBadgeLayout(block, speakerName, head);
+  const speakerLabel = badge ? `${badge.fullName} ${thought ? "thinks" : "says"}: ${block.sourceText || block.text}` : "";
+  const source = speakerLabel || block.sourceText && block.sourceText !== block.text ? `<title>${esc(speakerLabel || block.sourceText)}</title>` : "";
+  const nameplate = badge ? `<rect class="m-speaker-badge" x="${badge.x}" y="${badge.y}" width="${badge.w}" height="${badge.h}" rx="3" fill="#fff" stroke="${INK}" stroke-width=".8" aria-hidden="true"/><text class="m-speaker-name" x="${badge.x + 4}" y="${badge.baseline}" textLength="${Math.max(.01, badge.length)}" lengthAdjust="spacingAndGlyphs" font-family="${FONT}" font-size="${badge.size}" font-weight="700" fill="${INK}" aria-hidden="true">${esc(badge.label)}</text>` : "";
+  return editableLettering(`<g>${source}${shape}${text}${nameplate}</g>`, beat, { ...block, speakerLabel });
 }
 
 /** All lettering geometry stays inside the panel's upright safe rectangle. */
 function panelLetters(ctx, beat, S, heads, regions = letteringRegions(ctx, beat, S)) {
   const localHeads = Object.fromEntries(Object.entries(heads).map(([id, head]) => [id, { x: head.x - S.x, y: head.y - S.y }]));
+  const pixels = fittedPicture(beat, regions.picture);
+  const art = pixels && { ...pixels, x: pixels.x - S.x, y: pixels.y - S.y };
   const out = regions.blocks.map(block => {
-    const head = localHeads[block.thinkerId || block.line?.speakerId];
-    return renderLetteringBlock(beat, block, head);
+    const speaker = block.thinkerId || block.line?.speakerId;
+    const head = localHeads[speaker], name = ctx.personas?.find(person => person.id === speaker)?.name;
+    if (!["thought", "dialogue"].includes(block.kind)) return renderLetteringBlock(beat, block, head);
+    const bounds = { x: 0, y: 0, w: S.w, h: S.h };
+    const position = block.kind === "thought" ? beat.thoughtPositions?.[thoughtPositionKey(block.readingIndex)]
+      : beat.speechPositions?.[speechPositionKey(block.readingIndex)];
+    const rect = placedBubble(bounds, block, position, art);
+    let dropArt = art;
+    if (art && !normalizeBubblePosition(position)) {
+      const field = block.kind === "thought" ? "thoughtPositions" : "speechPositions";
+      const key = block.kind === "thought" ? thoughtPositionKey(block.readingIndex) : speechPositionKey(block.readingIndex);
+      const released = { ...beat, [field]: { ...beat[field], [key]: { x: .5, y: .5 } } };
+      const next = fittedPicture(beat, letteringRegions(ctx, released, S).picture);
+      if (next) dropArt = { ...next, x: next.x - S.x, y: next.y - S.y };
+    }
+    return renderLetteringBlock(beat, { ...block, x: rect.x, y: rect.y, drag: { rect, bounds, art, dropArt } }, head, name);
   }).join("");
   return `<g class="m-panel-lettering m-outside-lettering" data-panel="${esc(beat.key || "")}" data-scene="${esc(beat.sceneId)}" transform="translate(${S.x} ${S.y}) scale(1)">${out}</g>`;
 }
 
-function panelThoughtImages(beat, regions, prefix) {
+function panelThoughtImages(beat, regions, prefix, bounds) {
   return (regions.thoughts || []).map((entry, index) => {
-    const id = `${prefix}-thought-${index}`, shape = thoughtCloudPath(entry);
-    const dots = entry.dots.map(dot => `<circle cx="${dot.x}" cy="${dot.y}" r="${dot.r}" fill="#fff" stroke="${INK}" stroke-width="1"/>`).join("");
+    // The draggable rectangle includes every connector dot and its stroke.
+    // Moving it never changes the art region or the page's original layout.
+    const original = thoughtImageBounds(entry), pixels = fittedPicture(beat, regions.picture);
+    const position = beat.thoughtPositions?.[thoughtPositionKey(entry.readingIndex)];
+    const rect = placedBubble(bounds, original, position, pixels);
+    const dx = rect.x - original.x, dy = rect.y - original.y;
+    const moved = { ...entry, x: entry.x + dx, y: entry.y + dy, drag: { rect, bounds, art: pixels } };
+    const id = `${prefix}-thought-${index}`, shape = thoughtCloudPath(moved);
+    const dots = entry.dots.map(dot => `<circle cx="${dot.x + dx}" cy="${dot.y + dy}" r="${dot.r}" fill="#fff" stroke="${INK}" stroke-width="1"/>`).join("");
     const title = `<title>${esc(entry.sourceText || entry.text)}</title>`;
-    const art = `<clipPath id="${id}"><path d="${shape}"/></clipPath><image class="m-thought-image" href="${esc(entry.image.data)}" x="${entry.x}" y="${entry.y}" width="${entry.w}" height="${entry.h}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/><path class="m-thought-image-body" d="${shape}" fill="none" stroke="${INK}" stroke-width="2"/>`;
-    return editableLettering(`<g>${title}${dots}${art}</g>`, beat, entry);
+    const art = `<clipPath id="${id}"><path d="${shape}"/></clipPath><image class="m-thought-image" href="${esc(entry.image.data)}" x="${moved.x}" y="${moved.y}" width="${entry.w}" height="${entry.h}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/><path class="m-thought-image-body" d="${shape}" fill="none" stroke="${INK}" stroke-width="2"/>`;
+    return editableLettering(`<g>${title}${dots}${art}</g>`, beat, moved);
   }).join("");
 }
 
@@ -1337,12 +1722,19 @@ function attachArtwork(project, beats, { art = true } = {}) {
     // AI artwork drawn for this panel in the Writing view
     const images = scene?.mangaArt || {};
     const ai = art && (Object.hasOwn(images, b.key) ? images[b.key] : !b.pacingParentKey && images[beatKey(b)]);
-    if (ai && project.assets?.[ai]) { b.artwork = project.assets[ai].data; b.ai = true; continue; }
+    if (ai && project.assets?.[ai]) {
+      b.artwork = project.assets[ai].data; b.ai = true;
+      beatArtworkAssets.set(b, project.assets[ai]);
+      continue;
+    }
     // Reuse artwork from an older project for the same passage (not art drawn for
     // text that has since changed: that stays with the old wording).
     const src = (b.source || b.text || "").trim();
     const panel = art && !b.pacingParentKey && src && scene?.panels.find((p) => p.artwork && !p.artworkStale && (p.caption || "").trim() === src);
-    if (panel && project.assets?.[panel.artwork]) b.artwork = project.assets[panel.artwork].data;
+    if (panel && project.assets?.[panel.artwork]) {
+      b.artwork = project.assets[panel.artwork].data;
+      beatArtworkAssets.set(b, project.assets[panel.artwork]);
+    }
   }
   return beats;
 }
@@ -1358,8 +1750,8 @@ function drawCells(ctx, f, cells, prefix, live) {
     const local = c.pts.map(([x, y]) => [x - bb.x, y - bb.y]);
     const seed = `${c.beat.sceneId}:${c.beat.text}:${n}`;
     const regions = letteringRegions(ctx, c.beat, S), A = regions.art;
-    const drawn = panelArt(ctx, f, c.beat, bb.w, bb.h, A, seed);
-    const g = `<g data-beat="${esc(c.beat.key || "")}" data-scene="${esc(c.beat.sceneId)}" transform="translate(${bb.x.toFixed(1)} ${bb.y.toFixed(1)})"><clipPath id="${cid}"><path d="${path(local)}"/></clipPath><clipPath id="${cid}-art"><rect x="${A.x}" y="${A.y}" width="${A.w}" height="${A.h}"/></clipPath>${c.inset ? `<path d="${path(local)}" fill="#fff" stroke="#fff" stroke-width="12" stroke-linejoin="round"/>` : ""}<g class="m-panel-art" data-art-x="${A.x}" data-art-y="${A.y}" data-art-width="${A.w}" data-art-height="${A.h}" clip-path="url(#${cid}-art)">${drawn.svg}</g><g class="m-visual-thoughts">${panelThoughtImages(c.beat, regions, cid)}</g><path d="${path(local)}" fill="none" stroke="${INK}" stroke-width="${c.inset ? 2.6 : 2.8}" stroke-linejoin="round"/></g>`;
+    const drawn = panelArt(ctx, f, c.beat, bb.w, bb.h, regions.picture, seed);
+    const g = `<g data-beat="${esc(c.beat.key || "")}" data-scene="${esc(c.beat.sceneId)}" data-intent="${c.beat.intent || "neutral"}" transform="translate(${bb.x.toFixed(1)} ${bb.y.toFixed(1)})"><clipPath id="${cid}"><path d="${path(local)}"/></clipPath><clipPath id="${cid}-art"><rect x="${A.x}" y="${A.y}" width="${A.w}" height="${A.h}"/></clipPath>${c.inset ? `<path d="${path(local)}" fill="#fff" stroke="#fff" stroke-width="12" stroke-linejoin="round"/>` : ""}<g class="m-panel-art" data-art-x="${A.x}" data-art-y="${A.y}" data-art-width="${A.w}" data-art-height="${A.h}" clip-path="url(#${cid}-art)">${drawn.svg}</g><g class="m-visual-thoughts">${panelThoughtImages(c.beat, regions, cid, S)}</g><path d="${path(local)}" fill="none" stroke="${INK}" stroke-width="${intentBorder(c.beat, c.inset)}" stroke-linejoin="round"/></g>`;
     (c.inset ? insets : art).push(g);
     const lt = panelLetters(ctx, c.beat, S, drawn.heads, regions);
     letters.push(`<g transform="translate(${bb.x.toFixed(1)} ${bb.y.toFixed(1)})">${lt}</g>`);
@@ -1408,8 +1800,9 @@ export function renderPages(project, { rtl = true, layout = "pages", art = true 
     Object.defineProperty(out, "scenes", { value: strips.map((s) => [s.sceneId]) });
     return out;
   }
-  const pages = layoutPages(beats, { rtl, personas: project.personas, generatedMode: art !== false });
   const ctx = personaCtx(project, { rtl, art, fs: { cap: 14, bal: 14, title: 11 } });
+  anchorLegacyBubbles(beats, ctx);
+  const pages = layoutDisplayPages(beats, { rtl, personas: project.personas, generatedMode: art !== false });
   const { w: W, h: H, top, bottom, side } = PAGE;
   const live = { x0: side, y0: top, x1: W - side, y1: H - bottom };
   const out = pages.map((page, pi) => {
@@ -1427,6 +1820,7 @@ export function renderPages(project, { rtl = true, layout = "pages", art = true 
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Manga page ${pi + 1}" data-scenes="${esc(scenes)}"><defs>${toneDefs(id)}</defs><rect width="${W}" height="${H}" fill="#fff"/>${drawCells(ctx, f, page.cells, id, live)}${title}${pi === pages.length - 1 && !page.splash ? end : ""}${pi === 0 ? "" : folio}</svg>`;
   });
   Object.defineProperty(out, "scenes", { value: pages.map((pg) => [...new Set(pg.cells.map((c) => c.beat.sceneId))]) });
+  Object.defineProperty(out, "panels", { value: pages.map(pg => pg.cells.map(c => ({ sceneId: c.beat.sceneId, key: c.beat.key }))) });
   return out;
 }
 /** The sticky cards of one kind on a scene's board ("note" includes older notes without a kind). */
@@ -1479,7 +1873,10 @@ export function characterReferenceFor(project, plan, item, personaId) {
   const stop = plan.findIndex(value => value.key === item.key && value.sceneId === item.sceneId);
   const previous = stop < 0 ? plan : plan.slice(0, stop);
   const rank = { close: 4, two: 3, ots: 2, establish: 1, action: 1, reveal: 1 };
-  return previous.map((panel, index) => ({ panel, index, asset: project.assets?.[project.scenes.find(value => value.id === panel.sceneId)?.mangaArt?.[panel.key]] }))
+  return previous.map((panel, index) => {
+    const sourceScene = project.scenes.find(value => value.id === panel.sceneId);
+    return { panel, index, asset: project.assets?.[sourceScene?.mangaArtFits?.[panel.key]?.sourceAsset || sourceScene?.mangaArt?.[panel.key]] };
+  })
     .filter(({ panel, asset }) => asset?.data && visibleFaceIds(panel).includes(personaId))
     .sort((a, b) => (rank[b.panel.kind] || 0) - (rank[a.panel.kind] || 0) || b.index - a.index)[0]?.asset.data || null;
 }
@@ -1492,13 +1889,17 @@ export const PANEL_NAMES = { ...SHOT_LABELS, establish: "Establishing", setting:
  * manga (the whole chapter is worked out so shot choices match). For the stager.
  */
 export function renderScenePanels(project, sceneId, { rtl = true, prefix = "sv", art = true } = {}) {
-  const beats = attachArtwork(project, chapterBeats(project), { art }).filter((b) => b.sceneId === sceneId);
+  const chapter = attachArtwork(project, chapterBeats(project), { art });
   const ctx = personaCtx(project, { rtl, art, fs: { cap: 14, bal: 14, title: 11 } });
+  anchorLegacyBubbles(chapter, ctx);
+  const beats = chapter.filter(b => b.sceneId === sceneId);
+  const frames = project.mangaPageFit?.version === 1 ? new Map(mangaPageFrames(project, { rtl }).map(frame => [`${frame.sceneId}:${frame.key}`, frame])) : null;
   const name = (id) => project.personas.find((p) => p.id === id)?.name || "someone";
   return beats.map((b, i) => {
     const id = `${prefix}${i}`;
     const f = palette(id);
-    const w = 356, h = Math.max(Math.round(w * (STRIP_H[b.kind] || 0.6)), mangaLetteringMinHeight(b, w, ctx));
+    const frame = frames?.get(`${b.sceneId}:${b.key}`);
+    const w = frame?.w || 356, h = frame?.h || Math.max(Math.round(w * (STRIP_H[b.kind] || 0.6)), mangaLetteringMinHeight(b, w, ctx));
     const cells = [{ beat: b, pts: [[0, 0], [w, 0], [w, h], [0, h]] }];
     const label = `Panel ${i + 1}: ${PANEL_NAMES[b.kind] || b.kind}${b.cast.length ? `, ${b.cast.map(name).join(" and ")}` : ""}`;
     return { key: b.key, kind: b.kind, label, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}"><defs>${toneDefs(id)}</defs><rect width="${w}" height="${h}" fill="#fff"/>${drawCells(ctx, f, cells, id, { x0: 0, y0: 0, x1: w, y1: h })}</svg>` };
@@ -1581,26 +1982,36 @@ const TONE = { black: "black", white: "silver-white", tone: "mid-grey (screenton
 export function artPlan(project, { rtl = true } = {}) {
   // User corrections place lettering around already generated art. They must
   // not alter the prompt, requested image format, or saved-art provenance.
-  const beats = attachArtwork(project, chapterBeats(project).map(({ bubbleSides, thoughtImages, ...beat }) => beat));
+  const displayBeats = attachArtwork(project, chapterBeats(project));
+  const beats = displayBeats.map(({ bubbleSides, thoughtImages, thoughtPositions, speechPositions, fitOverlays, ...beat }) => beat);
   const looks = new Map(project.personas.map((p, i) => [p.id, lookOf(p, i)]));
   const out = [];
-  for (const page of layoutPages(beats, { rtl, personas: project.personas })) {
+  const shared = project.mangaPageFit?.version === 1;
+  const pages = shared ? layoutDisplayPages(displayBeats, { rtl, personas: project.personas }) : layoutPages(beats, { rtl, personas: project.personas });
+  const sharedFrames = shared ? new Map(framesFromPages(pages,
+    personaCtx(project, { rtl, art: true, fs: { cap: 14, bal: 14, title: 11 } }))
+    .map(frame => [`${frame.sceneId}:${frame.key}`, frame])) : null;
+  const byKey = new Map(beats.map(beat => [`${beat.sceneId}:${beat.key}`, beat]));
+  for (const page of pages) {
     for (const c of page.cells) {
-      const b = c.beat;
+      const b = byKey.get(`${c.beat.sceneId}:${c.beat.key}`);
       const safe = safeBox(c.pts, { x0: PAGE.side, y0: PAGE.top, x1: PAGE.w - PAGE.side, y1: PAGE.h - PAGE.bottom });
       const width = safe.x1 - safe.x0, height = safe.y1 - safe.y0;
       const artHeight = height - mangaLetteringLanes(b, width, { personas: project.personas, rtl, height }).height;
-      const asp = width / artHeight;
+      const frame = sharedFrames?.get(`${b.sceneId}:${b.key}`);
+      const asp = frame?.aspect || width / artHeight;
       const size = asp >= 1.25 ? "1536x1024" : asp <= 0.8 ? "1024x1536" : "1024x1024";
       const name = (id) => project.personas.find((p) => p.id === id)?.name || "someone";
+      const nonhuman = new Set(b.cast.filter(id => isNonhumanPersona(project.personas.find(person => person.id === id))));
+      const hasNonhuman = nonhuman.size > 0;
       const names = b.cast.map(name);
       const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] || "";
       const scene = project.scenes.find((x) => x.id === b.sceneId);
       const customSetting = resolveSceneReferences(project, scene).setting || scene?.settingDescription?.trim();
       const place = customSetting ? sceneSettingText(project, scene) : PLACES[b.setting] || PLACES.road;
-      const feel = (id) => FEELING[b.emotions[id] || "neutral"];
+      const feel = (id) => nonhuman.has(id) ? "body language suited to the current moment, using only authored features" : FEELING[b.emotions[id] || "neutral"];
       const sp = b.dialogue[0]?.speakerId;
-      const shot = {
+      let shot = {
         establish: `${b.faceCoverage ? "Group shot with clearly visible faces" : "Establishing wide shot"} of ${place}${list ? `, with ${list} in the scene` : ""}.`,
         setting: `Wide shot of ${place}, no people.`,
         away: b.explicitBack ? `Wide rear view of ${list} departing through ${place}.` : `Three-quarter view of ${list} departing through ${place}, their faces visible as they go.`,
@@ -1613,13 +2024,23 @@ export function artPlan(project, { rtl = true } = {}) {
         action: `Dynamic action shot of ${list}, strong diagonals and speed lines, tilted camera.`,
         reveal: `Dramatic reveal: ${b.newcomer ? name(b.newcomer) : "a stranger"} appears ${b.shadow ? "as a dark silhouette with glinting eyes" : "with a menacing look"}, focus lines; ${b.cast.filter((id) => id !== b.newcomer).map(name).join(" and ") || "the others"} react in shock in the foreground.`,
       }[b.kind] || `Panel showing ${list || place}.`;
+      if (hasNonhuman) {
+        // Camera vocabulary must not manufacture shoulders, hair or hands on a
+        // character whose authored body has none. Human-only prompts stay exact.
+        if (b.kind === "close" && nonhuman.has(b.cast[0])) shot = `Close-up of ${names[0]}'s authored nonhuman form and identifying features.`;
+        else if (b.kind === "hands") shot = `Close-up of the interaction involving ${list}. Show only the body parts described in the story; do not add human hands to nonhuman characters.`;
+        else if (b.kind === "ots") shot = `View from behind ${names[1] || "the listener"}, looking toward ${names[0] || "the speaker"}; preserve each character's authored anatomy.`;
+        else if (b.kind === "away" && !b.explicitBack) shot = `Three-quarter view of ${list} departing through ${place}, their identifying features visible as they go.`;
+        else if (b.kind === "reveal" && nonhuman.has(b.newcomer)) shot = `Dramatic reveal: ${name(b.newcomer)} appears in the authored nonhuman form; the other visible characters react in the foreground.`;
+        else shot = shot.replace("clearly visible faces", "clearly readable character forms").replace("every face visible", "every character's identifying features visible").replace(" facing each other", "");
+      }
       const people = b.cast.map((id) => {
         const p = project.personas.find((x) => x.id === id);
         const lk = looks.get(id);
         // notes pinned to this persona on the scene's board go along with their definition
         const pinned = pinnedTo(scene, id).notes;
         const reference = assignedCharacterReference(project, scene, id);
-        const look = reference ? " Appearance: match the supplied identity reference; it overrides conflicting appearance text." : ` Look: ${HAIR[lk.hair]}, ${TONE[lk.hairTone]} hair${lk.scarf ? ", a scarf" : ""}${lk.coat ? ", a coat" : ""}${lk.glasses ? ", glasses" : ""}.`;
+        const look = reference ? nonhuman.has(id) ? " Identity: match the supplied nonhuman shape and markings. Keep authored scene props." : " Identity: match the supplied identity reference for face and hair. Keep authored scene outfits and story props." : nonhuman.has(id) ? ` ${NONHUMAN_FORM}` : ` Look: ${HAIR[lk.hair]}, ${TONE[lk.hairTone]} hair${lk.scarf ? ", a scarf" : ""}${lk.coat ? ", a coat" : ""}${lk.glasses ? ", glasses" : ""}.`;
         return p ? `- ${p.name}${p.role ? ` (${p.role})` : ""}: ${(p.description || "").trim()}${look}${pinned.length ? ` In this scene: ${pinned.join(" ")}` : ""}`.replace(/\s+/g, " ") : "";
       }).filter(Boolean);
       const parts = b.segments || [b];
@@ -1638,19 +2059,37 @@ export function artPlan(project, { rtl = true } = {}) {
           : entry.kind === "thought" ? describeLine({ speakerId: entry.thinkerId, kind: "thought" }, entry.text)
             : entry.text).filter(Boolean).join(" ")
         : parts.flatMap(part => [part.text || "", ...part.dialogue.map(line => describeLine(line))]).filter(Boolean).join(" ");
+      // A close-up can crop the named owner of a hood, hand or other detail
+      // out of its focal cast. Keep that participant's identity available if
+      // the action shows them, without turning the shot into a group portrait.
+      // Use only this panel's narration, never names mentioned in dialogue or
+      // the unabridged context belonging to other panels.
+      const visibleAction = b.pacedLettering?.length
+        ? b.pacedLettering.filter(entry => !entry.line && entry.kind !== "thought").map(entry => entry.text).join(" ")
+        : parts.map(part => part.text || "").join(" ");
+      const supportingCast = b.kind === "close" ? mentionedIn(project, visibleAction)
+        .filter(id => {
+          if (!scene.cast.includes(id) || b.cast.includes(id)) return false;
+          const person = project.personas.find(value => value.id === id);
+          const named = person.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          // A laptop or other detached possession does not put its owner in
+          // frame. Body and worn-clothing details do need their owner's design.
+          return new RegExp(`${named}(?:['’]s|['’])\\s+(?:(?:left|right|raised|outstretched)\\s+)?(?:hood|sleeves?|collar|shoulders?|hands?|arms?|face|head|hair|eyes?|back|chest|lap|knees?|legs?|feet|foot)\\b`, "iu").test(visibleAction);
+        }) : [];
       const prompt = [
-        "Black-and-white Japanese manga panel at the quality of a published weekly manga: confident clean ink lines with varied line weight, screentone shading, hatching, solid blacks, expressive anime-style faces.",
-        "Draw no text at all: no letters, no speech balloons, no captions, no sound effects, no signature, no panel border; the art fills the whole image edge to edge.",
+        hasNonhuman ? "Black-and-white Japanese manga panel: confident clean ink lines, varied line weight, screentones, hatching, solid blacks and expressive character acting." : "Black-and-white Japanese manga panel at the quality of a published weekly manga: confident clean ink lines with varied line weight, screentone shading, hatching, solid blacks, expressive anime-style faces.",
+        hasNonhuman ? `${NONHUMAN_LETTERING} The art fills the image edge to edge.` : "Draw no text at all: no letters, no speech balloons, no captions, no sound effects, no signature, no panel border; the art fills the whole image edge to edge.",
         `Shot: ${shot}`,
-        b.kind === "hands" ? `Visible detail participants: ${list}. Show their hands only; other people mentioned in the surrounding narration are outside this detail frame.` : b.cast.length ? `Keep the ${b.cast.length} visible character${b.cast.length === 1 ? "" : "s"} distinct.${!b.explicitBack && !b.shadow ? " Make their faces readable, without substituting silhouettes or duplicating one face across different people." : ""}` : "",
+        intentDirection(b.intent),
+        supportingCast.length ? `Keep the focal subject distinct and preserve the specified close-up. Show only the parts of named supporting participants required by this action; if a face appears, preserve that person's identity without forcing another face into the composition.${hasNonhuman ? ` ${NONHUMAN_FORM}` : ""}` : hasNonhuman ? `Keep the ${b.cast.length} visible characters distinct. Keep human faces and nonhuman identifying forms readable. ${NONHUMAN_FORM}` : b.kind === "hands" ? `Visible detail participants: ${list}. Show their hands only; other people mentioned in the surrounding narration are outside this detail frame.` : b.cast.length ? `Keep the ${b.cast.length} visible character${b.cast.length === 1 ? "" : "s"} distinct.${!b.explicitBack && !b.shadow ? " Make their faces readable, without substituting silhouettes or duplicating one face across different people." : ""}` : "",
         moment ? `Moment: ${moment}` : b.visualOnly ? `Moment: Silent visual panel ${b.visualIndex} in this scene. Show a quiet staging or environmental detail in continuity; do not repeat action or add dialogue. Scene context: ${(scene.draft || scene.action || scene.notes || "").slice(0, 700)}` : "",
         originalContext ? `Original story context (unabridged):\n${originalContext}` : "",
         b.pacingCount > 1 ? `This is panel ${b.pacingIndex + 1} of ${b.pacingCount} for this moment. Depict the current Moment above; the complete source is context, not a request to replay every action or utterance in each continuation. Preserve the same people, setting and continuity.` : "",
         `Setting: ${place}.${(() => { const d = placeDetails(scene); return d.length ? ` Details: ${d.join(" ").replace(/\s+/g, " ")}` : ""; })()}`,
         people.length ? `Characters (keep these designs exactly the same in every panel):\n${people.join("\n")}` : "",
-        "Lettering is placed outside this image. Use the illustration area for the scene, with all faces fully inside its edges.",
+        hasNonhuman ? "Lettering is placed outside this image. Keep each character’s identifying features fully inside the image edges." : "Lettering is placed outside this image. Use the illustration area for the scene, with all faces fully inside its edges.",
       ].filter(Boolean).join("\n");
-      out.push({ key: b.key, sceneId: b.sceneId, kind: b.kind, main: b.cast[0] || null, cast: [...b.cast], faceIds: visibleFaceIds(b), shadow: b.shadow, size, prompt, hasArt: !!b.ai, label: `${project.scenes.find((x) => x.id === b.sceneId)?.title || ""} · ${b.kind === "ots" ? "over the shoulder" : b.kind}${names.length ? ` · ${list}` : ""}` });
+      out.push({ key: b.key, sceneId: b.sceneId, kind: b.kind, ...(frame ? { frame } : {}), main: b.cast[0] || null, cast: [...b.cast], ...(supportingCast.length ? { supportingCast } : {}), faceIds: visibleFaceIds(b), shadow: b.shadow, size, prompt, hasArt: !!b.ai, label: `${project.scenes.find((x) => x.id === b.sceneId)?.title || ""} · ${b.kind === "ots" ? "over the shoulder" : b.kind}${names.length ? ` · ${list}` : ""}` });
     }
   }
   return out;
@@ -1663,14 +2102,15 @@ export function mangaBuildPlan(project, options = { rtl: false }) {
   if (!scenes.length) return panels;
   const cast = coverCast(project);
   const characters = cast.map(id => project.personas.find(person => person.id === id)).filter(Boolean);
+  const hasNonhuman = characters.some(isNonhumanPersona);
   const first = scenes[0];
   const place = resolveSceneReferences(project, first).setting || first.settingDescription?.trim()
     ? sceneSettingText(project, first) : PLACES[settingFor(first, "")] || PLACES.road;
   const prompt = [
     "A polished black-and-white Japanese manga book cover, portrait composition, confident clean ink, screentone shading, hatching and solid blacks. One continuous illustration, not a page of panels.",
-    "Draw no text, letters, logo, captions, balloons, signature or border. The title and chapter will be placed outside this illustration. Keep each head and face comfortably inside the image edges.",
+    hasNonhuman ? `${NONHUMAN_LETTERING} The title and chapter are placed outside the illustration.` : "Draw no text, letters, logo, captions, balloons, signature or border. The title and chapter will be placed outside this illustration. Keep each head and face comfortably inside the image edges.",
     `Book: ${project.title || "Untitled story"}. Chapter: ${project.subtitle || "Chapter 1"}.`,
-    characters.length ? `Show exactly these ${characters.length} distinct story characters in a cohesive cover composition: ${characters.map(person => person.name).join(", ")}. Use front or three-quarter views with every face clearly visible, unobstructed and recognizable; no silhouettes, hidden faces, cropped heads or duplicated identities. Preserve each person's identity from their attached reference, which overrides any conflicting appearance text.` : "No characters are selected. Make an atmospheric environmental cover with no people.",
+    hasNonhuman ? `Show exactly these ${characters.length} distinct characters in one cover composition: ${characters.map(person => person.name).join(", ")}. Keep human faces and nonhuman identifying forms clearly visible, unobstructed and recognizable. Preserve each identity from its own reference. ${NONHUMAN_FORM}` : characters.length ? `Show exactly these ${characters.length} distinct story characters in a cohesive cover composition: ${characters.map(person => person.name).join(", ")}. Use front or three-quarter views with every face clearly visible, unobstructed and recognizable; no silhouettes, hidden faces, cropped heads or duplicated identities. Preserve each person's identity from their attached reference, which overrides any conflicting appearance text.` : "No characters are selected. Make an atmospheric environmental cover with no people.",
     ...characters.map(person => `Character ${person.name}${person.role ? ` (${person.role})` : ""}: ${person.description || "Use the supplied visual reference when available."}`),
     `Opening setting: ${place}.`,
     "Story premise (scene titles and opening sentences, for cover atmosphere rather than literal sequential panels):",

@@ -1,7 +1,9 @@
 import { scopeSchema, matchesSchema } from "./story-schema.js";
+import { MAX_PROJECT_ARTWORK_BYTES, MAX_PROJECT_ARTWORK_FILES } from "./project-limits.js";
 import { MAX_SKETCH_LABELS, MAX_SKETCH_LABEL, MAX_SKETCH_PROMPT } from "./writing/sketch-labels.js";
 import { normalizeSyncTimeline } from "./writing/sync-timeline.js";
 import { panelGroups } from "./writing/panel-count.js";
+import { normalizeBubblePosition } from "./writing/manga-bubble-anchor.js";
 // Version-two story model. All views refer to the same personas and time-anchored nets.
 /** Faces a persona can be given on the stage (scene.expressions); the manga art draws each. */
 export const EXPRESSIONS = ["neutral", "smile", "grin", "determined", "sad", "shock", "angry", "menace"];
@@ -9,11 +11,41 @@ export const EXPRESSIONS = ["neutral", "smile", "grin", "determined", "sad", "sh
 export const NOTE_KINDS = ["note", "prop", "place", "outfit", "sfx", "mood", "quote", "link"];
 export const MAX_DELETED_PANELS = 2000;
 export const MAX_MANGA_ART_PER_SCENE = 400;
+export const MAX_MANGA_PAGE_FIT_PANELS = 2000;
 /** A link card's address: http(s) only, at most 2000 characters. */
 export const okUrl = (v) => typeof v === "string" && v.length <= 2000 && /^https?:\/\/[^\s]+$/i.test(v);
 const LIBRARY_MAX = 200;
 
-export const copy = (value) => structuredClone(value);
+// Artwork strings are immutable. Copy the editable structure without asking the
+// browser to serialize tens of megabytes of unchanged image bytes for every Undo
+// snapshot. Keep structuredClone's behavior for values outside the JSON model.
+const validatedArtwork = new WeakMap();
+const nativeCloneRequired = Symbol("native clone required");
+export function copy(value) {
+  const seen = new WeakMap();
+  const clone = (source) => {
+    if (typeof source === "function" || typeof source === "symbol") throw nativeCloneRequired;
+    if (source === null || typeof source !== "object") return source;
+    if (seen.has(source)) return seen.get(source);
+    const prototype = Object.getPrototypeOf(source);
+    if (!Array.isArray(source) && prototype !== Object.prototype && prototype !== null) throw nativeCloneRequired;
+    const result = Array.isArray(source) ? new Array(source.length) : {};
+    seen.set(source, result);
+    for (const key of Object.keys(source)) {
+      const item = clone(source[key]);
+      // Defining this key must not change the destination's prototype.
+      if (key === "__proto__") Object.defineProperty(result, key, { value: item, enumerable: true, writable: true, configurable: true });
+      else result[key] = item;
+    }
+    if (validatedArtwork.has(source)) validatedArtwork.set(result, validatedArtwork.get(source));
+    return result;
+  };
+  try { return clone(value); }
+  catch (error) {
+    if (error !== nativeCloneRequired) throw error;
+    return structuredClone(value);
+  }
+}
 export const uid = (prefix) =>
   `${prefix}-${globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)}`;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -650,7 +682,7 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
     scenes = ids(p.scenes, "scenes");
   p.assets ??= {};
   check(
-    record(p.assets) && Object.keys(p.assets).length <= 120,
+    record(p.assets) && Object.keys(p.assets).length <= MAX_PROJECT_ARTWORK_FILES,
     "too many artwork files",
   );
   let artworkSize = 0;
@@ -663,20 +695,47 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
       text(asset.name, 200) &&
         typeof asset.data === "string" &&
         asset.data.length <= 4_000_000 &&
-        /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(
-          asset.data,
-        ),
+        (validatedArtwork.get(asset) === asset.data ||
+          /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(asset.data)),
       "artwork must be an embedded PNG, JPEG, or WebP",
     );
+    // Cache only the exact validated string, never the mutable asset object as a
+    // blanket approval. Replacing bytes (even under the same asset ID) rechecks
+    // them; names, IDs, file counts and total size are checked on every call.
+    validatedArtwork.set(asset, asset.data);
+    const original = value.assets?.[id];
+    if (original && typeof original === "object" && original.data === asset.data)
+      validatedArtwork.set(original, asset.data);
     artworkSize += asset.data.length;
   }
-  check(artworkSize <= 30_000_000, "artwork exceeds the 30 MB project limit");
+  check(artworkSize <= MAX_PROJECT_ARTWORK_BYTES,
+    `artwork exceeds the ${MAX_PROJECT_ARTWORK_BYTES / 1_000_000} MB project limit`);
   // The generated cover is project artwork, independent of scene panel counts.
   // Invalid optional cover data must not prevent older projects from opening.
   if (p.mangaCover !== undefined && p.mangaCover !== null &&
       (typeof p.mangaCover !== "string" || !Object.hasOwn(p.assets, p.mangaCover))) delete p.mangaCover;
   if (p.mangaCoverSource !== undefined && (!p.mangaCover ||
       typeof p.mangaCoverSource !== "string" || !/^art-v[12]-[a-f0-9]{16}:[a-f0-9]{16}$/.test(p.mangaCoverSource))) delete p.mangaCoverSource;
+  // An explicit page fit freezes the planner's image proportions. Replacing
+  // artwork must not feed new proportions back into the next page plan.
+  if (p.mangaPageFit !== undefined) {
+    const source = p.mangaPageFit, aspects = {};
+    let count = 0, bounded = record(source) && source.version === 1 && record(source.aspects) &&
+      Object.keys(source.aspects).length <= 200;
+    if (bounded) for (const [sceneId, entries] of Object.entries(source.aspects)) {
+      if (!record(entries)) continue;
+      count += Object.keys(entries).length;
+      if (Object.keys(entries).length > MAX_MANGA_ART_PER_SCENE || count > MAX_MANGA_PAGE_FIT_PANELS) {
+        bounded = false; break;
+      }
+      if (!scenes.has(sceneId)) continue;
+      const values = Object.fromEntries(Object.entries(entries).filter(([key, ratio]) =>
+        /^[a-z0-9]{1,16}$/.test(key) && !["constructor", "prototype"].includes(key) && number(ratio, .01, 100)));
+      if (Object.keys(values).length) aspects[sceneId] = values;
+    }
+    if (bounded) p.mangaPageFit = { version: 1, aspects };
+    else delete p.mangaPageFit;
+  }
   if (p.readingOrder !== undefined)
     check(
       array(p.readingOrder, 200) &&
@@ -927,6 +986,58 @@ export function validateProject(value, { restoreSuggestions = false } = {}) {
     }
     // Discard positions from the reverted free-drag lettering experiment.
     delete s.mangaLettering;
+    // Speech and thought positions use bounded travel fractions, never raw offsets.
+    // Rebuild maps so imported extras/prototypes cannot enter live placement.
+    for (const [field, prefix] of [["mangaThoughtPositions", "t"], ["mangaSpeechPositions", "s"]]) {
+      if (s[field] === undefined) continue;
+      const source = s[field], positions = {};
+      if (record(source) && Object.keys(source).length <= MAX_MANGA_ART_PER_SCENE) {
+        for (const [panel, entries] of Object.entries(source)) {
+          if (!/^[a-z0-9]{1,16}$/.test(panel) || ["constructor", "prototype"].includes(panel) ||
+              !record(entries) || Object.keys(entries).length > 60) continue;
+          const valid = {};
+          for (const [key, position] of Object.entries(entries)) {
+            if (!new RegExp(`^${prefix}(?:0|[1-9]\\d{0,2})$`).test(key) || Number(key.slice(1)) > 255 ||
+                !record(position) || !number(position.x, 0, 1) || !number(position.y, 0, 1)) continue;
+            valid[key] = normalizeBubblePosition(position);
+          }
+          if (Object.keys(valid).length) positions[panel] = valid;
+        }
+      }
+      if (Object.keys(positions).length) s[field] = positions;
+      else delete s[field];
+    }
+    // Fit pages records an explicit set of overlay bubbles. Its bounded
+    // snapshot keeps subsequent dragging independent of page packing.
+    if (s.mangaFitOverlays !== undefined) {
+      const source = s.mangaFitOverlays, overlays = {};
+      if (record(source) && Object.keys(source).length <= MAX_MANGA_ART_PER_SCENE) {
+        for (const [panel, entries] of Object.entries(source)) {
+          if (!/^[a-z0-9]{1,16}$/.test(panel) || ["constructor", "prototype"].includes(panel) ||
+              !Array.isArray(entries) || entries.length > 60) continue;
+          const valid = [...new Set(entries.filter(key => typeof key === "string" &&
+            /^[st](?:0|[1-9]\d{0,2})$/.test(key) && Number(key.slice(1)) <= 255))];
+          if (valid.length) overlays[panel] = valid;
+        }
+      }
+      if (Object.keys(overlays).length) s.mangaFitOverlays = overlays;
+      else delete s.mangaFitOverlays;
+    }
+    // A fitted picture retains its original asset for later fits and Undo.
+    // This provenance is optional, bounded metadata, never an authored input.
+    if (s.mangaArtFits !== undefined) {
+      const source = s.mangaArtFits, fits = {};
+      if (record(source) && Object.keys(source).length <= MAX_MANGA_ART_PER_SCENE) {
+        for (const [key, fit] of Object.entries(source)) {
+          if (!/^[a-z0-9]{1,16}$/.test(key) || ["constructor", "prototype"].includes(key) ||
+              !record(fit) || typeof fit.sourceAsset !== "string" || !Object.hasOwn(p.assets, fit.sourceAsset) ||
+              !text(fit.sourceStamp, 160) || !number(fit.targetAspect, .01, 100)) continue;
+          fits[key] = { sourceAsset: fit.sourceAsset, sourceStamp: fit.sourceStamp, targetAspect: fit.targetAspect };
+        }
+      }
+      if (Object.keys(fits).length) s.mangaArtFits = fits;
+      else delete s.mangaArtFits;
+    }
     // Bounded character-side corrections for generated pictures; no free offsets.
     if (s.mangaBubbleSides !== undefined) {
       if (!record(s.mangaBubbleSides) || Object.keys(s.mangaBubbleSides).length > MAX_MANGA_ART_PER_SCENE) delete s.mangaBubbleSides;

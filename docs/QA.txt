@@ -1,3 +1,90 @@
+MOVABLE THOUGHT CLOUDS — 2026-12-08
+
+- Text and image-filled thoughts can be dragged over the illustration. Captions
+  and ordinary speech keep their automatic layout. Saved fractions position
+  each thought independently inside its panel, including cloud connector dots.
+- Mouse/touch/pen movement accounts for page scale and reader zoom. A tap edits;
+  dragging commits once for Undo. Arrow keys nudge, Shift moves farther, Home
+  and Reset position restore automatic placement, and Escape cancels a gesture.
+- Positions survive import and download without changing draft text, Sync,
+  artwork requests, image freshness, page counts or the illustration rectangle.
+- Guarded book gestures against a second touch and Escape focus changes. Book
+  refresh waits while dragging and retains the mounted book during art updates.
+- Automated checks cover geometry, persistence, source invariance, export,
+  pointer capture, cancellations, keyboard control and book integration.
+  Live browser verification is pending; the user's key-entry handoff remains
+  open, so no browser calls or reloads were performed for this change.
+
+MIND THE GULF EXAMPLE — 2026-12-07
+
+- Added an offline, editable example accessible through the story title menu.
+  It opens as a separate saved project: four personas, eight scenes, five
+  relation nets, twelve timeline units and sixteen paced panels on five pages.
+- Specific workroom, metro, station and classroom descriptions, stage positions,
+  expressions, and visual instructions preserve the user's story and jokes.
+  Written prompts/signage remain captions. The classroom command precedes the
+  whiteboard transformation and is not duplicated by its Dialogue-card copy.
+- Explicit nonhuman personas now keep authored anatomy in panel, cover and
+  identity-reference prompts. Mere mentions of nonhuman objects do not opt in.
+  Generic built-in Drawings remain schematic; no finished artwork is bundled.
+- Full projected generation passes: sixteen panels plus cover, at most four
+  references per request, with prompts within the app's size limit.
+- Live check: example created and saved, all eight timeline scenes and five
+  nets visible; final net shows friendship and three mentor relationships.
+  Manga preview shows five pages and the final fewer-buttons line. Returned
+  to the opening with its dialogue/notes visible. Prior connected tab preserved.
+- Validation: 534 tests, static checks, build and diff checks pass. No image
+  generation or paid requests performed.
+
+INTENT, IMAGE REFERENCES AND BUILD PROGRESS — 2026-12-07
+
+- Visual notes recognize clear scene-wide quiet, gentle/romantic, tense,
+  energetic or dreamlike directions. Frames and pacing follow those cues;
+  matching ink/composition instructions enter the image prompt. Object
+  descriptions, quoted speech, negated cues and mixed styles do not force a
+  tag. Full notes remain available to the model. Private board cards stay private.
+- Style is presentation metadata: exact panel IDs, words, reading order and
+  timeline counts remain intact. Tests check the protected 70-percent art area.
+- Numbered reference instructions and captions follow the actual payload byte
+  order. Identical images share a slot while retaining every subject/caption.
+  Missing, ambiguous or over-budget relevant images block before generation;
+  Board-only images and off-camera characters are excluded. The four-image
+  app budget remains in place. Covers validate identities across their scenes.
+- Build displays preparation, generation and saving phases, elapsed/per-step
+  time, and saved/total counts. Abort releases waiting and late work cannot
+  commit. Exact staging-guide raster reuse is bounded to 8 entries/8M characters.
+  Provider requests remain serial, with existing quality/model defaults.
+- Live check: opening-panel inspector showed Edda, Noel and the staging guide
+  in that exact numbered order. A temporary Mood: quiet note showed Style →
+  Quiet and 1.8-pixel frames; Undo restored the original notes byte-for-byte.
+  All 11 stored panels and the cover remain visible. Changed instructions mark
+  them as needing rebuilding. No paid image generation was performed.
+- Validation: 528 tests pass; npm run check, npm run build and diff checks pass.
+
+MEASURED COMIC PAGE COMPOSITION — 2026-12-07
+
+- The old overflow path replaced every panel on a crowded page with a
+  full-width row, even when only one balloon needed more room.
+- Measured reflow now considers consecutive single panels, equal/unequal pairs
+  and compact three-panel rows. It measures lettering at each proposed width,
+  allocates extra height by shot emphasis, and chooses page breaks without
+  dropping, duplicating or reordering panels. Existing valid mixed layouts stay.
+- Ordinary replies are penalized as lone leftover pages when a balanced split
+  fits. Openings retain a large first frame, and wide/action/reveal shots are
+  discouraged from becoming narrow cells. Decisions are deterministic.
+- Existing PNG/JPEG/WebP proportions inform the fit preference; no saved pixels
+  are cropped or changed. Header scanning and caching are bounded. Unsupported
+  metadata falls back to the shot's preferred shape.
+- Geometry checks cover page bounds, nonoverlapping panel interiors, LTR/RTL
+  order, exact panel identity, source preservation, Drawings/Generated modes,
+  external lettering and the 70-percent illustration allowance.
+- Live preview: The Empty Envelope retained all 11 generated panels and its
+  current cover after reflow; no image request was made. Its spreads now use
+  unequal paired panels and full-width moments instead of repeated strips.
+  Both spreads were inspected; story pages decreased from five to four.
+- Validation: 509 tests pass; npm run check and npm run build pass. A 600-panel
+  layout-only stress check completed in 74 ms on the local machine.
+
 INCOMPLETE BUILD STORAGE RECOVERY — 2026-12-06
 
 - Confirmed the live failure in The Empty Envelope: three current images,
@@ -851,3 +938,168 @@ Browser checks (headless Chrome, built file, Figure 1, no OpenAI):
 Not tested: touch (no hover; focus is the trigger), screen readers (the
 highlight is visual only), Firefox/Safari (the text highlight is skipped where
 the Highlight API is missing; the side bar on paragraphs remains).
+MOVABLE SPEECH AND ATTRIBUTION — 2026-12-08
+
+- Speech and text thoughts now show speaker names without enlarging lettering
+  lanes. Full names remain in accessible labels when the visible badge is short.
+- Speech bubbles can be dragged over their own panel, with bounded geometry,
+  keyboard movement, tap-to-edit, Reset position, and one Undo per move.
+  Captions remain fixed. Placement survives project import and HTML export.
+- 592 tests, syntax checks, standalone build and diff checks pass. An independent
+  audit moved 46 speech entries across two saved stories and preserved all 85
+  image requests, page counts, source wording, and Sync state.
+- Live localhost:4180: refreshed after the user confirmed generation had stopped;
+  verified speaker badges and dragged Tejas's dialogue onto the existing artwork
+  without turning the page or changing art status. The bubble editor exposes
+  Reset position. Undo, reset, zoom conversion and bounds also have focused tests.
+- Automatic placement remains in protected margins. Manual placement can cover
+  artwork; panel bounds prevent overflow but do not detect faces or other bubbles.
+
+MOVED-BUBBLE SPACE — 2026-12-08
+- Display rendering releases edge space previously reserved by manually positioned
+  speech and text thought bubbles. Captions and automatic bubbles retain their
+  occupied margins; moving a bubble does not repaginate the book.
+- Saved images retain their full proportions. Height-limited images can grow;
+  width-limited images keep their old pixel placement so faces do not shift
+  underneath a manually placed bubble. Such frames still need a separate compact
+  layout to remove the remaining aspect-ratio margins.
+- 599 tests, syntax checks and standalone build pass. Compared 85 image requests
+  and page counts across two saved stories against the pre-change baseline: all
+  unchanged. New tests cover mixed rows, captions, invalid positions, reset,
+  image viewport behavior, exports, source preservation and deterministic output.
+- Live localhost:4180 refreshed while generation was idle. All 43 saved images
+  remain current, and pages 11–12 retain the user's moved bubble positions.
+  The square picture on page 12 remains width-limited inside a tall panel;
+  this change does not resolve that larger frame-proportion gap.
+
+COMPACT SAVED MANGA PAGES — 2026-12-08
+- Generated pages pack consecutive panels using the saved picture proportions,
+  fixed lettering size and small gutters. A broad opening can shrink slightly
+  to fit its following row; tall panels can sit beside two shorter frames.
+  Pictures use contain, so the change does not crop or stretch the artwork.
+- Book options > Fit pages snapshots already-moved text bubbles and reclaims
+  their old lettering margins in one saved, undoable operation. Later bubble
+  drags keep page geometry stable. Image-relative anchors carry across the
+  book, scene preview and downloads; Reset restores the automatic text lane.
+- Fixed static WebP dimension reading when a large alpha chunk precedes the
+  image header. Square images no longer fall back to portrait frames.
+- All 631 tests, syntax checks and standalone build pass. Checks cover panel
+  order, unique appearances, bounds, source preservation, fit/drag/reset/Undo,
+  export composition and bounded packing performance. All 85 generation
+  requests in the two saved baseline projects remain unchanged.
+- Live localhost:4180: user's 42-panel book reduced from 15 to 13 pages. All
+  43 images (including cover) remain current, with zero missing or outdated.
+  Visually checked opening, station/classroom and final pages; dragged a speech
+  bubble without repagination and undid it. Fit Undo/Redo restored 14/13 pages
+  after the proportion fix. Left the fitted first spread open and saved.
+- Small gutters, uneven row bottoms and final-page space remain intentional;
+  no picture is cropped merely to fill a gap. Manual bubble placement still
+  allows the author to cover artwork and does not perform face detection.
+
+FULL-PAGE MANGA AND SAVED DEFAULT — 2026-12-08
+- Fit pages now uses one saved full-page plan for generation, book preview,
+  Stager previews and downloads. Ordered panels fill the usable page area
+  with narrow gutters; image arrival and bubble movement do not repaginate.
+- Background fitting sends the original drawing and its placement guide,
+  extends surroundings, then composites the complete original back over the
+  result. Source assets and image-relative bubble positions are preserved.
+  Stop, stale results and retries are checked; each saved fit is undoable.
+- Raised artwork/import budgets to 120/150 MB for original-plus-fitted books.
+  Atomic failure behavior and the 120-file cap remain. An 88-asset round trip
+  preserves originals, fitted artwork, cover and personal references.
+- The completed user export is bundled as the new default. It preserves the
+  five scenes, 42 fitted panels, 42 originals, cover, 96 assets, photo mappings
+  and bubble positions. Checks find eight filled pages and 43 current images,
+  with zero missing, outdated or unfitted pictures. Source snapshot unchanged.
+- Startup restores an existing active project or legacy project before creating
+  the default. The story menu can open an independent default copy.
+- Project export now exposes a persistent download link for the lifetime of
+  the dialog, releasing its object URL on close/replacement. Automated browser
+  download handoff stalled; the user's completed export was found in Downloads.
+- Existing full suite: 677 passing; four added default checks also pass, with
+  startup/library/default focused suite 17/17. Syntax, standalone build and
+  diff checks pass. Standalone illustrated build is 88,454,715 bytes.
+- A separate build-only GitHub Pages deployment is prepared locally. No public
+  repository/upload was performed: approval review requested explicit consent
+  for public distribution of the supplied personal photos and illustrated book.
+
+GITHUB PAGES PUBLICATION — 2026-12-08
+- After the user created the public repository and explicitly requested push,
+  published the prepared build to tejasvaidhyadev/mangamation-demo main, commit
+  d91dbf00fc04f7deaf2f33272a4fed5f1b70d184. No source history was changed.
+- Enabled GitHub Pages from main/root. GitHub reports built with no error.
+  Remote index.html Git blob exactly matches the tested local 88,454,715-byte
+  artifact: b9cfbdf19ca8565f6c5ae26abe500e1756a69fec.
+- Public URL: https://tejasvaidhyadev.github.io/mangamation-demo/
+- Automated browser inspection hit a native message-size limit on this large
+  standalone file; this is not recorded as a successful live UI check.
+
+LOADING, STORAGE AND RENDER PERFORMANCE — 2026-12-08
+- Added a hosted build with about 1.1 MB startup HTML/JS/CSS instead of the
+  88.45 MB single file. Starter metadata is about 101 KB; its 96 exact original
+  images total 60.47 MB and load separately with progress and cancellation.
+  Existing saved projects skip the starter. Optional examples load on demand.
+- Full default-project reconstruction is deep-equal to the original JSON,
+  including all image bytes, story fields, references and bubble positions.
+  Standalone build remains one self-contained offline HTML file.
+- Actual 80.7 MB default benchmark (Node/fake IndexedDB): snapshot copy median
+  32.39 -> 0.20 ms; repeated validation 345.4 -> 0.65 ms; text save 388.8 ->
+  1.88 ms; listing 24.1 -> 0.61 ms. First artwork load/validation still costs
+  about 330 ms. A text save writes one 86 KB metadata row, not 80.7 MB.
+- Legacy library records migrate only after a valid save. New artwork and
+  metadata commit atomically with revision checks. Superseded artwork is kept;
+  future cleanup may be useful after repeated image replacements.
+- Exact-default warm rendering benchmark: frames about 590 -> 6 ms; generation
+  plan 1163 -> 9 ms; eight SVG pages 967 -> 18 ms. Output hashes remain identical.
+  Bounded geometry cache and weak asset aspect memo preserve current pixels,
+  changed writing, positions, character names, direction and fit geometry.
+- Full suite 710/710; syntax check, hosted verifier, standalone verifier and
+  changed-file whitespace checks pass. Targeted checks cover migration,
+  concurrent tabs, failed-save rollback, missing images and cache invalidation.
+- Independent asynchronous UI review caught and verified fixes for Escape
+  during example creation and stale progress after cancellation.
+- Live local hosted preview on port 4188: fresh default opens, title edit saves,
+  Undo restores the original, reload retains the saved book, 42 illustrations
+  plus cover remain current, eight pages turn correctly, and console errors
+  are empty. Rechecked the final rebuilt app and cover visually.
+- Published the optimized build as 6892b2e650d5e110936f7935c0cf534883c178b6,
+  a fast-forward on the existing public deployment history. Final startup files
+  total 1,065,820 bytes; index.html is 18,061 bytes. Its SHA-256 is
+  aa741e4e724bfd957ae5f83efa7431a93d892f5cae049cca223ee1f0d228b2f8.
+- GitHub Pages reports built for that commit with no error. Live browser check
+  loads assets/index-Za8EoFuO.js, restores the saved story, opens Manga pages
+  1–2 of eight, reports 42 generated panels plus cover with zero stale/missing
+  images, and has no console errors. The previous browser size-limit failure
+  no longer occurs with this hosted build.
+
+ARTWORK COUNT AND BACKGROUND-FIT RECOVERY — 2026-12-08
+- Reproduced the reported 120-file blocker: originals and fitted copies both
+  counted against a cap too small for larger books. Added one shared 1,024-file
+  limit for insertion and validation. The 120 MB artwork and 150 MB import byte
+  limits remain unchanged.
+- Background-fit replacement now uses atomic storage recovery: release only
+  the superseded target when necessary, preserve its original and any shared
+  references, and retain previous image geometry for bubble-anchor conversion.
+  New drawings can retire their old fit provenance during capacity recovery.
+- Read-only checks catch known capacity shortages before paid requests. A
+  capacity-rejected completed response is retained in tab memory for an explicit
+  save retry, including closing/reopening the build window. Changed panels,
+  projects, settings, scopes and Stop discard it. Explicit panel rebuilds never
+  silently substitute a pending fit for the requested new drawing.
+- Actual saved default padded to 120 referenced files: 18 distinct fit saves
+  succeed, Undo/Redo restores each exact state, persisted reopen is identical,
+  and a second 18-fit pass does not accumulate files (120 referenced; at most
+  one recently replaced unreferenced image). All current originals, untouched
+  panels, cover, story and reference assignments survive. No model requests.
+- Full suite 724/724, syntax check, hosted/standalone verification and changed
+  whitespace checks pass. Tests include exact 1,024-file/120 MB boundaries,
+  atomic rollback, shared references, byte-pressure bubble anchors, a completed
+  response saved after reopening with one provider request total, and explicit
+  redraw request order. Two independent reviews found no remaining blockers.
+- Pushed build-only commit 77660a50fa145c4baedb80c804024a5532b79b82 on top of
+  the existing deployment history; illustrated example files are unchanged.
+- GitHub Pages reports built with no error. The live browser loads
+  assets/index-CrNd8JG1.js, opens Build manga, and retains all 42 generated
+  panels plus cover across eight pages, with no console errors. No paid image
+  request was made during verification; the reported 18-fit failure was tested
+  with synthetic output against the actual saved book.

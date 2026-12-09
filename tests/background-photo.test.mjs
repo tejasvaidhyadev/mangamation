@@ -115,7 +115,7 @@ test("photo and character design go together, photo first, each labelled (no one
   const req = aiRequestFor(p, plan, item);
   assert.deepEqual(req.references.map((r) => [r.role, r.label]), [["background", "Background photo"], ["character", "Design of A"]]);
   assert.match(req.prompt, /^Image 2 shows the design of A:/m);
-  assert.match(req.prompt, /authoritative.*appearance/i);
+  assert.match(req.prompt, /reference overrides conflicting face or hair defaults/i);
   const body = serviceBody(req, OPTS);
   assert.deepEqual(body.references, [PHOTO, DESIGN]);
   assert.equal(body.reference, undefined);
@@ -172,11 +172,11 @@ test("identity requests preserve prompt-only and single-image formats and send e
 test("an unpinned note, reference caption and freehand sketch guide the same scene request", () => {
   const p = withPhoto({ use: false });
   const scene = p.scenes.find((s) => s.id === "village-encounter");
-  scene.board.notes.push({ kind: "mood", text: "A quiet, uneasy afternoon" });
+  scene.board.notes.push({ kind: "note", text: "A quiet, uneasy afternoon" });
   const plan = artPlan(p);
   const item = plan.find((x) => x.sceneId === scene.id);
   const req = aiRequestFor(p, plan, item, { sketch: DESIGN });
-  assert.match(req.prompt, /Mood: A quiet, uneasy afternoon/);
+  assert.match(req.prompt, /Note: A quiet, uneasy afternoon/);
   assert.match(req.prompt, /Image reference: The real gate/);
   assert.deepEqual(req.references.map((r) => r.role), ["sketch", "scene"]);
   assert.doesNotMatch(aiRequestFor(p, plan, plan.find((x) => x.sceneId !== scene.id)).prompt, /quiet, uneasy afternoon/);
@@ -185,9 +185,11 @@ test("an unpinned note, reference caption and freehand sketch guide the same sce
 test("the image service checks the list of references", () => {
   const base = { prompt: "A panel", model: OPTS.model, size: "1024x1024", quality: "medium" };
   assert.equal(validateImageRequest({ ...base, references: [PHOTO, DESIGN] }).references.length, 2);
-  assert.throws(() => validateImageRequest({ ...base, references: Array(MAX_REFERENCES + 1).fill(PHOTO) }), /1 to 4/);
-  assert.throws(() => validateImageRequest({ ...base, references: [] }), /1 to 4/);
-  assert.throws(() => validateImageRequest({ ...base, references: ["data:image/gif;base64,R0lG"] }), /1 to 4/);
+  assert.equal(MAX_REFERENCES, 5, "four authored images and one generated staging guide fit the transport");
+  assert.equal(validateImageRequest({ ...base, references: Array(5).fill(PHOTO) }).references.length, 5);
+  assert.throws(() => validateImageRequest({ ...base, references: Array(6).fill(PHOTO) }), /1 to 5/);
+  assert.throws(() => validateImageRequest({ ...base, references: [] }), /1 to 5/);
+  assert.throws(() => validateImageRequest({ ...base, references: ["data:image/gif;base64,R0lG"] }), /1 to 5/);
   assert.throws(() => validateImageRequest({ ...base, references: [PHOTO], reference: PHOTO }), /either one reference/);
   assert.equal(validateImageRequest({ ...base, reference: PHOTO }).references, undefined, "one reference: as before");
 });

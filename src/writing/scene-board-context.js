@@ -1,5 +1,5 @@
 import { sketchLabels } from "./sketch-labels.js";
-import { resolveSceneReferences } from "./scene-references.js";
+import { resolveSceneReferences, boardOnlyImage } from "./scene-references.js";
 
 const kinds = {
   note: "Note", prop: "Prop", outfit: "Outfit", place: "Place detail",
@@ -12,7 +12,7 @@ export function sceneSettingText(project, scene) {
   if (description) return description;
   const setting = resolveSceneReferences(project, scene).setting;
   if (!setting) return scene?.background || "";
-  const images = (scene?.board?.images || []).filter(image => image.referenceOnly !== true &&
+  const images = (scene?.board?.images || []).filter(image => !boardOnlyImage(scene, image) &&
     (setting.imageId ? image.id === setting.imageId : image.asset === setting.assetId));
   const captions = [...new Set(images.map(image => image.caption?.trim()).filter(Boolean))];
   return captions.length === 1 ? captions[0] : "Custom setting reference (location not described)";
@@ -30,13 +30,16 @@ export function sceneBoardText(project, scene) {
   };
   const lines = [
     ...sketchLabels(scene).map((item, index) => `Sketch ${index + 1}: ${item.label}${item.prompt ? ` · Direction: ${item.prompt}` : ""}`),
-    ...(scene?.board?.notes || []).filter(item => item.link?.kind !== "persona" || scene.cast.includes(item.link.id)).map((item) => {
+    // Mood/quote/link cards are private board material. SFX lettering is
+    // rendered separately; sending it here invites duplicate text in the art.
+    ...(scene?.board?.notes || []).filter(item => ["note", "prop", "outfit", "place"].includes(item.kind || "note") &&
+      (item.link?.kind !== "persona" || scene.cast.includes(item.link.id))).map((item) => {
       const text = item.text?.trim();
       return text ? `${kinds[item.kind] || kinds.note}${target(item)}: ${text}` : "";
     }),
     ...(scene?.board?.images || []).filter(item => {
       const assignment = assignments.find(value => value.imageId === item.id);
-      return item.referenceOnly !== true && assignment?.kind !== "ambiguous" &&
+      return !boardOnlyImage(scene, item) && assignment?.kind !== "ambiguous" &&
         !(assignment?.kind === "reference" && assignment.personaId) &&
         (item.link?.kind !== "persona" || scene.cast.includes(item.link.id));
     }).map((item) => {

@@ -1,6 +1,44 @@
 import { uid } from "./model.js";
+import { MAX_PROJECT_ARTWORK_BYTES, MAX_PROJECT_ARTWORK_FILES } from "./project-limits.js";
 
 export class ArtworkCapacityError extends Error {}
+
+function retainedArtwork(project) {
+  const retained = { ...project.assets };
+  removeUnusedArtwork({ ...project, assets: retained });
+  return retained;
+}
+
+function capacityFor(assets) {
+  const values = Object.values(assets);
+  const files = values.length, bytes = values.reduce((total, asset) => total + asset.data.length, 0);
+  return { files, bytes, availableFiles: Math.max(0, MAX_PROJECT_ARTWORK_FILES - files),
+    availableBytes: Math.max(0, MAX_PROJECT_ARTWORK_BYTES - bytes) };
+}
+
+function checkCapacity(capacity, additionalFiles, additionalBytes) {
+  if (capacity.files + additionalFiles > MAX_PROJECT_ARTWORK_FILES)
+    throw new ArtworkCapacityError(
+      `This project supports ${MAX_PROJECT_ARTWORK_FILES} artwork files, including original and fitted pictures. Keep the next pages in another chapter.`,
+    );
+  if (capacity.bytes + additionalBytes > MAX_PROJECT_ARTWORK_BYTES)
+    throw new ArtworkCapacityError(
+      `Artwork exceeds the ${MAX_PROJECT_ARTWORK_BYTES / 1_000_000} MB project limit. Use smaller images or keep the next pages in another chapter.`,
+    );
+  return capacity;
+}
+
+/** Read-only capacity after reclaiming only unreferenced pixels. */
+export function artworkCapacity(project) {
+  return capacityFor(retainedArtwork(project));
+}
+
+/** Before a paid request, check at least one file/byte fits. Exact output size is
+ * checked on insertion. Replacement callers first release only their target's
+ * references in a candidate, preserving sources and images used elsewhere. */
+export function assertArtworkCapacity(project, { additionalFiles = 1, additionalBytes = 1 } = {}) {
+  return checkCapacity(artworkCapacity(project), additionalFiles, additionalBytes);
+}
 
 /** Decode and re-encode images using the browser so projects contain only raster pixels. */
 export async function readArtwork(file) {
@@ -33,20 +71,8 @@ export function addArtwork(project, asset) {
   if (existing) return existing[0];
   // Replacing artwork leaves its old pixels unreferenced. Reclaim only those
   // pixels, and do the capacity checks on a copy so a rejected add is atomic.
-  const retained = { ...assets };
-  removeUnusedArtwork({ ...project, assets: retained });
-  if (Object.keys(retained).length >= 120)
-    throw new ArtworkCapacityError(
-      "This project supports 120 artwork files. Remove unused artwork first.",
-    );
-  if (
-    Object.values(retained).reduce((n, a) => n + a.data.length, 0) +
-      asset.data.length >
-    30_000_000
-  )
-    throw new ArtworkCapacityError(
-      "Artwork exceeds the 30 MB project limit. Remove unused artwork or start another chapter.",
-    );
+  const retained = retainedArtwork(project);
+  checkCapacity(capacityFor(retained), 1, asset.data.length);
   const id = uid("asset");
   project.assets ??= {};
   for (const oldId of Object.keys(project.assets))
@@ -63,6 +89,7 @@ export function removeUnusedArtwork(project) {
       s.settingImage,
       // AI artwork drawn for panels in the Writing view's manga
       ...Object.values(s.mangaArt || {}),
+      ...Object.values(s.mangaArtFits || {}).map(fit => fit?.sourceAsset),
       // A thought-cloud image can be used only here, without a board pin or a
       // generated-panel reference. Replacing other artwork must keep it alive.
       ...Object.values(s.mangaThoughtImages || {}).flatMap(images =>

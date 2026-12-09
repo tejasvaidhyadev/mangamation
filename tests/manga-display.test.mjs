@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { figureOneProject, copy } from '../src/model.js';
-import { artPlan, chapterBeats, layoutPages, renderPages, renderScenePanels, renderCover, PAGE } from '../src/writing/manga-render.js';
+import { artPlan, chapterBeats, layoutDisplayPages, renderPages, renderScenePanels, renderCover, PAGE } from '../src/writing/manga-render.js';
 import { mangaArtworkStatus } from '../src/writing/manga-status.js';
 import { mangaHTML } from '../src/writing/manga-export.js';
 import { createBookRefresh } from '../src/writing/manga-book.js';
@@ -9,8 +9,8 @@ import { makePNG } from '../scripts/png.mjs';
 
 const png = 'data:image/png;base64,' + makePNG(3, 2, () => [20, 60, 100]).toString('base64');
 const attr = (markup, name) => Number(markup.match(new RegExp(`\\b${name}="([^"]+)"`))?.[1]);
-function addImages(project) {
-  project.assets.generated = { name: 'Saved panel.png', type: 'image/png', data: png };
+function addImages(project, data = png) {
+  project.assets.generated = { name: 'Saved panel.png', type: 'image/png', data };
   for (const item of artPlan(project, { rtl: false })) {
     const scene = project.scenes.find(scene => scene.id === item.sceneId);
     scene.mangaArt ??= {}; scene.mangaArt[item.key] = 'generated';
@@ -33,8 +33,9 @@ test('generated mode leaves explicit placeholders, while Drawings remains an exp
 
 test('complete generated images fit inside the safe interior of slanted and wide panels in preview and export', () => {
   const p = figureOneProject(); p.scenes.forEach(scene => { scene.duration = 8; });
-  addImages(p);
-  const layouts = layoutPages(chapterBeats(p), { rtl: false });
+  const panorama = 'data:image/png;base64,' + makePNG(4, 1, () => [20, 60, 100]).toString('base64');
+  addImages(p, panorama);
+  const layouts = layoutDisplayPages(chapterBeats(p).map(beat => ({ ...beat, artwork: panorama })), { rtl: false, personas: p.personas });
   const pages = renderPages(p, { rtl: false });
   let wide = 0;
   pages.forEach((page, index) => {

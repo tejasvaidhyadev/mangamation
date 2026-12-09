@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bookLayout, bookPosition, bookTurnIndex, BOOK_ASPECT } from "../src/writing/book-navigation.js";
+import { bookLayout, bookPosition, bookTurnIndex, BOOK_ASPECT, bookPanelPage } from "../src/writing/book-navigation.js";
 import { figureOneProject, copy } from "../src/model.js";
 import { chapterBeats, layoutPages, renderPages } from "../src/writing/manga-render.js";
 import { mangaHTML } from "../src/writing/manga-export.js";
@@ -89,4 +89,17 @@ test("all scenes paginate in source order with duration counts, including the la
   const after = chapterBeats(project);
   assert.equal(after.length, 113);
   assert.deepEqual(layoutPages(after, { rtl: false }).flatMap(page => page.cells.map(cell => identity(cell.beat))), after.map(identity));
+});
+
+
+test("compaction bookmarks a panel rather than an obsolete page number", () => {
+  const a = { sceneId: "one", key: "a" }, b = { sceneId: "one", key: "b" }, c = { sceneId: "two", key: "c" };
+  const before = [[a], [b], [c]], after = [[a, b], [c]];
+  assert.equal(bookPanelPage(before, after, 3), 2);
+  assert.equal(bookPanelPage(before, after, 2), 1);
+  assert.equal(bookPanelPage([[a, b, c]], [[a], [b], [c]], 1, c), 3, "the actively edited panel wins over first panel");
+  assert.equal(bookPanelPage(before, after, 0, c), 0, "a cover remains selected");
+  assert.equal(bookPanelPage(before, [[a], [c]], 2, b), 2, "removed panels leave ordinary clamping to the reader");
+  assert.equal(bookPanelPage(undefined, after, 3), 3, "older callers without panel metadata remain supported");
+  assert.equal(bookPanelPage([[a, b]], [[a]], 1, b), 1, "a surviving neighbor is the fallback");
 });
