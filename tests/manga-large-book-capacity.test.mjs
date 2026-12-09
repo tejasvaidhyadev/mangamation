@@ -30,17 +30,23 @@ function sameProject(actual, expected, message) {
 }
 const story = project => ({ title: project.title, subtitle: project.subtitle, personas: project.personas, nets: project.nets,
   scenes: project.scenes.map(({ mangaArt, mangaArtSources, mangaArtFits, mangaSpeechPositions, mangaThoughtPositions, ...scene }) => scene) });
+const freshness = project => {
+  const plan = mangaBuildPlan(project, { rtl: false });
+  return plan.map(item => ({ sceneId: item.sceneId || null, key: item.key,
+    current: artworkIsCurrent(project, plan, item) }));
+};
 
 function largeBook() {
   const project = defaultProject();
+  const initialFreshness = freshness(project);
   let referenceIndex = 0;
   const pin = asset => {
     const scene = project.scenes[referenceIndex % project.scenes.length];
     scene.board.images.push({ id: `capacity-reference-${referenceIndex++}`, asset, caption: "Board-only reference",
       x: 30, y: 30, referenceOnly: true });
   };
-  // The exported book also contains one unattached earlier drawing. Keep it
-  // explicitly referenced, so passing capacity cannot depend on deleting it.
+  // Keep any unattached earlier drawings explicitly referenced, so passing
+  // capacity cannot depend on deleting them.
   const used = copy(project);
   removeUnusedArtwork(used);
   for (const id of Object.keys(project.assets)) if (!used.assets[id]) pin(id);
@@ -52,6 +58,8 @@ function largeBook() {
   }
   assert.equal(artworkCapacity(project).files, 120, "all 120 fixture files are referenced");
   assert.equal(Object.keys(validateProject(project).assets).length, 120);
+  assert.deepEqual(freshness(project), initialFreshness,
+    "board-only references preserve every existing freshness state, including outdated artwork");
   return project;
 }
 
@@ -82,8 +90,8 @@ test("the saved 120-file book completes 18 background fits, survives Undo and re
   const initial = largeBook(), before = copy(initial), authored = copy(story(initial));
   const state = historyApi(initial);
   const firstPlan = mangaBuildPlan(initial, { rtl: false });
-  assert.ok(firstPlan.every(item => artworkIsCurrent(initial, firstPlan, item)), "board-only references do not change existing request provenance");
-  const targets = firstPlan.filter(item => item.sceneId).slice(0, 18).map(({ sceneId, key }) => ({ sceneId, key }));
+  const targets = firstPlan.filter(item => item.sceneId && artworkIsCurrent(initial, firstPlan, item))
+    .slice(0, 18).map(({ sceneId, key }) => ({ sceneId, key }));
   assert.equal(targets.length, 18);
   const selected = new Set(targets.map(target => initial.scenes.find(scene => scene.id === target.sceneId).mangaArt[target.key]));
   const protectedImages = Object.fromEntries(Object.entries(initial.assets).filter(([id]) => !selected.has(id)));
